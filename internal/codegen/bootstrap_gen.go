@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -724,7 +725,7 @@ func GenerateBootstrapTesting(in BootstrapTestingGenInput) error {
 	// Disk-first: same handler-dir + package-clause resolution as
 	// GenerateBootstrap so testing.go's import lines / aliases can never
 	// disagree with bootstrap.go's (see disk_resolver.go). Resolved up front
-	// so every cross-package interface the services' Deps name is
+	// so every cross-package interface the components' Deps name is
 	// type-checked in one load (typesResolver), not one per field.
 	resolved := make([]ResolvedComponent, len(services))
 	handlerDirs := make([]string, len(services))
@@ -736,7 +737,23 @@ func GenerateBootstrapTesting(in BootstrapTestingGenInput) error {
 		resolved[i] = res
 		handlerDirs[i] = res.Dir
 	}
-	depsTypes := newTypesResolver(projectDir, depsSelectorImports(handlerDirs))
+	// Drop packages forge does not construct from the test-factory namespace.
+	// An `//forge:external-component` domain pkg is HAND-CONSTRUCTED in
+	// providers.go / OpenInfra, and a `//forge:not-a-component` one is not in
+	// the server at all — neither is a forge-wired component, so neither gets
+	// a NewTest<Pkg> factory (mirroring composedComponents on the Build
+	// side). This also removes them from the cross-role collision count:
+	// a domain `internal/billing` and a handler `internal/handlers/billing`
+	// both `package billing` would otherwise drive a spurious Svc-prefix
+	// rename on the HANDLER service's factory (NewTestSvcBilling) that no
+	// scaffold test references (ComputeTestHelperName is now external-aware
+	// too), and could duplicate-declare the same factory identifier.
+	packages = filterWiredComponentPackages(projectDir, packages)
+	depsDirs := append([]string(nil), handlerDirs...)
+	for _, p := range packages {
+		depsDirs = append(depsDirs, filepath.Join(projectDir, "internal", filepath.FromSlash(p.ImportPath)))
+	}
+	depsTypes := newTypesResolver(projectDir, depsSelectorImports(depsDirs))
 	ormCfg := ProjectORMPackage(projectDir)
 	ormImport := ormImportPathFor(modulePath, ormCfg)
 
@@ -818,19 +835,6 @@ func GenerateBootstrapTesting(in BootstrapTestingGenInput) error {
 			UnfilledDeps:           computeUnfilledDeps(handlerDir),
 		})
 	}
-
-	// Drop packages forge does not construct from the test-factory namespace.
-	// An `//forge:external-component` domain pkg is HAND-CONSTRUCTED in
-	// providers.go / OpenInfra, and a `//forge:not-a-component` one is not in
-	// the server at all — neither is a forge-wired component, so neither gets
-	// a NewTest<Pkg> factory (mirroring composedComponents on the Build
-	// side). This also removes them from the cross-role collision count:
-	// a domain `internal/billing` and a handler `internal/handlers/billing`
-	// both `package billing` would otherwise drive a spurious Svc-prefix
-	// rename on the HANDLER service's factory (NewTestSvcBilling) that no
-	// scaffold test references (ComputeTestHelperName is now external-aware
-	// too), and could duplicate-declare the same factory identifier.
-	packages = filterWiredComponentPackages(projectDir, packages)
 
 	// Resolve cross-role import-alias collisions. Build a count over the
 	// services + packages namespace (workers/operators don't appear in
@@ -972,6 +976,7 @@ func GenerateBootstrapTesting(in BootstrapTestingGenInput) error {
 		// instead of the bare default database.
 		HasMigrationsFS: ProjectHasSQLMigrations(projectDir),
 		ExtraImports:    extraImports,
+		DepsTypes:       depsTypes,
 	}
 
 	// Emit ONE helpers_gen_test.go per component, beside the component it
@@ -1072,6 +1077,8 @@ type bootstrapTestingTemplateData struct {
 	HasMigrationsFS     bool
 	ExtraImports        []ExtraImport
 	ConnectV2           bool
+	// DepsTypes resolves the interfaces the packages' Deps name.
+	DepsTypes *typesResolver
 }
 
 // componentTestHelperData is the per-component view the
@@ -1205,14 +1212,7 @@ func writeComponentTestHelpers(data bootstrapTestingTemplateData, projectDir str
 		}
 		dir := filepath.Join(projectDir, "internal", "handlers", filepath.FromSlash(svc.ImportPath))
 		d.setConfigImport(dir, projectDir)
-		for _, fd := range svc.FuncDefaults {
-			if fd.NeedsTime {
-				d.NeedsTime = true
-			}
-			if fd.NeedsULID {
-				d.NeedsULID = true
-			}
-		}
+		d.markFuncDefaultImports()
 		// The helpers now live INSIDE the component's package, so the
 		// component's own types (Deps, Service) are unqualified and the
 		// service's own import must not be re-emitted. Cross-package stub
@@ -1239,6 +1239,7 @@ func writeComponentTestHelpers(data bootstrapTestingTemplateData, projectDir str
 		}
 		dir := filepath.Join(projectDir, "internal", filepath.FromSlash(pkg.ImportPath))
 		d.setConfigImport(dir, projectDir)
+		d.setPackageDoubles(dir, pkg.ImportPath, data.DepsTypes)
 		// The helper returns what New returns. A package whose contract
 		// interface is not called Service (keywrap's KeyWrapper) would
 		// otherwise get a helper naming a type that does not exist.
@@ -1415,7 +1416,30 @@ func reconcileAutoStubAliases(services []BootstrapTestServiceData, packages []Bo
 		used[p.Alias] = "internal/" + p.ImportPath
 	}
 
+	reconcileDoubleAliases(services, used)
+}
+
+// reconcileDoubleAliases is reconcileAutoStubAliases over the names already
+// in use, alias -> path.
+func reconcileDoubleAliases(services []BootstrapTestServiceData, used map[string]string) {
 	for i := range services {
+		// The file imports a path once, under the first alias a reference
+		// asks for (mergeExtraImports), so every later reference to that
+		// path uses it too.
+		byPath := map[string]string{}
+		settle := func(imp *ExtraImport) (from, to string) {
+			from, to = imp.Alias, imp.Alias
+			if first, seen := byPath[imp.Path]; seen {
+				to = first
+			} else if existing, taken := used[from]; taken && !pathHasSuffix(existing, imp.Path) {
+				// The alias names a different path. Pick a path-unique one.
+				to = uniqueStubAlias(from, imp.Path, used)
+			}
+			// Reserve it, so a later reference doesn't reuse it for a
+			// different path.
+			used[to], byPath[imp.Path], imp.Alias = imp.Path, to, to
+			return from, to
+		}
 		for j := range services[i].AutoStubs {
 			stub := &services[i].AutoStubs[j]
 			// Local-interface stubs are reconciled too: their signature
@@ -1423,21 +1447,9 @@ func reconcileAutoStubAliases(services []BootstrapTestServiceData, packages []Bo
 			// cross-package stub's can. Only the InterfaceQualified rewrite
 			// is cross-package-specific (see rewriteStubAlias).
 			for k := range stub.ExtraImports {
-				imp := &stub.ExtraImports[k]
-				existing, taken := used[imp.Alias]
-				if !taken || pathHasSuffix(existing, imp.Path) {
-					// Free alias, or already-ours (same package) — keep it,
-					// and reserve it so a later stub doesn't reuse it for a
-					// different path.
-					used[imp.Alias] = imp.Path
-					continue
+				if from, to := settle(&stub.ExtraImports[k]); from != to {
+					rewriteStubAlias(stub, from, to)
 				}
-				// Collision with a different path. Pick a path-unique alias
-				// and rewrite every reference to the old one in this stub.
-				newAlias := uniqueStubAlias(imp.Alias, imp.Path, used)
-				rewriteStubAlias(stub, imp.Alias, newAlias)
-				imp.Alias = newAlias
-				used[newAlias] = imp.Path
 			}
 		}
 		// A store default's ORM import collides the same way; its one
@@ -1445,16 +1457,9 @@ func reconcileAutoStubAliases(services []BootstrapTestServiceData, packages []Bo
 		for j := range services[i].StoreDefaults {
 			sd := &services[i].StoreDefaults[j]
 			for k := range sd.ExtraImports {
-				imp := &sd.ExtraImports[k]
-				existing, taken := used[imp.Alias]
-				if !taken || pathHasSuffix(existing, imp.Path) {
-					used[imp.Alias] = imp.Path
-					continue
+				if from, to := settle(&sd.ExtraImports[k]); from != to {
+					sd.Qual = to
 				}
-				newAlias := uniqueStubAlias(imp.Alias, imp.Path, used)
-				sd.Qual = newAlias
-				imp.Alias = newAlias
-				used[newAlias] = imp.Path
 			}
 		}
 		// A foreign mock's import collides the same way; its one
@@ -1462,16 +1467,9 @@ func reconcileAutoStubAliases(services []BootstrapTestServiceData, packages []Bo
 		for j := range services[i].AutoMocks {
 			mock := &services[i].AutoMocks[j]
 			for k := range mock.ExtraImports {
-				imp := &mock.ExtraImports[k]
-				existing, taken := used[imp.Alias]
-				if !taken || pathHasSuffix(existing, imp.Path) {
-					used[imp.Alias] = imp.Path
-					continue
+				if from, to := settle(&mock.ExtraImports[k]); from != to {
+					mock.MockType = strings.Replace(mock.MockType, from+".", to+".", 1)
 				}
-				newAlias := uniqueStubAlias(imp.Alias, imp.Path, used)
-				mock.MockType = strings.Replace(mock.MockType, imp.Alias+".", newAlias+".", 1)
-				imp.Alias = newAlias
-				used[newAlias] = imp.Path
 			}
 		}
 	}
@@ -1519,17 +1517,18 @@ func uniqueStubAlias(base, path string, used map[string]string) string {
 // package qualifier renders all of the stub's type references through the
 // package's declared name, so a single prefix rewrite covers them all.
 func rewriteStubAlias(stub *DepsAutoStub, oldAlias, newAlias string) {
-	old := oldAlias + "."
+	// A whole identifier: rewriting v1 must leave examplev1.Chat alone.
+	old := regexp.MustCompile(`\b` + regexp.QuoteMeta(oldAlias) + `\.`)
 	repl := newAlias + "."
-	stub.InterfaceQualified = strings.ReplaceAll(stub.InterfaceQualified, old, repl)
+	stub.InterfaceQualified = old.ReplaceAllLiteralString(stub.InterfaceQualified, repl)
 	for m := range stub.Methods {
 		meth := &stub.Methods[m]
 		for _, s := range []*string{&meth.Params, &meth.Results, &meth.ReturnStatement, &meth.NamedParams, &meth.FuncType} {
-			*s = strings.ReplaceAll(*s, old, repl)
+			*s = old.ReplaceAllLiteralString(*s, repl)
 		}
 		for _, list := range [][]string{meth.ParamTypes, meth.ResultTypes, meth.ResultZeros} {
 			for i := range list {
-				list[i] = strings.ReplaceAll(list[i], old, repl)
+				list[i] = old.ReplaceAllLiteralString(list[i], repl)
 			}
 		}
 	}
@@ -1705,6 +1704,21 @@ func computeAutoStubs(handlerDir, _ string) ([]DepsAutoStub, []UnresolvedAutoStu
 // harness_mocks.go) and no stub; the rest go through computeAutoStubs'
 // rules above.
 func computeDepsDoubles(handlerDir string, resolver *typesResolver) ([]DepsAutoStub, []DepsAutoMock, []UnresolvedAutoStub) {
+	return computeDepsDoublesIn(handlerDir, resolver, harnessScope{filled: bareDepsFieldNames})
+}
+
+// harnessScope is what a component's harness already settles before its
+// doubles are decided.
+type harnessScope struct {
+	// filled names the Deps fields the harness fills itself.
+	filled map[string]bool
+	// declared names what the component's package already declares, so a
+	// stub never redeclares one of them.
+	declared map[string]bool
+}
+
+// computeDepsDoublesIn is computeDepsDoubles under scope.
+func computeDepsDoublesIn(handlerDir string, resolver *typesResolver, scope harnessScope) ([]DepsAutoStub, []DepsAutoMock, []UnresolvedAutoStub) {
 	fields, err := ParseServiceDeps(handlerDir)
 	if err != nil || len(fields) == 0 {
 		return nil, nil, nil
@@ -1715,7 +1729,7 @@ func computeDepsDoubles(handlerDir string, resolver *typesResolver) ([]DepsAutoS
 	var mocks []DepsAutoMock
 	var unresolved []UnresolvedAutoStub
 	for _, f := range fields {
-		if bareDepsFieldNames[f.Name] {
+		if scope.filled[f.Name] {
 			continue
 		}
 		t := strings.TrimSpace(f.Type)
@@ -1797,7 +1811,7 @@ func computeDepsDoubles(handlerDir string, resolver *typesResolver) ([]DepsAutoS
 	// does not affect the identifier — the stub lives in the handler's
 	// own helper file, never in the interface's package.
 	for i := range stubs {
-		stubs[i].StubType = "Stub" + stubs[i].FieldName
+		stubs[i].StubType = freeIdent("Stub"+stubs[i].FieldName, scope.declared)
 		programStubMethods(&stubs[i])
 	}
 	return stubs, mocks, unresolved
@@ -1974,23 +1988,24 @@ func computeFuncDefaults(handlerDir string) ([]DepsFuncDefault, []UnresolvedAuto
 // reject as nil anyway. Unresolved interface selectors stay on the
 // UnresolvedStubs path for the same reason.
 func computeUnfilledDeps(handlerDir string) []UnresolvedAutoStub {
+	return computeUnfilledDepsIn(handlerDir, map[string]bool{"Logger": true, "Config": true})
+}
+
+// computeUnfilledDepsIn is computeUnfilledDeps for a harness that fills the
+// fields named in filled itself.
+func computeUnfilledDepsIn(handlerDir string, filled map[string]bool) []UnresolvedAutoStub {
 	fields, err := ParseServiceDeps(handlerDir)
 	if err != nil || len(fields) == 0 {
 		return nil
 	}
 	var out []UnresolvedAutoStub
 	for _, f := range fields {
-		if f.Optional {
+		if f.Optional || filled[f.Name] {
 			continue
 		}
 		t := strings.TrimSpace(f.Type)
-		switch f.Name {
-		case "Logger", "Config":
-			continue // the harness's own defaults
-		case "DB":
-			if strings.HasSuffix(t, "orm.Context") {
-				continue // the harness's ephemeral postgres
-			}
+		if f.Name == "DB" && strings.HasSuffix(t, "orm.Context") {
+			continue // the harness's ephemeral postgres
 		}
 		if t == frameworkClockType || t == frameworkIDGenType {
 			continue // computeFuncDefaults fills these

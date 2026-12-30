@@ -72,6 +72,11 @@ const MaxPreStopSeconds = 120
 // process sent SIGTERM with no time left is SIGKILLed mid-drain.
 const PreStopShutdownSeconds = 5
 
+// MaxJobBackoffLimit bounds BackoffLimit. Kubernetes doubles the wait before
+// each new attempt, from 10 seconds up to 6 minutes, so ten retries already
+// take over half an hour of waiting alone.
+const MaxJobBackoffLimit = 10
+
 // kindCapabilities is which kinds may set each kind-specific field. It is
 // the Go statement of kcl/workloads/capabilities.k's KIND_CAPABILITIES, for
 // the fields that matrix gated. An absent kind is a deliberate claim that
@@ -111,6 +116,7 @@ var kindCapabilities = map[string]map[WorkloadKind]bool{
 	"terminationGracePeriodSeconds": scheduledKinds,
 	"preStopSeconds":                deploymentKinds,
 	"activeDeadlineSeconds":         {KindJob: true, KindCron: true},
+	"backoffLimit":                  {KindJob: true},
 	"successfulJobsHistoryLimit":    {KindCron: true},
 	"failedJobsHistoryLimit":        {KindCron: true},
 	"ttlSecondsAfterFinished":       {KindCron: true},
@@ -159,6 +165,7 @@ var kindCapabilityReasons = map[string]string{
 	"terminationGracePeriodSeconds": "a tool is never scheduled, so there is no pod to stop",
 	"preStopSeconds":                "the pause keeps a long-running pod routed while load balancers drop it; a batch pod (job/cron) runs to completion with nothing routed to it, and a tool is never scheduled",
 	"activeDeadlineSeconds":         "a deadline bounds a run to completion; a long-running kind never completes, so use probes, and a tool is never scheduled",
+	"backoffLimit":                  "it says how often a failed one-shot is tried again; it is only valid for kind job",
 	"successfulJobsHistoryLimit":    "only a cron keeps a history of finished Jobs",
 	"failedJobsHistoryLimit":        "only a cron keeps a history of finished Jobs",
 	"ttlSecondsAfterFinished":       "only a cron's Jobs expire: a kind=job Job is applied by every release, so expiring it would run it again",
@@ -206,7 +213,7 @@ func (s WorkloadSpec) Validate(p Profile) error {
 			"version", "leaderElection", "schedule", "concurrencyPolicy", "startingDeadlineSeconds", "timeZone", "before", "deployPhase", "serviceAccountAnnotations",
 			"sidecars", "volumes", "serviceAccount", "nodeSelector", "tolerations", "podAnnotations",
 			"priorityClassName", "enableServiceLinks", "strategy", "terminationGracePeriodSeconds", "preStopSeconds",
-			"activeDeadlineSeconds", "successfulJobsHistoryLimit", "failedJobsHistoryLimit", "ttlSecondsAfterFinished", "securityContext",
+			"activeDeadlineSeconds", "backoffLimit", "successfulJobsHistoryLimit", "failedJobsHistoryLimit", "ttlSecondsAfterFinished", "securityContext",
 		} {
 			if s.declares(field) && !kindCapabilities[field][kind] {
 				errs = append(errs, fmt.Errorf("%s is not supported for kind %q: %s", field, kind, kindCapabilityReasons[field]))
@@ -369,6 +376,9 @@ func (s WorkloadSpec) Validate(p Profile) error {
 	}
 	if d := s.ActiveDeadlineSeconds; d != nil && *d < 1 {
 		errs = append(errs, fmt.Errorf("activeDeadlineSeconds must be positive (got %d): omit it for no deadline", *d))
+	}
+	if n := s.BackoffLimit; n != nil && (*n < 0 || *n > MaxJobBackoffLimit) {
+		errs = append(errs, fmt.Errorf("backoffLimit must be 0-%d (got %d)", MaxJobBackoffLimit, *n))
 	}
 	for _, h := range []struct {
 		field string
@@ -540,7 +550,7 @@ func (s WorkloadSpec) autoscaleErrors() []error {
 var gatingPodFields = []string{
 	"namespacedRBAC", "clusterRBAC", "configRead", "serviceAccount", "serviceAccountAnnotations", "sidecars",
 	"volumes", "nodeSelector", "tolerations", "podAnnotations", "priorityClassName", "enableServiceLinks",
-	"terminationGracePeriodSeconds", "activeDeadlineSeconds", "securityContext",
+	"terminationGracePeriodSeconds", "activeDeadlineSeconds", "backoffLimit", "securityContext",
 }
 
 // gatingJobPodFieldErrors refuses each pod-level field set on a gating job.
@@ -622,6 +632,8 @@ func (s WorkloadSpec) declares(field string) bool {
 		return s.PreStopSeconds != nil
 	case "activeDeadlineSeconds":
 		return s.ActiveDeadlineSeconds != nil
+	case "backoffLimit":
+		return s.BackoffLimit != nil
 	case "successfulJobsHistoryLimit":
 		return s.SuccessfulJobsHistoryLimit != nil
 	case "failedJobsHistoryLimit":

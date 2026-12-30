@@ -262,6 +262,8 @@ var FieldProfiles = map[string]Profile{
 
 	// A timeout only ever shortens what runs, so it is not an escalation.
 	"activeDeadlineSeconds": ProfileRestricted,
+	// How often a job is tried again reaches only the author's own run.
+	"backoffLimit": ProfileRestricted,
 	// A cron's Job history and expiry only ever remove finished objects.
 	"successfulJobsHistoryLimit": ProfileRestricted,
 	"failedJobsHistoryLimit":     ProfileRestricted,

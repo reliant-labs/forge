@@ -507,6 +507,24 @@ type WorkloadSpec struct {
 	// +kubebuilder:validation:Minimum=1
 	ActiveDeadlineSeconds *int64 `json:"activeDeadlineSeconds,omitempty"`
 
+	// BackoffLimit is how many times a failed job is tried again
+	// (Job.spec.backoffLimit): 2 means up to three attempts, 0 exactly one.
+	// Each attempt then gets a pod of its own (restartPolicy Never), so
+	// every attempt runs to its end and a failed one keeps its log. Unset
+	// keeps forge's default: the container restarts in the same pod, and the
+	// Job fails at the sixth restart, which stops the attempt that restart has
+	// just begun and deletes the pod. Declare it on a job that must not be cut
+	// off halfway, such as a migration. All attempts, and the waits between
+	// them, share ActiveDeadlineSeconds and the time the deploy waits for the
+	// job (--rollout-timeout; where Flux applies it, ActiveDeadlineSeconds, or
+	// ten minutes when unset, plus a margin). On the host runtime a job runs
+	// once. Standalone jobs only. Allowed under every profile: it reaches only
+	// the author's own run.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=10
+	BackoffLimit *int32 `json:"backoffLimit,omitempty"`
+
 	// SuccessfulJobsHistoryLimit and FailedJobsHistoryLimit are how many
 	// finished Jobs a cron keeps (CronJob.spec.successfulJobsHistoryLimit /
 	// failedJobsHistoryLimit). Unset keeps Kubernetes' defaults, 3 and 1;

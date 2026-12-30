@@ -25,6 +25,7 @@ schema Workload:
     activeDeadlineSeconds?: int
     args?: [str]
     autoscale?: Autoscale
+    backoffLimit?: int
     before?: [str]
     clusterRBAC?: [PolicyRule]
     command?: [str]
@@ -69,6 +70,8 @@ schema Workload:
         activeDeadlineSeconds == Undefined or activeDeadlineSeconds >= 1, "Workload.activeDeadlineSeconds must be at least 1"
         args == Undefined or len(args) <= 64, "Workload.args allows at most 64 entries"
         args == Undefined or all _x in args { len(_x) <= 4096 }, "Workload.args[] must be at most 4096 characters"
+        backoffLimit == Undefined or backoffLimit >= 0, "Workload.backoffLimit must be at least 0"
+        backoffLimit == Undefined or backoffLimit <= 10, "Workload.backoffLimit must be at most 10"
         before == Undefined or len(before) <= 64, "Workload.before allows at most 64 entries"
         clusterRBAC == Undefined or len(clusterRBAC) <= 64, "Workload.clusterRBAC allows at most 64 entries"
         command == Undefined or len(command) <= 64, "Workload.command allows at most 64 entries"
@@ -120,6 +123,7 @@ workload_json = lambda v: Workload -> {str:} {
         "activeDeadlineSeconds": v.activeDeadlineSeconds
         "args": v.args
         "autoscale": autoscale_json(v.autoscale) if v.autoscale else Undefined
+        "backoffLimit": v.backoffLimit
         "before": v.before
         "clusterRBAC": [policy_rule_json(_i) for _i in v.clusterRBAC] if v.clusterRBAC else Undefined
         "command": v.command

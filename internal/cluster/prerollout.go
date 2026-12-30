@@ -269,8 +269,10 @@ func (e *PreRolloutJobError) Error() string {
 			verdict = fmt.Sprintf("did not complete within %s (timed out; raise it with --rollout-timeout)", f.Timeout)
 		}
 		fmt.Fprintf(&b, "%s Job %q %s\n", kind, f.Job, verdict)
+		// Every attempt, not `job/<name>`, which reads one pod: the cause is
+		// often in the first, and the later ones only refuse what it left.
 		fmt.Fprintf(&b, "  logs:  kubectl %s\n",
-			strings.Join(KubectlArgs(e.Context, "-n", f.Namespace, "logs", "job/"+f.Job, "--all-containers"), " "))
+			strings.Join(KubectlArgs(e.Context, "-n", f.Namespace, "logs", "-l", "job-name="+f.Job, "--all-containers", "--prefix", "--tail=-1"), " "))
 		fmt.Fprintf(&b, "  retry: fix the cause, then `kubectl %s` and re-run the deploy (a Job whose spec is unchanged keeps its name, and a failed one stays failed)",
 			strings.Join(KubectlArgs(e.Context, "-n", f.Namespace, "delete", "job", f.Job), " "))
 	}

@@ -871,6 +871,27 @@ func checkScratchVolumesAdmitted(ctx context.Context, c HostedCaller, plan []hos
 	return reader.CheckScratchVolumes(mounting)
 }
 
+// checkJobBackoffLimitsTaken refuses the plan's jobs that declare a
+// backoffLimit unless the control plane takes one (an older one records the
+// release and then refuses to converge the env). It asks only when a job
+// declares one.
+func checkJobBackoffLimitsTaken(ctx context.Context, c HostedCaller, plan []hostedPlanItem) error {
+	var declaring []string
+	for _, item := range plan {
+		if spec, ok := item.Spec.(v1alpha1.WorkloadSpec); ok && spec.BackoffLimit != nil {
+			declaring = append(declaring, item.Name)
+		}
+	}
+	if len(declaring) == 0 {
+		return nil
+	}
+	reader, err := HostedBundleReader(ctx, c)
+	if err != nil {
+		return err
+	}
+	return reader.CheckJobBackoffLimits(declaring)
+}
+
 // checkManagedEmailsDelivered refuses the plan's hosted mail senders unless
 // the control plane delivers hosted mail (release.CapabilityManagesEmail). A
 // reader of one names it through emailRef, which the plan already requires
@@ -2030,6 +2051,11 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) (err err
 	// Likewise for a workload's scratch volume: an older control plane
 	// refuses it at admission, after the release is recorded.
 	if err := checkScratchVolumesAdmitted(ctx, c, plan); err != nil {
+		return err
+	}
+	// Likewise for a job's backoffLimit: an older control plane refuses it
+	// when it converges, after the promotion is recorded.
+	if err := checkJobBackoffLimitsTaken(ctx, c, plan); err != nil {
 		return err
 	}
 	// Likewise for a hosted Email: a control plane that does not deliver

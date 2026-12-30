@@ -137,6 +137,24 @@ func TestActiveDeadlineSeconds(t *testing.T) {
 	}
 }
 
+// TestBackoffLimit: Restricted-allowed, standalone jobs only, 0..MaxJobBackoffLimit.
+func TestBackoffLimit(t *testing.T) {
+	job := func(n int32) WorkloadSpec {
+		return WorkloadSpec{Kind: KindJob, Image: pinnedImage, Args: []string{"x"}, BackoffLimit: ptr(n)}
+	}
+	for _, n := range []int32{0, MaxJobBackoffLimit} {
+		mustPass(t, job(n), ProfileRestricted)
+	}
+	for _, n := range []int32{-1, MaxJobBackoffLimit + 1} {
+		mustFail(t, job(n).Validate(ProfileFull), "backoffLimit must be 0-10")
+	}
+	gating := job(2)
+	gating.Before = []string{"api"}
+	mustFail(t, gating.Validate(ProfileFull), "backoffLimit is not allowed on a job with before")
+	mustFail(t, WorkloadSpec{Kind: KindCron, Image: pinnedImage, Args: []string{"x"}, Schedule: "@daily", BackoffLimit: ptr(int32(2))}.Validate(ProfileFull), `backoffLimit is not supported for kind "cron"`)
+	mustFail(t, WorkloadSpec{Kind: KindService, Image: pinnedImage, BackoffLimit: ptr(int32(2))}.Validate(ProfileFull), `backoffLimit is not supported for kind "service"`)
+}
+
 // TestPodSecurityOverride (N3): Full-only; only uid/gid/fsGroup/RO rootfs;
 // runAsNonRoot stays forced, so uid/gid/fsGroup 0 is refused.
 func TestPodSecurityOverride(t *testing.T) {

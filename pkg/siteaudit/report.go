@@ -55,7 +55,12 @@ func (a *auditor) score() []RouteReport {
 	var out []RouteReport
 	for _, ps := range a.pages {
 		rr := RouteReport{Route: ps.route, URL: ps.page.URL, Status: ps.page.Status,
-			Rendered: ps.ok && ps.page.RenderedHTML != "", Head: ps.head}
+			Rendered: ps.ok && ps.redirect == nil && ps.page.RenderedHTML != "", Head: ps.head}
+		// A redirect is not a page: it has no score, and leaves the site's alone.
+		if ps.redirect != nil {
+			out = append(out, rr)
+			continue
+		}
 		if ps.page.Status != 0 {
 			applies := map[string]bool{
 				"is-crawlable":      true,

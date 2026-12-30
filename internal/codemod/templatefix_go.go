@@ -53,7 +53,9 @@ boots the server root the way '<bin> server' does (testkit.NewMigratedPostgresUR
 and the testing/patterns skill). serve.go is yours from birth, so a project
 scaffolded earlier has no ServerConfig. This adds it above serverkitConfig,
 calling it the way the template does. A serve.go with no serverkitConfig (one
-rewritten past the template's shape) is listed, not rewritten.`,
+rewritten past the template's shape) is listed, not rewritten. So is one whose
+serverkitConfig reads the configs its command loaded (rootConfigs): which of
+them a test hands over is the project's to say.`,
 		candidates: globCandidates("cmd/*/cmd/serve.go"),
 		rewrite:    rewriteCmdServerConfig,
 	})
@@ -113,6 +115,11 @@ func rewriteCmdServerConfig(rel string, src []byte) (out []byte, note, next stri
 	case 1:
 		call = "serverkitConfig(cfg)"
 	case 2:
+		if readsSecondParam(sk) {
+			return nil, "", "serverkitConfig reads the configs the command loaded, which a config.Config does not hold; add an exported " +
+				"ServerConfig that takes the ones your in-process tests need and passes them on, e.g. " +
+				"`func ServerConfig(cfg *config.Config, role *config.RoleConfig) (serverkit.Config, error) { return serverkitConfig(cfg, rootConfigs{RoleConfig: role}) }`"
+		}
 		call = "serverkitConfig(cfg, rootConfigs{})"
 	default:
 		return nil, "", "serverkitConfig takes " + strconv.Itoa(n) + " parameters, not the template's; add an exported " +
@@ -154,6 +161,27 @@ func ServerConfig(cfg *config.Config) (serverkit.Config, error) {
 }
 
 `
+}
+
+// readsSecondParam reports whether fn's body mentions its second parameter.
+func readsSecondParam(fn *ast.FuncDecl) bool {
+	var names []string
+	for _, f := range fn.Type.Params.List {
+		for _, n := range f.Names {
+			names = append(names, n.Name)
+		}
+	}
+	if len(names) < 2 || names[1] == "_" || fn.Body == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && id.Name == names[1] {
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 // findFunc returns the top-level function (not method) named name.

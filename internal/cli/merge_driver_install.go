@@ -35,6 +35,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 )
 
@@ -186,7 +187,7 @@ func mergeThroughDriver(ctx context.Context, root, command string) (output strin
 		{"theirs", "one\ntwo\nthree\nfour\nFIVE\n"},
 	} {
 		p := filepath.Join(dir, f.name)
-		if err := os.WriteFile(p, []byte(f.body), 0o600); err != nil {
+		if err := atomicfile.WriteFile(p, []byte(f.body), 0o600); err != nil {
 			return "", err
 		}
 		args = append(args, filepath.ToSlash(p))

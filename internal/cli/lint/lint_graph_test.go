@@ -54,3 +54,35 @@ func TestGraphFindings_LintRulesSetTheSeverity(t *testing.T) {
 		})
 	}
 }
+
+// Judging the roots a legacy project adopted is new, so an error there warns
+// through the release that ships it and gates from the next minor. The same
+// rule in a graph-mode project gates as it always did, and naming the rule in
+// lint.rules decides at any pin.
+func TestGraphFindings_AdoptedRootsWarnFirst(t *testing.T) {
+	ro, ok := lintRollouts[ruleGraphAdoptedRoots]
+	if !ok || ro.GatesFrom == "" {
+		t.Fatalf("%s declares no warning window: %+v", ruleGraphAdoptedRoots, ro)
+	}
+	audience := []lintJSONFinding{{Rule: codegen.GraphRuleAudience, Severity: lintSevError, File: "internal/app/listener.go", Message: "audience"}}
+	adopted := tagRollout(audience, ruleGraphAdoptedRoots)
+	for name, tc := range map[string]struct {
+		findings []lintJSONFinding
+		pin      string
+		rules    map[string]string
+		gated    bool
+		graced   bool
+	}{
+		"adopted, at the release that ships it": {adopted, ro.IntroducedIn, nil, false, true},
+		"adopted, at the release that gates":    {adopted, ro.GatesFrom, nil, true, false},
+		"graph mode":                            {audience, ro.IntroducedIn, nil, true, false},
+		"adopted, the rule dialled to error":    {adopted, ro.IntroducedIn, map[string]string{codegen.GraphRuleAudience: "error"}, true, false},
+		"adopted, the rule dialled to warn":     {adopted, ro.GatesFrom, map[string]string{codegen.GraphRuleAudience: "warn"}, false, false},
+		"adopted, the key dialled to warn":      {adopted, ro.GatesFrom, map[string]string{ruleGraphAdoptedRoots: "warn"}, false, false},
+	} {
+		got, gated := gradeProjectLane(pinnedCfg(tc.pin, tc.rules), tc.findings, true)
+		if len(got) != 1 || gated != tc.gated || anyErrorFinding(got) != tc.gated || (got[0].Grace != nil) != tc.graced {
+			t.Errorf("%s: gated=%v findings=%+v, want gated=%v graced=%v", name, gated, got, tc.gated, tc.graced)
+		}
+	}
+}

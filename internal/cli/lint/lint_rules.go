@@ -178,6 +178,9 @@ func gradableRules() []string {
 		RuleFlakeCheck,
 		// the quarantine list's graveyard guard (lint_quarantine.go)
 		ruleQuarantineOverdue, ruleQuarantineUnowned,
+		// the graph rules on roots adopted beside a legacy composition
+		// (rolled out as one unit)
+		ruleGraphAdoptedRoots,
 		// golangci-lint's build-tag passes (rolled out as one unit)
 		rolloutGolangciBuildTags,
 	}

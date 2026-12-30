@@ -81,7 +81,9 @@
 // cannot grade. The pass itself is what is new, so its findings are tagged with
 // a pseudo-rule key (rolloutGolangciBuildTags) that carries the rollout and is
 // the only key lint.rules reads for them; `*` never reaches another tool's
-// findings.
+// findings. The composition-graph rules use the same key mechanism for the
+// roots a legacy project adopted (ruleGraphAdoptedRoots): their IDs are forge's
+// and shipped long ago, but judging those roots is new.
 //
 // ── Adding a rule ─────────────────────────────────────────────────────────
 //
@@ -213,6 +215,13 @@ func applyRollout(table map[string]ruleRollout, cfg *config.ProjectConfig, rules
 			dialed = true
 		} else if _, wild := rules[suppress.Wildcard]; wild && !tagged && gradable[key] {
 			dialed = true
+		}
+		// A tagged finding of a rule forge owns answers to that rule's dial
+		// too: gradeLane applies it after this.
+		if tagged && gradable[f.Rule] {
+			_, exact := rules[f.Rule]
+			_, wild := rules[suppress.Wildcard]
+			dialed = dialed || exact || wild
 		}
 		if declared && !dialed && known && f.Severity == lintSevError && ro.GatesFrom != "" {
 			if g := graceFor(ro, pin, prev, prevKnown, cfg.ForgeVersion); g != nil {

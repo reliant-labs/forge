@@ -404,7 +404,7 @@ func TestRolloutPendingOf(t *testing.T) {
 		Workloads: []wireWorkloadRollout{{Name: "api", Phase: wireRolloutPhaseSucceeded}},
 		Unpinned:  []wireWorkloadRollout{{Name: "orders", ObservedState: wireObservedReady}},
 	}
-	pending, reasons := rolloutPendingOf(plan, rollout)
+	pending, reasons, _ := rolloutPendingOf(plan, rollout)
 	if len(pending) != 1 || pending[0] != "ghost" {
 		t.Fatalf("pending = %v, want only the unobserved ghost", pending)
 	}
@@ -417,7 +417,7 @@ func TestRolloutPendingOf(t *testing.T) {
 	// published this database and owes the operator a word on it.
 	rollout.Unpinned = []wireWorkloadRollout{{Name: "orders",
 		ObservedState: "DEPLOY_OBSERVED_STATE_DEGRADED", Phase: phaseDegraded, LastError: "disk pressure"}}
-	pending, reasons = rolloutPendingOf(plan, rollout)
+	pending, reasons, _ = rolloutPendingOf(plan, rollout)
 	if len(pending) != 2 {
 		t.Fatalf("pending = %v, want orders and ghost", pending)
 	}

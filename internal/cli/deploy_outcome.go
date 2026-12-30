@@ -215,6 +215,9 @@ func deployNextOnError(env, status string, err error) string {
 	case "declined":
 		return fmt.Sprintf("%s env deploy %s --yes", n, env)
 	}
+	if stoppedOf(err) != nil {
+		return fmt.Sprintf("nothing to re-run: start the stopped app when it is wanted, then %s env status %s --wait", n, env)
+	}
 	if fix := fixOf(err); fix != "" {
 		return fix
 	}

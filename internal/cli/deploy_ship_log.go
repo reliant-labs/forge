@@ -87,6 +87,8 @@ type shipLog struct {
 	// fails on its tenth object applied the first nine), so it is reported
 	// as possibly live — never as nothing.
 	partial []string
+	// stopped is a hosted stage's stopped-apps outcome (deploy_stopped.go).
+	stopped error
 }
 
 // run performs one side-effecting stage and records its outcome under each of
@@ -106,8 +108,12 @@ func (l *shipLog) run(labels []string, fn func() error) error {
 	defer l.mu.Unlock()
 	// A publish whose apply is still pending COMPLETED: the platform holds
 	// the bundle and is applying it. Reporting it as "failed part-way" is
-	// the misreading deploy_applying.go exists to prevent.
-	if err != nil && applyingOf(err) == nil {
+	// the misreading deploy_applying.go exists to prevent. So did one that
+	// reached every app except the stopped ones.
+	if stoppedOf(err) != nil {
+		l.stopped = err
+	}
+	if err != nil && applyingOf(err) == nil && stoppedOf(err) == nil {
 		l.partial = append(l.partial, labels...)
 	} else {
 		l.shipped = append(l.shipped, labels...)
@@ -123,6 +129,17 @@ func (l *shipLog) Shipped() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return append([]string(nil), l.shipped...)
+}
+
+// outcome is the apply's outcome for the ledger: err, or the stopped apps that
+// --rollout warn kept out of it.
+func (l *shipLog) outcome(err error) error {
+	if err != nil || l == nil {
+		return err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.stopped
 }
 
 // Partial is every stage that started and failed, in order.

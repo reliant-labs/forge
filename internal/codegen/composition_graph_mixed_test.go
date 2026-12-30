@@ -1,6 +1,7 @@
 package codegen
 
 import (
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -306,6 +307,159 @@ type TickRoot struct {
 				t.Error("a second generate changed graph_compose.go")
 			}
 		})
+	}
+}
+
+// mixedConfigProject is a legacy project whose binary, rbc, binds a config to
+// its `tick` command beside AppConfig, with roots as internal/app/roots.go
+// ("" writes none). The gen/ messages are stand-ins: enough to compile.
+func mixedConfigProject(t *testing.T, roots string) (string, []ConfigMessage) {
+	t.Helper()
+	forgeDir, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := []ConfigMessage{
+		{Name: "AppConfig", Fields: []ConfigField{{Name: "secret", GoName: "Secret", GoType: "string", ProtoType: "string", EnvVar: "SECRET", Required: true}}},
+		{Name: "TickConfig", Binary: "rbc", Command: []string{"tick"}, Fields: []ConfigField{{Name: "every", GoName: "Every", GoType: "string", ProtoType: "string", Flag: "every", Required: true}}},
+	}
+	descriptor, err := json.Marshal(ForgeDescriptor{Configs: messages})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"go.mod":                       fmt.Sprintf("module example.com/rbc\n\ngo 1.27.3\n\nrequire github.com/reliant-labs/forge v1.7.0\nreplace github.com/reliant-labs/forge => %s\n", filepath.ToSlash(forgeDir)),
+		DescriptorDir + "/config.json": string(descriptor),
+		"gen/rbc/config/v1/config.pb.go": `package configv1
+
+import "google.golang.org/protobuf/types/known/emptypb"
+
+type AppConfig struct{ emptypb.Empty }
+
+type TickConfig struct {
+	emptypb.Empty
+	Every string
+}
+`,
+		"internal/app/compose.go": `package app
+
+type Infra struct{}
+
+type Components struct{}
+
+func NewComponents(*Infra) (*Components, error) { return &Components{}, nil }
+`,
+		"cmd/rbc/cmd/root.go": `package cmd
+
+import "github.com/spf13/cobra"
+
+type Deps struct{ Cmd *cobra.Command }
+
+func newRootCmd(deps Deps) *cobra.Command {
+	root := &cobra.Command{Use: "rbc"}
+	root.AddCommand(rootCommands(deps)...)
+	return root
+}
+`,
+		"cmd/rbc/cmd/serve.go": `package cmd
+
+import (
+	"context"
+
+	"github.com/reliant-labs/forge/pkg/lifecyclekit"
+
+	"example.com/rbc/internal/app"
+)
+
+func runRoot(ctx context.Context, _ Deps, root rootSpec) error {
+	return root.Run(&app.Graph{Ctx: ctx}, ctx, lifecyclekit.Policy{})
+}
+`,
+	}
+	if roots != "" {
+		files["internal/app/roots.go"] = roots
+	}
+	return writeAppFiles(t, files), messages
+}
+
+func generatedConfig(t *testing.T, dir string, messages []ConfigMessage) string {
+	t.Helper()
+	if err := GenerateConfigLoader(messages, dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile(filepath.Join(dir, "internal/config/config_gen.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(src)
+}
+
+// An adopted root's command loads its config by reach, so the config package
+// has the loaders roots_gen.go calls: the two are generated apart, and only
+// compiling them together shows one naming what the other lacks.
+func TestGenerateConfigLoader_MixedHasTheLoadersAnAdoptedRootCalls(t *testing.T) {
+	if testing.Short() {
+		t.Skip("graph assembly loads Go packages and the test builds the emitted command tree; runs in task test")
+	}
+	dir, messages := mixedConfigProject(t, `package app
+
+import (
+	"context"
+
+	"example.com/rbc/internal/config"
+)
+
+type ClockDeps struct{ Config *config.TickConfig }
+
+type Clock struct{ every string }
+
+func NewClock(d ClockDeps) (*Clock, error) { return &Clock{every: d.Config.Every}, nil }
+
+func (*Clock) Run(context.Context) error { return nil }
+
+// Tick runs the clock on the graph.
+//
+//forge:root tick command=tick adopt
+type Tick struct{ Clock *Clock }
+`)
+	src := generatedConfig(t, dir, messages)
+	for _, want := range []string{"func LoadReach(", "func LoadTickConfigReach("} {
+		if !strings.Contains(src, want) {
+			t.Errorf("config_gen.go lacks %q", want)
+		}
+	}
+	in := GraphGenInput{GenContext: GenContext{ProjectDir: dir, ModulePath: "example.com/rbc", Checksums: &checksums.FileChecksums{}}, Warnings: &strings.Builder{}, Mixed: true}
+	if err := GenerateGraph(in); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"internal/app/graph_gen.go", "internal/app/routes_gen.go", "cmd/rbc/cmd/roots_gen.go"} {
+		p := filepath.Join(dir, name)
+		clean, err := imports.Process(p, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, clean, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("go", "build", "-mod=mod", "./...")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build the mixed project: %v\n%s", err, out)
+	}
+}
+
+// Only an adopted root adds the reach loaders: a legacy project's config is
+// the same with no roots and with an inert one.
+func TestGenerateConfigLoader_LegacyGainsNoReachLoaders(t *testing.T) {
+	dir, messages := mixedConfigProject(t, "")
+	legacy := generatedConfig(t, dir, messages)
+	if strings.Contains(legacy, "Reach(cmd *cobra.Command") {
+		t.Error("a legacy project's config gained a reach loader")
+	}
+	dir, messages = mixedConfigProject(t, "package app\n\n//forge:root tick command=tick\ntype Tick struct{}\n")
+	if inert := generatedConfig(t, dir, messages); inert != legacy {
+		t.Error("a root without adopt changed the generated config")
 	}
 }
 

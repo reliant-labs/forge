@@ -827,6 +827,8 @@ func (r *SignInRoutes) verifyTemplate() string {
 // session; an unverified one (or a new one, where sign-up allows the address)
 // gets an email-verification code instead, because the issuer refuses the
 // one-time-code method for an unverified address. Both links have one shape.
+// A request that lost the race to create a new address's account waits for
+// it, which can take it past the floor (create_race.go).
 func (r *SignInRoutes) HandleMagicRequest(w http.ResponseWriter, req *http.Request) {
 	var body emailRequest
 	if !r.admit(w, req) || !decode(w, req, &body) {
@@ -843,7 +845,7 @@ func (r *SignInRoutes) HandleMagicRequest(w http.ResponseWriter, req *http.Reque
 	if !r.magicByIP.reserve(r.ip(req)) || !r.magicByAddress.reserve(email) {
 		r.cfg.Logger.WarnContext(ctx, "magic link refused: rate limited")
 	} else {
-		binding = r.startMagic(ctx, email)
+		binding = r.startMagic(ctx, email, r.priorMagic(req, email))
 	}
 	binding.Attempts = r.magicAttemptKey(email)
 	if err := r.setBinding(w, magicCookie, binding); err != nil {
@@ -864,33 +866,36 @@ func (r *SignInRoutes) magicAttemptKey(email string) string {
 	return "m:" + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-func (r *SignInRoutes) startMagic(ctx context.Context, email string) magicBinding {
+// priorMagic is the binding this browser already holds for the address, else
+// the decoy. It is what a request leaves in place when it cannot tell what to
+// bind, so that the link an earlier request mailed still works here.
+func (r *SignInRoutes) priorMagic(req *http.Request, email string) magicBinding {
+	var b magicBinding
+	if r.readBinding(req, magicCookie, &b) && b.Attempts == r.magicAttemptKey(email) {
+		return b
+	}
+	return magicBinding{Kind: "n"}
+}
+
+// startMagic mails a link for the address and returns its binding; prior is
+// priorMagic's.
+func (r *SignInRoutes) startMagic(ctx context.Context, email string, prior magicBinding) magicBinding {
 	c := r.cfg.Client
 	user, err := r.accountFor(ctx, email)
 	switch {
-	case err == nil && user.EmailVerified:
-		return r.magicForVerified(ctx, user.ID)
 	case err == nil:
-		// An account holding credentials nobody proved is never proven
-		// into: the owner gets a fresh account (fresh_account.go).
-		if held, herr := r.holdsCredentials(ctx, user); herr != nil {
-			r.cfg.Logger.ErrorContext(ctx, "magic link: could not read the account's credentials", "user_id", user.ID, "error", herr)
-			return magicBinding{Kind: "n"}
-		} else if held {
-			fresh, ferr := r.freshAccountFor(ctx, user, r.magicTemplate(), NewUser{SelfSignup: true})
-			if ferr != nil {
-				r.cfg.Logger.ErrorContext(ctx, "magic link: could not create a fresh account", "user_id", user.ID, "error", ferr)
-				return magicBinding{Kind: "n"}
-			}
-			return magicBinding{Kind: "v", UserID: fresh.ID}
-		}
-		if err := c.ResendEmailCode(ctx, user.ID, r.magicTemplate()); err != nil {
-			r.cfg.Logger.ErrorContext(ctx, "magic link: could not mail a verification code", "user_id", user.ID, "error", err)
-			return magicBinding{Kind: "n"}
-		}
-		return magicBinding{Kind: "v", UserID: user.ID}
+		return r.magicForAccount(ctx, user)
 	case errors.Is(err, ErrUserNotFound) && r.cfg.Policy.SignupAllows(email):
 		id, err := c.CreateUser(WithAuthMethod(ctx, observe.AuthMethodMagicLink), NewUser{Email: email, VerifyURLTemplate: r.magicTemplate(), SelfSignup: true})
+		if isAlreadyExists(err) {
+			// Another request created it first (create_race.go).
+			user, aerr := r.awaitAccount(ctx, email, err, r.accountFor)
+			if aerr != nil {
+				r.cfg.Logger.ErrorContext(ctx, "magic link: could not read the account the issuer says exists", "error", aerr)
+				return prior
+			}
+			return r.magicForAccount(ctx, user)
+		}
 		if err != nil {
 			r.cfg.Logger.ErrorContext(ctx, "magic link: could not create the account", "error", err)
 			return magicBinding{Kind: "n"}
@@ -903,6 +908,31 @@ func (r *SignInRoutes) startMagic(ctx context.Context, email string) magicBindin
 		r.cfg.Logger.ErrorContext(ctx, "magic link: user lookup failed", "error", err)
 	}
 	return magicBinding{Kind: "n"}
+}
+
+// magicForAccount is startMagic for an address that has an account.
+func (r *SignInRoutes) magicForAccount(ctx context.Context, user User) magicBinding {
+	if user.EmailVerified {
+		return r.magicForVerified(ctx, user.ID)
+	}
+	// An account holding credentials nobody proved is never proven into:
+	// the owner gets a fresh account (fresh_account.go).
+	if held, err := r.holdsCredentials(ctx, user); err != nil {
+		r.cfg.Logger.ErrorContext(ctx, "magic link: could not read the account's credentials", "user_id", user.ID, "error", err)
+		return magicBinding{Kind: "n"}
+	} else if held {
+		fresh, err := r.freshAccountFor(ctx, user, r.magicTemplate(), NewUser{SelfSignup: true})
+		if err != nil {
+			r.cfg.Logger.ErrorContext(ctx, "magic link: could not create a fresh account", "user_id", user.ID, "error", err)
+			return magicBinding{Kind: "n"}
+		}
+		return magicBinding{Kind: "v", UserID: fresh.ID}
+	}
+	if err := r.cfg.Client.ResendEmailCode(ctx, user.ID, r.magicTemplate()); err != nil {
+		r.cfg.Logger.ErrorContext(ctx, "magic link: could not mail a verification code", "user_id", user.ID, "error", err)
+		return magicBinding{Kind: "n"}
+	}
+	return magicBinding{Kind: "v", UserID: user.ID}
 }
 
 func (r *SignInRoutes) magicForVerified(ctx context.Context, userID string) magicBinding {
@@ -1838,12 +1868,27 @@ func (r *SignInRoutes) HandleRegister(w http.ResponseWriter, req *http.Request) 
 	c := r.cfg.Client
 	pending := pendingPasswordBinding{Password: []byte(body.Password)}
 	user, err := r.accountFor(ctx, email)
+	created := ""
+	if errors.Is(err, ErrUserNotFound) {
+		created, err = c.CreateUser(WithAuthMethod(ctx, observe.AuthMethodPassword), NewUser{Email: email, GivenName: body.GivenName,
+			FamilyName: body.FamilyName, VerifyURLTemplate: r.verifyTemplate(), SelfSignup: true})
+		if isAlreadyExists(err) {
+			// Another request created it first (create_race.go).
+			user, err = r.awaitAccount(ctx, email, err, r.accountFor)
+		}
+	}
 	switch {
 	case errors.Is(err, errAmbiguousAddress):
 		// Several accounts and none to act on: nothing is created, and the
 		// answer is the same as for any address.
 		r.cfg.Logger.WarnContext(ctx, "sign-up for an address several accounts share; nothing done")
-	case err == nil:
+	case err != nil:
+		r.unavailable(ctx, w, "sign-up: find or create the account", err)
+		return
+	case created != "":
+		pending.UserID = created
+		r.cfg.Logger.InfoContext(ctx, "account created (unverified)", "user_id", created)
+	default:
 		// NEVER touch an existing account here. This registrant's password
 		// waits, sealed in their own browser, for their proof. An account
 		// holding credentials nobody proved is never proven into: the
@@ -1852,18 +1897,6 @@ func (r *SignInRoutes) HandleRegister(w http.ResponseWriter, req *http.Request) 
 			pending.UserID = r.mailVerification(ctx, user)
 		}
 		r.cfg.Logger.InfoContext(ctx, "sign-up for an address that already has an account", "user_id", user.ID)
-	case errors.Is(err, ErrUserNotFound):
-		id, err := c.CreateUser(WithAuthMethod(ctx, observe.AuthMethodPassword), NewUser{Email: email, GivenName: body.GivenName,
-			FamilyName: body.FamilyName, VerifyURLTemplate: r.verifyTemplate(), SelfSignup: true})
-		if err != nil {
-			r.unavailable(ctx, w, "sign-up: create account", err)
-			return
-		}
-		pending.UserID = id
-		r.cfg.Logger.InfoContext(ctx, "account created (unverified)", "user_id", id)
-	default:
-		r.unavailable(ctx, w, "sign-up: user lookup", err)
-		return
 	}
 	if body.Password != "" {
 		// Never "check your email" without the password the person chose:
@@ -1901,6 +1934,15 @@ func (r *SignInRoutes) registerWithoutMail(w http.ResponseWriter, req *http.Requ
 	if errors.As(err, &policyErr) {
 		r.rejectPassword(ctx, w, body.Password, policyErr)
 		return
+	}
+	if isAlreadyExists(err) {
+		// Another request created it first (create_race.go). Answer as for
+		// any address that has an account: its password may not be this
+		// request's, so nothing signs in to it or changes it.
+		if _, err = r.awaitAccount(ctx, email, err, c.FindUserByEmail); err == nil {
+			writeErr(w, http.StatusConflict, CodeAccountExists, msgAccountExists)
+			return
+		}
 	}
 	if err != nil {
 		r.unavailable(ctx, w, "sign-up: create account", err)

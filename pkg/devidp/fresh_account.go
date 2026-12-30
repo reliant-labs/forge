@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 )
 
 // ── A fresh account for an address whose account holds unproven credentials
@@ -179,24 +178,24 @@ func (r *SignInRoutes) freshAccountFor(ctx context.Context, held User, template 
 	c := r.cfg.Client
 	email := normalizeEmail(held.Email)
 	username := freshUsername(held.ID)
-	adopt := func() (User, bool, error) {
+	adopt := func() (User, error) {
 		users, err := c.usersByEmail(ctx, email)
 		if err != nil {
-			return User{}, false, err
+			return User{}, err
 		}
 		for _, u := range users {
 			if u.ID != held.ID && strings.EqualFold(u.Username, username) {
 				if !u.EmailVerified {
 					if err := c.ResendEmailCode(ctx, u.ID, template); err != nil {
-						return User{}, false, err
+						return User{}, err
 					}
 				}
-				return u, true, nil
+				return u, nil
 			}
 		}
-		return User{}, false, nil
+		return User{}, ErrUserNotFound
 	}
-	if u, ok, err := adopt(); err != nil || ok {
+	if u, err := adopt(); !errors.Is(err, ErrUserNotFound) {
 		return u, err
 	}
 	nu.Email, nu.VerifyURLTemplate = email, template
@@ -204,22 +203,8 @@ func (r *SignInRoutes) freshAccountFor(ctx context.Context, held User, template 
 	nu.username, nu.supersedes = username, held.ID
 	id, err := c.CreateUser(ctx, nu)
 	if isAlreadyExists(err) {
-		// Created first by a concurrent request. The issuer's search may
-		// lag its write by a moment, so the winner is looked for a few
-		// times before giving up.
-		for wait := 50 * time.Millisecond; wait <= 800*time.Millisecond; wait *= 2 {
-			if u, ok, aerr := adopt(); aerr != nil || ok {
-				return u, aerr
-			}
-			t := time.NewTimer(wait)
-			select {
-			case <-ctx.Done():
-				t.Stop()
-				return User{}, ctx.Err()
-			case <-t.C:
-			}
-		}
-		return User{}, fmt.Errorf("the fresh account for %s exists but cannot be read yet: %w", held.ID, err)
+		// Created first by a concurrent request (create_race.go).
+		return awaitCreated(ctx, fmt.Errorf("the fresh account for %s exists but cannot be read yet: %w", held.ID, err), adopt)
 	}
 	if err != nil {
 		return User{}, err

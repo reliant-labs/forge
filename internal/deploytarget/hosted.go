@@ -2345,8 +2345,9 @@ func (p HostedProvider) waitTimed(ctx context.Context, c HostedCaller, spans *ho
 			}
 		}
 		pending, reasons, published, err := p.pollOnce(ctx, c, envID, plan)
+		var stopped []StoppedApp
 		if rollout {
-			rolloutPending, rolloutReasons, rerr := p.pollRolloutOnce(ctx, c, envID, promotionID, plan)
+			rolloutPending, rolloutReasons, rolloutStopped, rerr := p.pollRolloutOnce(ctx, c, envID, promotionID, plan)
 			var held *HeldError
 			switch {
 			case errors.As(rerr, &held):
@@ -2398,7 +2399,13 @@ func (p HostedProvider) waitTimed(ctx context.Context, c HostedCaller, spans *ho
 				// The rollout decides readiness; the status read
 				// above contributes only its URLs and domains.
 				pending, reasons, err = rolloutPending, rolloutReasons, nil
+				stopped = rolloutStopped
 			}
+		}
+		if err == nil && len(pending) == 0 && len(stopped) > 0 {
+			printHostedURLs(plan, published)
+			printHostedDomains(plan, published)
+			return p.appsStopped(envName, promotionID, stopped, plan)
 		}
 		if err == nil && len(pending) == 0 {
 			for _, item := range plan {
@@ -2421,6 +2428,28 @@ func (p HostedProvider) waitTimed(ctx context.Context, c HostedCaller, spans *ho
 		case <-time.After(interval):
 		}
 	}
+}
+
+// appsStopped ends a wait in which every item is ready or stopped. A stopped
+// one is observed NOT WAITED, with why. The outcome is returned under --rollout
+// warn too: the caller downgrades it there, and must still know that the
+// release does not run everywhere.
+func (p HostedProvider) appsStopped(envName, promotionID string, stopped []StoppedApp, plan []hostedPlanItem) error {
+	why := make(map[string]string, len(stopped))
+	for _, app := range stopped {
+		why[app.Name] = app.Reason
+	}
+	out := &AppsStoppedError{Env: envName, PromotionID: promotionID, Stopped: stopped}
+	for _, item := range plan {
+		if reason, isStopped := why[item.Name]; isStopped {
+			p.observe(item.Name, cluster.RolloutStateNotWaited, errors.New(reason))
+			continue
+		}
+		p.observe(item.Name, cluster.RolloutStateReady, nil)
+		out.Running = append(out.Running, item.Name)
+	}
+	fmt.Printf("  readiness: %d of %d workload(s) ready, %d stopped\n", len(out.Running), len(plan), len(stopped))
+	return out
 }
 
 // applyWaitBudget allows the platform's apply phase at least its own budget,
@@ -2572,20 +2601,21 @@ func (p HostedProvider) applyNotLanded(envName, promotionID, bundleDigest string
 var errRolloutSuperseded = errors.New("a newer promotion replaced the one this deploy published")
 
 // pollRolloutOnce reads the promotion's rollout once and returns the plan
-// items not yet confirmed serving its pins, with a reason for each.
-func (p HostedProvider) pollRolloutOnce(ctx context.Context, c HostedCaller, envID, promotionID string, plan []hostedPlanItem) ([]string, map[string]string, error) {
+// items not yet confirmed serving its pins, with a reason for each, and the
+// stopped ones (rolloutPendingOf).
+func (p HostedProvider) pollRolloutOnce(ctx context.Context, c HostedCaller, envID, promotionID string, plan []hostedPlanItem) ([]string, map[string]string, []StoppedApp, error) {
 	rollout, err := readHostedRollout(ctx, c, envID, promotionID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if rollout.Phase == wireRolloutPhaseSuperseded {
-		return nil, nil, fmt.Errorf("%w: %s", errRolloutSuperseded, emptyOr(rollout.Reason, "promotion "+promotionID+" was superseded"))
+		return nil, nil, nil, fmt.Errorf("%w: %s", errRolloutSuperseded, emptyOr(rollout.Reason, "promotion "+promotionID+" was superseded"))
 	}
 	if rollout.Phase == WireRolloutPhaseHeld {
-		return nil, nil, &HeldError{PromotionID: promotionID, Release: rollout.Promotion.ReleaseVersion, Holds: rollout.Holds}
+		return nil, nil, nil, &HeldError{PromotionID: promotionID, Release: rollout.Promotion.ReleaseVersion, Holds: rollout.Holds}
 	}
-	pending, reasons := rolloutPendingOf(plan, rollout)
-	return pending, reasons, nil
+	pending, reasons, stopped := rolloutPendingOf(plan, rollout)
+	return pending, reasons, stopped, nil
 }
 
 // heldWhileUnapplied asks — once per wait, tracked in *checked, and only when

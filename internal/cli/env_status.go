@@ -148,7 +148,8 @@ EXIT CODES — a pipeline branches on these directly:
   2  we could not DETERMINE — a cluster or control plane was unreachable, a
      credential was refused, the thing is unobservable (a hosted static site
      that serves no release marker included), or this checkout's promotion
-     ledger is stale
+     ledger is stale; with --wait, also a STOPPED app: every other app runs
+     the release, and the stopped one starts on it (--json: .stopped)
   6  --wait only: SUPERSEDED — a newer promotion replaced the one waited on
   7  QUEUED — the bound release is accepted and recorded, and the control plane
      holds it on a person (billing). The output names what it waits on and the

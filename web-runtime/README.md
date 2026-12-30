@@ -996,6 +996,12 @@ accept. It is a subpath of its own, outside the barrel, so an app that
 lazy-loads it for a demo keeps it out of its main bundle. The
 `frontend/mock-mode` skill has the recipe.
 
+A method nothing answers fails `Unimplemented`, and `isUnanswered(err)` tells
+it from a handler's own `Unimplemented`: it reads the error metadata
+`forge-fixture: unanswered` (`FIXTURE_ERROR_HEADER`, `FIXTURE_UNANSWERED`),
+through `cause`, so do not match the message. `/mock-transport` marks and
+exports the same.
+
 ## Transport scopes (`/transport-scope`)
 
 A `TransportScope` gives a subtree its own transport and its own React Query

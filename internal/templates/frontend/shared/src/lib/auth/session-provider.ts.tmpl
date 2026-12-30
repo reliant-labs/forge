@@ -1,4 +1,6 @@
-{{if .HasTypedConfig}}import { loadConfig } from "@/lib/config_gen";
+{{if ne .Platform "react-native"}}import { fixedSession } from "@reliantlabs/forge-web-runtime/session";
+
+{{end}}{{if .HasTypedConfig}}import { loadConfig } from "@/lib/config_gen";
 {{end}}{{if ne .Platform "react-native"}}import { runtimeFixtures } from "@/lib/fixtures";
 {{end}}{{if or .HasTypedConfig (ne .Platform "react-native")}}
 {{end}}import type { AuthProvider, AuthUser } from "./provider";
@@ -109,16 +111,23 @@ export function isMockMode(): boolean {
 // A stand-in session for mock mode, where nothing reaches the network. It is
 // not a credential and no server accepts it — it exists so scaffolded UI has
 // a user to render while the mock transport answers.
+{{- if eq .Platform "react-native"}}
 const MOCK_USER: AuthUser = {
   id: "mock-user-1",
   email: "dev@localhost",
   name: "Dev User",
 };
 const MOCK_TOKEN = "mock-token-dev";
+{{- else}}
+const MOCK_SESSION = fixedSession(
+  { id: "mock-user-1", email: "dev@localhost", name: "Dev User" },
+  { token: "mock-token-dev" },
+);
+{{- end}}
 
 export function createSessionAuthProvider(): AuthProvider {
   // The session this provider can offer at all. Null against a real backend.
-  const fixtureUser: AuthUser | null = isMockMode() ? MOCK_USER : null;
+  const fixtureUser: AuthUser | null = isMockMode() ? {{if eq .Platform "react-native"}}MOCK_USER{{else}}MOCK_SESSION.user{{end}} : null;
 
   // Starts signed in when there is something to be signed in WITH. The value
   // is inlined into the bundle at build time, so a server render and the
@@ -145,7 +154,7 @@ export function createSessionAuthProvider(): AuthProvider {
     // Authorization header rather than one no server would accept.
     getToken: async () => {
       warnUnwired();
-      return current && isPureMock() ? MOCK_TOKEN : null;
+      return current && isPureMock() ? {{if eq .Platform "react-native"}}MOCK_TOKEN{{else}}MOCK_SESSION.getToken(){{end}} : null;
     },
     getUser: () => {
       warnUnwired();

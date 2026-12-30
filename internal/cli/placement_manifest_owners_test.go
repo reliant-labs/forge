@@ -58,7 +58,7 @@ func TestPlacementDeclaresEveryManifestOwner(t *testing.T) {
 }
 
 // prod's shape in miniature, through the real KCL render and the real seal: a
-// cluster workload, a hosted SPA with absent release_dependencies, and two
+// cluster workload, a hosted SPA with absent release_dependencies, and three
 // forge.Manifests groups with NO release_inputs: one that renders only RBAC and
 // a PriorityClass (prod's prod-daemon-cluster), and one that renders a
 // controller. Before the owner rule was one definition, the first group's
@@ -66,7 +66,9 @@ func TestPlacementDeclaresEveryManifestOwner(t *testing.T) {
 // never declared it, and sealing refused the bundle ("undeclared placement
 // owner"). Now it seals: the controller group is an item the SPA waits for,
 // the ClusterRole group is inventory only, and every owner label on every sealed
-// object names a declared placement.
+// object names a declared placement. The third group is one ConfigMap in a
+// namespace where forge places nothing: its own item, which nothing waits for
+// (#3668).
 func TestMixedBundleSealsManifestGroupsWithoutReleaseInputs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("temp git project and native KCL render; runs in task test")
@@ -103,6 +105,9 @@ output = forge.render(forge.Bundle {
    {apiVersion = "scheduling.k8s.io/v1", kind = "PriorityClass", metadata = {name = "workloads"}, value = 1000}
   ]}
   forge.Manifests {name = "side-jobs", cluster = "k3d-prod-hub", namespace = "app", objects = [_deploy("side")]}
+  forge.Manifests {name = "dns-floor", cluster = "k3d-prod-hub", namespace = "kube-system", objects = [
+   {apiVersion = "v1", kind = "ConfigMap", metadata = {name = "kube-dns-autoscaler"}, data = {linear = "{\"min\":3}"}}
+  ]}
  ]
  frontends = [forge.Frontend {
   name = "web"
@@ -135,8 +140,8 @@ output = forge.render(forge.Bundle {
 	for _, o := range doc.entities.ManifestOwners {
 		owners[o.Name] = true
 	}
-	if !owners["daemon-cluster"] || !owners["side-jobs"] {
-		t.Fatalf("output.manifest_owners = %+v, want both named groups", doc.entities.ManifestOwners)
+	if !owners["daemon-cluster"] || !owners["side-jobs"] || !owners["dns-floor"] {
+		t.Fatalf("output.manifest_owners = %+v, want all three named groups", doc.entities.ManifestOwners)
 	}
 	if len(doc.entities.ReleaseManifestConsumers) != 0 {
 		t.Fatalf("a group with no release_inputs became a composition consumer: %+v", doc.entities.ReleaseManifestConsumers)
@@ -167,10 +172,15 @@ output = forge.render(forge.Bundle {
 	if !waitsFor["Deployment/side"] || !waitsFor["Deployment/api"] {
 		t.Fatalf("the SPA does not wait for every server controller: %v", waitsFor)
 	}
+	floor := false
 	for _, it := range p.Items {
 		if it.Workload == "daemon-cluster" {
 			t.Fatalf("a group with no controller became an item: %+v", it)
 		}
+		floor = floor || (it.Workload == "dns-floor" && it.Key.Kind == "ConfigMap" && it.Key.Namespace == "kube-system")
+	}
+	if !floor || waitsFor["ConfigMap/kube-dns-autoscaler"] {
+		t.Fatalf("the lone ConfigMap is its own item, which nothing waits for: items %+v, the SPA waits for %v", p.Items, waitsFor)
 	}
 	requireEveryOwnerDeclared(t, doc.manifests, placements)
 }

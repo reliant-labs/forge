@@ -398,6 +398,15 @@ describe("the published surface", () => {
     ]);
   });
 
+  it("publishes isUnanswered and its mark from ./fixture-transport and ./mock-transport", () => {
+    for (const entry of ["fixture-transport", "mock-transport"]) {
+      const dts = readFileSync(join(pkgDir, "dist", `${entry}.d.ts`), "utf8");
+      expect(dts, `./${entry} must export the mark`).toMatch(
+        /export \{[^}]*\bFIXTURE_ERROR_HEADER\b[^}]*\bFIXTURE_UNANSWERED\b[^}]*\bisUnanswered\b[^}]*\} from "\.\/unanswered\.js"/,
+      );
+    }
+  });
+
   it("keeps the base-path helpers IN the barrel", () => {
     // The counterpart to the subpath rule above. basepath.ts has no imports
     // at all, so there is no dependency footprint to fence off — and the

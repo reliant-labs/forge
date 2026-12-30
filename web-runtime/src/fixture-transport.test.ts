@@ -20,12 +20,17 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  FIXTURE_ERROR_HEADER,
+  FIXTURE_UNANSWERED,
   checkFixturePack,
   createFixtureTransport,
   defineFixturePack,
   fixtureJson,
+  isUnanswered,
   type FixtureContext,
 } from "./fixture-transport.js";
+import { ConnectClientError } from "./errors.js";
+import { buildRuntimeInterceptors } from "./interceptors.js";
 import type { MockScenario } from "./mock-transport.js";
 import { serviceDefaults } from "./mock-values.js";
 import { BillingService } from "./testdata/mockgen/gen/acme/v1/billing_pb.js";
@@ -43,6 +48,7 @@ const LIST = "sample.v1.TelemetryService/ListTraces";
 const GET = "sample.v1.TelemetryService/GetTrace";
 const WATCH = "sample.v1.TelemetryService/Watch";
 const UPLOAD = "sample.v1.TelemetryService/Upload";
+const CHAT = "sample.v1.TelemetryService/Chat";
 
 function client(transport: Transport) {
   return createClient(TelemetryService, transport);
@@ -255,6 +261,150 @@ describe("createFixtureTransport: readOnly", () => {
     expect(write).not.toHaveBeenCalled();
     // An unannotated stream is refused too: no name heuristic.
     expect(await code(drain(c.watch({})))).toBe(Code.PermissionDenied);
+  });
+});
+
+describe("isUnanswered", () => {
+  async function caught(p: Promise<unknown>): Promise<unknown> {
+    try {
+      await p;
+    } catch (err) {
+      return err;
+    }
+    throw new Error("expected the call to fail");
+  }
+
+  /** One failing call of each kind, as its caller receives the error. */
+  async function errorsByKind(transport: Transport) {
+    const c = client(transport);
+    async function* one() {
+      yield {};
+    }
+    return {
+      unary: await caught(c.getTrace({})),
+      serverStream: await caught(drain(c.watch({}))),
+      clientStream: await caught(c.upload(one())),
+      bidiStream: await caught(drain(c.chat(one()))),
+    };
+  }
+
+  const all = (want: boolean) => ({
+    unary: want,
+    serverStream: want,
+    clientStream: want,
+    bidiStream: want,
+  });
+
+  const verdicts = (errors: Record<string, unknown>) =>
+    Object.fromEntries(
+      Object.entries(errors).map(([kind, err]) => [kind, isUnanswered(err)]),
+    );
+
+  it("is true for every kind of method nothing answers, with the message unchanged", async () => {
+    const errors = await errorsByKind(createFixtureTransport());
+    expect(verdicts(errors)).toEqual(all(true));
+
+    const err = ConnectError.from(errors.unary);
+    expect(err.code).toBe(Code.Unimplemented);
+    expect(err.metadata.get(FIXTURE_ERROR_HEADER)).toBe(FIXTURE_UNANSWERED);
+    expect(err.rawMessage).toBe(
+      `fixture-transport: no route, scenario handler or service default for ${GET}`,
+    );
+  });
+
+  it("is true behind the caller's interceptors, the runtime chain included", async () => {
+    const seen: boolean[] = [];
+    // Innermost: it reads a unary or client-stream error off next(), and a
+    // server or bidi stream's while draining the body.
+    const watching: Interceptor = (next) => async (req) => {
+      const note = (err: unknown) => {
+        seen.push(isUnanswered(err));
+        return err;
+      };
+      const res = await next(req).catch((err: unknown) => {
+        throw note(err);
+      });
+      if (!res.stream) return res;
+      const body = res.message;
+      return {
+        ...res,
+        message: (async function* () {
+          try {
+            yield* body;
+          } catch (err) {
+            throw note(err);
+          }
+        })(),
+      };
+    };
+    const errors = await errorsByKind(
+      createFixtureTransport({
+        interceptors: [...buildRuntimeInterceptors({}), watching],
+      }),
+    );
+    expect(verdicts(errors)).toEqual(all(true));
+    expect(seen).toEqual([true, true, true, true]);
+    // The chain normalised it: the mark survived the rewrite.
+    expect(errors.unary).toBeInstanceOf(ConnectClientError);
+  });
+
+  it("looks through cause", async () => {
+    const unanswered = await caught(
+      client(createFixtureTransport()).getTrace({}),
+    );
+    const wrapped = new Error("load failed", { cause: unanswered });
+    expect(isUnanswered(wrapped)).toBe(true);
+    expect(
+      isUnanswered(
+        new ConnectError("x", Code.Internal, undefined, undefined, wrapped),
+      ),
+    ).toBe(true);
+
+    const cyclic = new Error("a");
+    cyclic.cause = new Error("b", { cause: cyclic });
+    expect(isUnanswered(cyclic)).toBe(false);
+  });
+
+  it("is false for a handler's own Unimplemented", async () => {
+    const own = () => {
+      throw new ConnectError("not built yet", Code.Unimplemented);
+    };
+    const errors = await errorsByKind(
+      createFixtureTransport({
+        scenario: { [GET]: own, [WATCH]: own, [UPLOAD]: own, [CHAT]: own },
+      }),
+    );
+    expect(ConnectError.from(errors.unary).code).toBe(Code.Unimplemented);
+    expect(verdicts(errors)).toEqual(all(false));
+  });
+
+  it("is false for a readOnly refusal", async () => {
+    const transport = createFixtureTransport({ readOnly: true });
+    const errors = await errorsByKind(transport);
+    // errorsByKind's unary (GetTrace) is a read, so it gets past the guard.
+    const refused = {
+      ...errors,
+      unary: await caught(client(transport).getRuleShowcase({})),
+    };
+    expect(verdicts(refused)).toEqual(all(false));
+    expect(ConnectError.from(refused.unary).code).toBe(Code.PermissionDenied);
+  });
+
+  it("is false for anything that is not such an error", () => {
+    for (const value of [
+      undefined,
+      null,
+      "unanswered",
+      {},
+      { code: Code.Unimplemented },
+      new Error("fixture-transport: no route"),
+      // The mark says nothing under another code.
+      new ConnectError("x", Code.NotFound, {
+        [FIXTURE_ERROR_HEADER]: FIXTURE_UNANSWERED,
+      }),
+    ]) {
+      expect(isUnanswered(value)).toBe(false);
+    }
   });
 });
 

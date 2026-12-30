@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.62.1] - 2026-12-30
+
+### Fixed
+
+- **release:** install cosign from a ref that exists, so the component images publish ([#4153](https://github.com/reliant-labs/forge/pull/4153))
+
 ## [v1.62.0] - 2026-12-30
 
 ### Added
@@ -11398,7 +11404,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.62.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.62.1...HEAD
+[v1.62.1]: https://github.com/reliant-labs/forge/compare/v1.62.0...v1.62.1
 [v1.62.0]: https://github.com/reliant-labs/forge/compare/v1.61.4...v1.62.0
 [v1.61.4]: https://github.com/reliant-labs/forge/compare/v1.61.3...v1.61.4
 [v1.61.3]: https://github.com/reliant-labs/forge/compare/v1.61.2...v1.61.3

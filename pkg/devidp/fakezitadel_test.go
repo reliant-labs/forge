@@ -86,6 +86,11 @@ type fakeZitadel struct {
 	// that many session creations, which answer QUERY-Dfbg2 as the real
 	// issuer does while its user projection has not caught up (-1: forever).
 	projectionLag int
+	// searchLag hides a user created through POST /v2/users/human from
+	// that many email searches that name its address, as the real
+	// issuer's search trails its writes (-1: forever). A username search
+	// does not see it either until then, and does not count.
+	searchLag int
 	// createBodies is the body of every accepted POST /v2/users/human.
 	createBodies []map[string]any
 	// createAnswersLost makes that many accepted account creations drop the
@@ -116,6 +121,9 @@ type fakeUser struct {
 	// unprojected counts the session creations still to be refused for
 	// this user (projectionLag); negative refuses them all.
 	unprojected int
+	// unsearched counts the email searches still to miss this user
+	// (searchLag); negative misses them all.
+	unsearched int
 	// username is what loginName derives from (a username change moves
 	// both); "" reads as loginName. Only usernames are unique; a test may
 	// give loginName a value of its own (an org-domain-suffixed one).
@@ -540,10 +548,11 @@ func (f *fakeZitadel) routes(mux *http.ServeMux) {
 	// ── users ──
 	mux.HandleFunc("POST /v2/users", func(w http.ResponseWriter, r *http.Request) {
 		b := readBody(r)
-		var email string
+		var email, username string
 		if qs, _ := b["queries"].([]any); len(qs) > 0 {
 			q, _ := qs[0].(map[string]any)
 			email = str(sub(q, "emailQuery"), "emailAddress")
+			username = str(sub(q, "userNameQuery"), "userName")
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -555,9 +564,20 @@ func (f *fakeZitadel) routes(mux *http.ServeMux) {
 		res := []any{}
 		for _, id := range ids {
 			// The search reads the same projection: an unprojected user is not found.
-			if u := f.users[id]; (email == "" || strings.EqualFold(u.email, email)) && u.unprojected == 0 {
-				res = append(res, humanJSON(u))
+			u := f.users[id]
+			if (email != "" && !strings.EqualFold(u.email, email)) || u.unprojected != 0 {
+				continue
 			}
+			if username != "" && (!strings.EqualFold(u.name(), username) || u.unsearched != 0) {
+				continue
+			}
+			if email != "" && u.unsearched != 0 {
+				if u.unsearched > 0 {
+					u.unsearched--
+				}
+				continue
+			}
+			res = append(res, humanJSON(u))
 		}
 		ok(w, f.page(b, "result", res))
 	})
@@ -612,7 +632,7 @@ func (f *fakeZitadel) routes(mux *http.ServeMux) {
 			id = f.userID()
 		}
 		f.createBodies = append(f.createBodies, b)
-		u := &fakeUser{id: id, email: str(em, "email"), loginName: username, username: username, password: pw, unprojected: f.projectionLag}
+		u := &fakeUser{id: id, email: str(em, "email"), loginName: username, username: username, password: pw, unprojected: f.projectionLag, unsearched: f.searchLag}
 		if pw != "" {
 			u.passwordChanged = f.clock()
 		}

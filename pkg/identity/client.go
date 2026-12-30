@@ -331,13 +331,16 @@ func (c *client) resolveIssuer(ctx context.Context) (string, error) {
 // it, so the first management call after it can still fail with a 503
 // "connection refused". The management healthz route goes THROUGH the gateway:
 // any answer that is not a 5xx or a transport error (even 401 or 403) proves
-// the gateway is wired up.
+// the gateway is wired up. A 404 is the exception: Zitadel finds the instance by
+// the request's host, in a table that follows its event log, and answers 404
+// until a new instance is in it. A host no instance has never gets past it, so
+// that fails once the wait is over, with the 404 as the last probe.
 func (c *client) waitReady(ctx context.Context) error {
 	for {
 		err := c.call(ctx, http.MethodGet, "/debug/ready", nil, nil, callOpt{noAuth: true, noOrg: true})
 		if err == nil {
 			err = c.call(ctx, http.MethodGet, "/management/v1/healthz", nil, nil, callOpt{noAuth: true, noOrg: true})
-			if ae := asAPI(err); ae != nil && ae.Status < 500 {
+			if ae := asAPI(err); ae != nil && ae.Status < 500 && ae.Status != http.StatusNotFound {
 				err = nil
 			}
 		}

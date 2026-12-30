@@ -131,7 +131,9 @@ describe("the ./interceptors entry point", () => {
     // reported to (the dev log installs its sink); it imports nothing.
     // rpc-span.ts is the per-RPC client span stage, and rpc-forensics.ts the
     // request classifier it calls on failure, which reflects over the
-    // request with @bufbuild/protobuf (already a peer of this entry point).
+    // request with @bufbuild/protobuf (already a peer of this entry point)
+    // and refuses an id value with a credential's shape, by the patterns of
+    // track.ts, which imports nothing.
     // release.ts is the release handshake stage, and runtime-config.ts the
     // globalThis.__FORGE_CONFIG__ reader it defaults its settings from.
     expect(files.sort()).toEqual([
@@ -145,6 +147,7 @@ describe("the ./interceptors entry point", () => {
       "src/runtime-config.ts",
       "src/telemetry-gate.ts",
       "src/trace.ts",
+      "src/track.ts",
     ]);
     expect(bare).toEqual([
       "@bufbuild/protobuf",

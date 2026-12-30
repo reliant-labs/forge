@@ -1,8 +1,14 @@
 package obsbackend
 
 import (
+	"maps"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+
+	"github.com/reliant-labs/forge/pkg/observe"
 )
 
 // KV is one attribute picked for a one-line summary.
@@ -98,6 +104,87 @@ func SpanMessage(s Span) string {
 		}
 	}
 	return s.StatusMessage
+}
+
+// Forensics is a span's forge.forensics event: the redacted arguments forge
+// recorded because the call failed with a server fault or ran slow.
+type Forensics struct {
+	// Reason is "error" or "slow".
+	Reason string `json:"reason"`
+	// Arguments are the recorded arguments by name, a proto message's fields
+	// by dotted path (req.customer_id). A value is the argument's own (a
+	// number, bool, enum name or ID) or its shape: "[len=42]", "[count=3]",
+	// "[type=Time]", "[message]".
+	Arguments map[string]string `json:"arguments,omitempty"`
+	// Truncated says the call had more arguments than the event carries.
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// forensicShape is a value the recorder wrote instead of the argument's own,
+// and forensicEnumName a proto enum value's name. Both come from the code or
+// the schema, not from a person, and past 40 characters both are a "long
+// opaque run" to observe.LooksLikePII. Neither can hold an "@", and no enum
+// word is as long as an AWS key id (20).
+var (
+	forensicShape    = regexp.MustCompile(`^\[(?:(?:len|count)=\d+|message|type=[^@\]]+(?:\][^@\]]*)*)\]$`)
+	forensicEnumName = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,18}(?:_[A-Z0-9]{1,19})+$`)
+)
+
+// SpanForensics reads the span's forge.forensics event, which the server's
+// component spans and the browser's RPC spans both carry; nil when it has
+// none. The recorder trusts an ID field by its name, and events recorded
+// before it checked the value too may hold an email there, so each value goes
+// through the recorder's own rule again (observe.ForensicIDValue).
+func SpanForensics(s Span) *Forensics {
+	for _, e := range s.Events {
+		if e.Name != observe.EventForensics {
+			continue
+		}
+		f := &Forensics{Reason: e.Attributes[observe.AttrForensicsReason], Truncated: e.Attributes[observe.AttrForensicsTruncated] == "true"}
+		for k, v := range e.Attributes {
+			name, ok := strings.CutPrefix(k, observe.ForensicsArgPrefix)
+			if !ok {
+				continue
+			}
+			if f.Arguments == nil {
+				f.Arguments = map[string]string{}
+			}
+			if !forensicShape.MatchString(v) && !forensicEnumName.MatchString(v) {
+				v = observe.ForensicIDValue(v)
+			}
+			f.Arguments[name] = v
+		}
+		return f
+	}
+	return nil
+}
+
+// String is the event on one line, the arguments in name order: "arguments
+// (error): note=[len=42] orderID=ord_7".
+func (f *Forensics) String() string {
+	line := "arguments (" + f.Reason + "):"
+	for _, k := range slices.Sorted(maps.Keys(f.Arguments)) {
+		v := f.Arguments[k]
+		if !forensicShape.MatchString(v) && (v == "" || strings.ContainsFunc(v, func(r rune) bool { return !unicode.IsGraphic(r) || strings.ContainsRune(` "=`, r) })) {
+			v = strconv.Quote(v)
+		}
+		line += " " + k + "=" + v
+	}
+	if len(f.Arguments) == 0 {
+		line += " none recorded"
+	}
+	if f.Truncated {
+		line += " … (more were not recorded)"
+	}
+	return line
+}
+
+// SpanCode is where the span's operation lives: the function
+// (code.function.name) and the project-relative file (code.file.path), or
+// their older names. "" for a span that does not say.
+func SpanCode(s Span) (function, file string) {
+	a := s.Attributes
+	return firstNonEmpty(a[observe.AttrCodeFunction], a["code.function"]), firstNonEmpty(a[observe.AttrCodeFile], a["code.filepath"])
 }
 
 // LogReason is what a log record says about a failure beyond its body: the

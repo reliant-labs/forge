@@ -561,7 +561,8 @@ describe("classifyRequest", () => {
   });
 
   it("cuts long id values and says when a record is cut short", () => {
-    const long = "x".repeat(MAX_VALUE_CHARS + 50);
+    // Dashed: an unbroken run this long is recorded as its length.
+    const long = "abc-".repeat(MAX_VALUE_CHARS);
     expect(
       classifyRequest(desc, create(desc, { chatId: long } as never))[
         "forensics.arg.chat_id"
@@ -598,6 +599,8 @@ interface ForensicNameTable {
   not_secret: string[];
   id_value: string[];
   id_hidden: string[];
+  id_content_kept: string[];
+  id_content_hidden: string[];
   not_id: string[];
   float_lengths: Array<{ value: number; len: number }>;
 }
@@ -700,6 +703,23 @@ describe("the name table shared with the server", () => {
     for (const name of nameTable.not_id) {
       expect(isIdShaped(name), name).toBe(false);
     }
+  });
+
+  it("records an id field's value only when the value is an id", () => {
+    const desc = fieldsMessage([{ name: "customer_id", type: Type.STRING }]);
+    const recorded = (value: string) =>
+      classifyRequest(desc, create(desc, { customerId: value } as never))[
+        "forensics.arg.customer_id"
+      ];
+    for (const value of nameTable.id_content_kept) {
+      expect(recorded(value), value).toBe(value);
+    }
+    for (const value of nameTable.id_content_hidden) {
+      expect(recorded(value), value).toBe(`[len=${value.length}]`);
+    }
+    // Straddling the cut: the kept part alone would not look like an email.
+    const straddling = `${"ab-".repeat(41)}jane@example.com`;
+    expect(recorded(straddling)).toBe(`[len=${straddling.length}]`);
   });
 
   it("counts a secret-named double's digits as the server does", () => {

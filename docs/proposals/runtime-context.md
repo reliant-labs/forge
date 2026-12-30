@@ -80,7 +80,9 @@ interfaces stay hand-declared, consumer-side, in `deps.go` (the existing
    (parameter or field named `id`/`ids`/`uuid`/`*ID`/`*Id`/`*IDs`/`*_id`/
    `*_uuid`/`*Uuid`/`*UUID`; one rule on both sides, so the browser and the
    server agree on every spelling) are
-   recorded by value — except under a secret name, where a string, bytes or
+   recorded by value — except an ID whose value looks like an email, an IP
+   address or a credential (an unbroken run of 40 or more characters
+   included), which records `"[len=N]"`, and except under a secret name, where a string, bytes or
    number of any kind records only `"[len=N]"` (a number's digit count),
    ID-shaped or not. A name is secret when, lowercased with `_` and `-`
    removed, it contains `token`, `secret`, `passw`, `credential`, `session`,

@@ -6,6 +6,12 @@ func TestLooksLikePIIRecognisesAddresses(t *testing.T) {
 	for _, v := range []string{
 		"owner@example.test", "first.owner+x@mail.example.test", "sent to owner@example.test.", "<owner@example.test>",
 		"o'brien@example.test", "a/b@example.test", "https://example.test/u?email=owner@example.test",
+		// Slash is valid in a local part, including at its end. Only actual URL
+		// path handles are exempt, never addresses in queries or userinfo.
+		"owner/@example.test", "/@example.test", "owner//'@example.test",
+		"https://example.test/?email=owner/@example.test", "https://example.test/#owner/@example.test",
+		"https://owner/@example.test@host.test/", "owner/@example.test after https://example.test/@first.last",
+		"https://example.test/@first.last owner/@example.test",
 		// Punctuation right before the @.
 		"owner'@example.test", `owner"@example.test`, "owner:@example.test", "owner)@example.test", "owner,;@example.test",
 		// A domain that is not ASCII, composed, decomposed and in its encoded form.
@@ -21,6 +27,7 @@ func TestLooksLikePIIRecognisesAddresses(t *testing.T) {
 	for _, v := range []string{
 		"@name", "(@name)", "@first.last", "(@first.last)", "by @first.last", "@a.lee, @b.kim", "foo,@scope/package",
 		"https://example.test/@name", "https://example.test/@first.last", "https://example.test/@first.last/post-1",
+		"http://example.test/u/@first.last", "see https://example.test/@first.last for details",
 		"example.test/a/b?tab=1", "@scope/package", "package@1.2.3", "@scope/package@1.2.3-rc.1", "image@sha256", "a@b", "50% @ checkout",
 	} {
 		if LooksLikePII(v) {

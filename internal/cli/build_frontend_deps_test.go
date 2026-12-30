@@ -29,6 +29,10 @@ func fakePackageManager(t *testing.T, name string) (logPath string) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FORGE_SKIP_NPM_INSTALL", "")
+	// An inherited proxy would add concurrency flags to every install.
+	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
+		t.Setenv(k, "")
+	}
 	return logPath
 }
 

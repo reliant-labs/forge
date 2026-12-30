@@ -5987,6 +5987,7 @@ _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
         "runtime_config_spec": _rc_spec
     } | ({"apis": _apis, "api_urls": _api_urls} if f.apis else {}) \
       | ({"cluster_apis": _cluster_apis} if _cluster_apis else {}) \
+      | ({"fixtures_allow_live": [{"key": a.key, "reason": a.reason} for a in f.fixtures.allow_live]} if f.fixtures and f.fixtures.allow_live else {}) \
       | ({"routes": f.routes} if f.routes else {}) \
       | ({"changes_from_source": False} if f.changes_from_source == False else {}) \
       | ({"release_urls": False} if f.release_urls == False else {}) \

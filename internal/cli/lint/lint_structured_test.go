@@ -683,3 +683,23 @@ func TestScopedRunDropsAnOutOfScopeIssueWithItsSnippet(t *testing.T) {
 		t.Errorf("a file-less error before any issue must be kept and gate: %+v (gated=%v)", kept, gated)
 	}
 }
+
+// What a lane says it checked, or did not, prints below its findings too: a
+// lane with a warning must not read as having judged everything. --quiet
+// leaves it out.
+func TestRanNotesPrintBesideFindings(t *testing.T) {
+	note := ranNote("judged the adopted roots only")
+	for name, o := range map[string]lintStepOutcome{
+		"clean":   {name: "graph", ran: true, findings: []lintJSONFinding{note}},
+		"warning": {name: "graph", ran: true, findings: []lintJSONFinding{{File: "a.go", Severity: lintSevWarning, Rule: "r", Message: "m"}, note}},
+		"gated":   {name: "graph", ran: true, gates: true, gated: true, findings: []lintJSONFinding{{File: "a.go", Severity: lintSevError, Rule: "r", Message: "m"}, note}},
+	} {
+		for _, quiet := range []bool{false, true} {
+			var b strings.Builder
+			newLintRenderer(&b, quiet, nil).add(o)
+			if got := strings.Count(b.String(), "judged the adopted roots only"); (got == 1) == quiet {
+				t.Errorf("%s, quiet=%v: the note printed %d times:\n%s", name, quiet, got, b.String())
+			}
+		}
+	}
+}

@@ -277,6 +277,8 @@ type graphModel struct {
 	compNode map[string]*graphNode // component FieldName → node
 	u        *graphUniverse
 
+	// composeFile is the constructor file, project-relative.
+	composeFile string
 	// existing is compose.go on disk, compose the reconciled file.
 	existing, compose string
 	disowned          bool
@@ -328,7 +330,7 @@ func assembleGraph(in GraphGenInput) (*graphModel, error) {
 	}
 
 	// Nodes: components, providers, then the generated ones.
-	m := &graphModel{byName: map[string]*graphNode{}, compNode: map[string]*graphNode{}, groups: groups, constructorProblems: constructorProblems}
+	m := &graphModel{composeFile: filepath.ToSlash(in.composeRel()), byName: map[string]*graphNode{}, compNode: map[string]*graphNode{}, groups: groups, constructorProblems: constructorProblems}
 	add := func(n *graphNode) error {
 		if prev, dup := m.byName[n.Name]; dup {
 			return fmt.Errorf("the composition graph has two nodes named %s (%s and %s): every node needs its own accessor g.%s() — rename the provider func", n.Name, prev.Doc, n.Doc, n.Name)

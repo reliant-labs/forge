@@ -16,8 +16,15 @@ import (
 // stalls nobody else's tests on the machine. Short, under /tmp: postgres
 // keeps its socket in /tmp regardless, but a long TMPDIR has bitten macOS
 // path limits before.
+//
+// The lease this process holds on its real pool is set aside for the test and put
+// back after it. A test that released it left this process using a server it no
+// longer counted as a user of, and the next process to leave stopped that server.
 func privatePool(t *testing.T) {
 	t.Helper()
+	held := poolLease
+	poolLease = nil
+	t.Cleanup(func() { poolLease = held })
 	dir, err := os.MkdirTemp("/tmp", "pgt")
 	if err != nil {
 		t.Fatal(err)

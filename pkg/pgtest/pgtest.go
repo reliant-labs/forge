@@ -761,13 +761,19 @@ func newOnShared(template string) (*sql.DB, func(), error) {
 // create retried, within healPatience and maxHealAttempts. An external
 // FORGE_TEST_POSTGRES_URL server is never retried; its owner fixes it.
 func createOnShared(name, template string) (*server, error) {
+	return onShared(func(s *server) error { return s.execCreate(s.createDatabaseSQL(name, template)) })
+}
+
+// onShared runs create on this process's shared server, healing the server and running
+// it again as createOnShared says.
+func onShared(create func(s *server) error) (*server, error) {
 	budget := newHealBudget(healPatience)
 	for {
 		s, err := boot()
 		if err != nil {
 			return nil, bootError{err}
 		}
-		err = s.execCreate(s.createDatabaseSQL(name, template))
+		err = create(s)
 		if err == nil || !(brokenServerError(err) || lostServerError(err)) {
 			return s, err
 		}

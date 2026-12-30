@@ -54,7 +54,7 @@ output = forge.render(forge.Bundle {
 	t.Chdir(projectDir)
 	lint := func() (out string, err error) {
 		out = captureStdout(t, func() {
-			cmd := NewRootCmd()
+			cmd := newTestRootCmd(t)
 			cmd.SetArgs([]string{"lint", "--lane", "fixtures-live-origin"})
 			err = cmd.Execute()
 		})

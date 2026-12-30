@@ -105,7 +105,8 @@ func TestFixturesLaneJudgesARenderedEnv(t *testing.T) {
 	// The env's config.k layer, which config.js carries too.
 	factory.SetTypedFrontendRuntimeValues(func(string, string) (map[string]map[string]any, error) {
 		return map[string]map[string]any{
-			"by-key": {"OTEL_ENDPOINT": "https://otel.example.com", "API_URL": "https://typed.example.com", "DEBUG": true},
+			"by-key": {"OTEL_ENDPOINT": "https://otel.example.com", "API_URL": "https://typed.example.com", "DEBUG": true,
+				"PEERS": []any{"https://a.invalid", "https://peer.example.com"}},
 			// The control plane writes a hosted document: no config.k layer.
 			"hosted": {"OTEL_ENDPOINT": "https://otel.example.com"},
 		}, nil
@@ -127,6 +128,7 @@ func TestFixturesLaneJudgesARenderedEnv(t *testing.T) {
 		`error env demo: frontend "copied" serves fixtures (scenario "shop"), but its runtime config API_URL reaches live host api.example.com,`,
 		`error env demo: frontend "by-key" serves fixtures (scenario "shop"), but its runtime config API_URL reaches live host prod.example.com,`,
 		`error env demo: frontend "by-key" serves fixtures (scenario "shop"), but its runtime config OTEL_ENDPOINT reaches live host otel.example.com,`,
+		`error env demo: frontend "by-key" serves fixtures (scenario "shop"), but its runtime config PEERS reaches live host peer.example.com,`,
 		// A hosted API_URL reference is the site's own /_api; any other is
 		// the workload's public URL.
 		`error env demo: frontend "hosted" serves fixtures (scenario "shop"), but its runtime config EVENTS_URL reaches the live URL of workload "api",`,

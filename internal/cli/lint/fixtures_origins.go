@@ -169,14 +169,29 @@ func (r fixturesRender) runtimeDoc(f fixturesFrontend, typed map[string]any) (va
 		return values, workloads
 	}
 	for k, v := range typed {
-		s, _ := v.(string)
-		values[k] = s
+		values[k] = typedText(v)
 	}
 	maps.Copy(values, f.RuntimeConfig)
 	for name, u := range f.APIURLs {
 		values["apis."+name] = u
 	}
 	return values, workloads
+}
+
+// typedText is a config.k value as liveOrigins reads it: a list's strings
+// comma-separated, and "" for a value that is not text.
+func typedText(v any) string {
+	list, ok := v.([]any)
+	if !ok {
+		list = []any{v}
+	}
+	var out []string
+	for _, e := range list {
+		if s, ok := e.(string); ok && s != "" {
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 // judgeFixturesEnv returns one env's findings, unanchored. typedKnown is

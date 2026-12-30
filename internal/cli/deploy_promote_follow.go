@@ -221,16 +221,19 @@ func followPromote(ctx context.Context, env string, plan promotePlan, ledger env
 		// A STILL-APPLYING hosted half reaches recordApplyOutcome as the
 		// error it is, which then records no apply gate: neither passed
 		// (the hosted half is not confirmed) nor failed (nothing failed).
-		evidence := o.clientDeploy.shipped.annotate(err)
+		// Nor does one that left stopped apps behind.
+		evidence := o.clientDeploy.shipped.annotate(o.clientDeploy.shipped.outcome(err))
 		// The migration steps' verdicts are true whatever the apply then
 		// did, so they are filed first and on a failed apply too.
 		recordMigrationGates(ctx, env, plan, ledger, o.clientDeploy.migrations, o)
 		rollout.finish(evidence)
 		finish(evidence)
 		recordApplyOutcome(ctx, env, plan, ledger, started, evidence, o)
-		if err != nil {
+		if err != nil && (stoppedOf(err) == nil || !ledger.Hosted) {
 			// A MIXED env's hosted half is published inside this apply, and
-			// its provider reports a queued promotion the same way.
+			// its provider reports a queued promotion the same way. A stopped
+			// app ends only that stage's wait: the health gate below still
+			// watches the others, and reports the stop.
 			q := queuedOf(err)
 			if q == nil {
 				return err
@@ -280,7 +283,9 @@ func followPromote(ctx context.Context, env string, plan promotePlan, ledger env
 			// moves until a person acts.
 			publish.NoWait = true
 		}
-		if err := applyHostedPublish(ctx, env, publish); err != nil {
+		// Stopped apps are left to the health gate below, which watches the
+		// others through their stability window first.
+		if err := applyHostedPublish(ctx, env, publish); err != nil && stoppedOf(err) == nil {
 			q := queuedOf(err)
 			if q == nil {
 				return err

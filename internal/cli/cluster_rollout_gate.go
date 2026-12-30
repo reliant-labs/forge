@@ -149,9 +149,10 @@ func (r *clusterRolloutRecorder) observe(policy cluster.RolloutPolicy, stageErr 
 // local stage ran (a render, a preflight, a cluster guard) never reached
 // observe, and its gate says so; one that succeeded without reaching it shipped
 // no cluster half to report on, and records nothing. A publish still queued or
-// applying is not a failed apply (recordApplyOutcome's rule).
+// applying, or one with stopped apps, is not a failed apply
+// (recordApplyOutcome's rule).
 func (r *clusterRolloutRecorder) finish(applyErr error) {
-	if r == nil || applyErr == nil || queuedOf(applyErr) != nil || applyingOf(applyErr) != nil {
+	if r == nil || applyErr == nil || queuedOf(applyErr) != nil || applyingOf(applyErr) != nil || stoppedOf(applyErr) != nil {
 		return
 	}
 	r.file(r.o.clientDeploy.rollout, applyErr)

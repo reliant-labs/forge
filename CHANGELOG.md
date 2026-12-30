@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.62.0] - 2026-12-30
+
+### Added
+
+- add dedicated mobile workspace credential ([#4131](https://github.com/reliant-labs/forge/pull/4131))
+- **deploy:** a job declares how often it is tried again (backoffLimit) ([#4148](https://github.com/reliant-labs/forge/pull/4148))
+
+### Changed
+
+- **deploy:** say which delivery controls are enforced and which are only recorded ([#4132](https://github.com/reliant-labs/forge/pull/4132))
+- **cli:** the mobile-only env up e2e binds its api below the ephemeral range and retries a taken port ([#4133](https://github.com/reliant-labs/forge/pull/4133))
+- **deploy:** say what a hosted access gate can be relied on for ([#4135](https://github.com/reliant-labs/forge/pull/4135))
+- **testreport:** writing a test report no longer builds a replacer for every test id ([#4138](https://github.com/reliant-labs/forge/pull/4138))
+- **cli:** install argument tests pass behind a proxy ([#4142](https://github.com/reliant-labs/forge/pull/4142))
+- quarantine flaky TestAdviseSlowQueryFromPgStatStatements (pkg/dbanalyze) ([#4141](https://github.com/reliant-labs/forge/pull/4141))
+- **debug:** the debug tests do not depend on GOFLAGS being set ([#4144](https://github.com/reliant-labs/forge/pull/4144))
+- **windows:** two red Windows runs in a row on main open an issue ([#4145](https://github.com/reliant-labs/forge/pull/4145))
+- **ciguard:** bring back the scheduled-red test, without its "Text file busy" race ([#4147](https://github.com/reliant-labs/forge/pull/4147))
+- **genai:** turn off the Anthropic client's own span beside genai.StartChat ([#4151](https://github.com/reliant-labs/forge/pull/4151))
+
+### Fixed
+
+- **deploy:** a setting the control plane will not enforce stops a new release; a rollback goes on with a warning ([#4124](https://github.com/reliant-labs/forge/pull/4124))
+- **obsdash:** a new pod's first call counts as a request in ServiceSilent ([#4130](https://github.com/reliant-labs/forge/pull/4130))
+- **slots:** on Windows forge machine slot pressure works while other commands wait for a slot ([#4136](https://github.com/reliant-labs/forge/pull/4136))
+- **cli:** forge app delete --cancel says that it starts nothing ([#4137](https://github.com/reliant-labs/forge/pull/4137))
+- **pgtest:** NewFromTemplate recovers when the shared server has gone, as New does ([#4139](https://github.com/reliant-labs/forge/pull/4139))
+- **observe:** email addresses with unusual characters are recognised too ([#4143](https://github.com/reliant-labs/forge/pull/4143))
+
 ## [v1.61.4] - 2026-12-30
 
 No notable changes.
@@ -11369,7 +11398,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.61.4...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.62.0...HEAD
+[v1.62.0]: https://github.com/reliant-labs/forge/compare/v1.61.4...v1.62.0
 [v1.61.4]: https://github.com/reliant-labs/forge/compare/v1.61.3...v1.61.4
 [v1.61.3]: https://github.com/reliant-labs/forge/compare/v1.61.2...v1.61.3
 [v1.61.2]: https://github.com/reliant-labs/forge/compare/v1.61.1...v1.61.2

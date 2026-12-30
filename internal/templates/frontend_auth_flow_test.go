@@ -684,8 +684,12 @@ func TestMockModeSignsInTheFixtureUser(t *testing.T) {
 		}
 		// Hybrid renders the fixture user but must never hand its token to a
 		// server: only pure mock ("true") gives the token out.
-		if !strings.Contains(spSrc, `isPureMock() ? MOCK_TOKEN : null`) {
+		if !strings.Contains(spSrc, `isPureMock() ? MOCK_SESSION.getToken() : null`) {
 			t.Errorf("%s session-provider.ts must hand out the fixture token in PURE mock only — in hybrid a forwarded request would carry a credential no server accepts", kind)
+		}
+
+		if !strings.Contains(spSrc, `import { fixedSession } from "@reliantlabs/forge-web-runtime/session";`) {
+			t.Errorf("%s session-provider.ts must build its fixture with the runtime's fixedSession, the session a demo or preview bundle mounts", kind)
 		}
 
 		testTmpl, ok := tree["src/lib/auth/context.test.tsx"]

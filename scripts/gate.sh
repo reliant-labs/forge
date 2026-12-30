@@ -206,7 +206,9 @@ ci_goflags=-trimpath
 # each shard has a 4-core runner to itself (Test (internal/cli 3/4) took 1650s
 # on main 46935703966); here nine lanes share one host with whatever else it
 # runs, and cli-3 and cli-4 crossed 30m (1805s) at load ~270 without hanging.
-shard_timeout=60m
+# At 85c0b78c31a2 cli-4 then reached 60m (3611s) at load ~110-140 while cli-2
+# took 2774s beside it: the detector fired on a slow shard, so it is 90m.
+shard_timeout=90m
 # shard LANE I N: shard I (0-based) of N of LANE, as ci.yml's matrix runs it.
 shard() { GOFLAGS=$ci_goflags CI_TEST_TIMEOUT=$shard_timeout CI_TEST_JSON="$logs/$1-$(($2 + 1)).json" GO_TEST_VET=-vet=off scripts/ci-test-full-shard.sh "$1" "$2" "$3"; }
 guards() { mapfile -t p < <(pkgs guards) && ((${#p[@]})) && go_lane guards '' -p 1 -count=1 -timeout 30m "${p[@]}"; }

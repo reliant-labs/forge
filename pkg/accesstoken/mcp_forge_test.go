@@ -87,10 +87,10 @@ func TestMCPForgePermitsNothingElse(t *testing.T) {
 }
 
 // The table names Connect procedures of the control plane, and only the
-// read scopes plus deploy:write: never a scope that administers tokens,
+// read scopes plus deploy:write and obs:triage: never a scope that administers tokens,
 // secrets, members or data.
 func TestMCPForgeProceduresTable(t *testing.T) {
-	allowed := map[Scope]bool{ScopeDeployRead: true, ScopeDeployWrite: true, ScopeObsRead: true}
+	allowed := map[Scope]bool{ScopeDeployRead: true, ScopeDeployWrite: true, ScopeObsRead: true, ScopeObsTriage: true}
 	procs := MCPForgeProcedures()
 	if len(procs) == 0 {
 		t.Fatal("empty table")

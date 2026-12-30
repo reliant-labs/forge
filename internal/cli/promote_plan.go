@@ -1414,6 +1414,9 @@ func renderPromotePlanHeadline(out io.Writer, plan promotePlan) {
 			if app.Hint != "" {
 				fmt.Fprintf(out, "            %s\n", app.Hint)
 			}
+			if app.Start != "" {
+				fmt.Fprintf(out, "            start it with: %s\n", app.Start)
+			}
 		}
 	case plan.Applied && plan.FollowError != "" && plan.shippedAnything():
 		// The deploy failed AFTER part of it went live. Saying "nothing

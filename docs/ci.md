@@ -110,7 +110,8 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
   `scripts/ci-golangci-changed.sh HEAD^1`, the pinned golangci-lint (`install-release-tool`)
   over the packages the entry changed, root `.golangci.yml` and, under `pkg/`, `pkg/.golangci.yml`, then again under
   `--build-tags` for each changed directory holding build-tagged files (`scripts/golangci-tag-passes.sh`: e2e,
-  integration; a directory with both, `internal/cli`, once under all of them when each set type-checks alone),
+  integration; a directory with both, `internal/cli`, once under all of them when each set type-checks alone and its
+  dependencies are the same source),
   reporting the findings in the files it changed (`--new-from-rev --whole-files`). A typical diff lints in
   well under the tier's other jobs; `internal/cli` is the slow case. Run it locally with
   `scripts/ci-golangci-changed.sh` (base: the merge base with `origin/main`; `--plan` lists

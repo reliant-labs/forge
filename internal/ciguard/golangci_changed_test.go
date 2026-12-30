@@ -271,45 +271,80 @@ func TestGolangciChangedPlan(t *testing.T) {
 // whose package t has files behind two tag sets. It is linted once under both
 // when that finds the same as a pass per set, and once per set when it would
 // not: a set that does not type-check alone (an e2e file using what only an
-// integration file declares), two that do not together, or a file the joined
-// build lacks. --quick keeps the separate passes.
+// integration file declares), two that do not together, a file the joined
+// build lacks, or a dependency the joined build compiles from other files (an
+// ignored error of the e2e build is no error in the joined one), unless they
+// differ in an unexported true/false constant alone. --quick keeps the
+// separate passes.
 func TestGolangciChangedJoinsTaggedPasses(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs scripts/ci-golangci-changed.sh with real git, go list and go vet over throwaway modules; runs in task test")
 	}
 	requireBash4(t)
 	const joined, e2e, integration = "--build-tags=e2e,integration ./t", "--build-tags=e2e ./t", "--build-tags=integration ./t"
+	const callsDep = "//go:build e2e\n\npackage t\n\nimport \"example.com/m/dep\"\n\nfunc init() { dep.Do() }\n"
 	for name, tc := range map[string]struct {
 		files map[string]string
 		quick bool
 		want  []string
+		dep   map[string]string // package dep, unchanged since the base
 	}{
 		"each set stands alone": {map[string]string{
 			"e_test.go": "//go:build e2e\n\npackage t\n\nvar _ = F\n",
 			"i_test.go": "//go:build integration\n\npackage t\n\nvar _ = F\n",
 			"d_test.go": "//go:build !e2e && !integration\n\npackage t\n",
-		}, false, []string{joined}},
+		}, false, []string{joined}, nil},
 		"--quick": {map[string]string{
 			"e_test.go": "//go:build e2e\n\npackage t\n",
 			"i_test.go": "//go:build integration\n\npackage t\n",
-		}, true, []string{e2e, integration}},
+		}, true, []string{e2e, integration}, nil},
 		"a set needs the other": {map[string]string{
 			"e_test.go": "//go:build e2e\n\npackage t\n\nvar _ = helper\n",
 			"i_test.go": "//go:build integration\n\npackage t\n\nfunc helper() {}\n",
-		}, false, []string{e2e, integration}},
+		}, false, []string{e2e, integration}, nil},
 		"both declare a name": {map[string]string{
 			"e_test.go": "//go:build e2e\n\npackage t\n\nfunc helper() {}\n",
 			"i_test.go": "//go:build integration\n\npackage t\n\nfunc helper() {}\n",
-		}, false, []string{e2e, integration}},
+		}, false, []string{e2e, integration}, nil},
 		"a file the other set drops": {map[string]string{
 			"e_test.go": "//go:build e2e\n\npackage t\n",
 			"i_test.go": "//go:build integration\n\npackage t\n",
 			"d_test.go": "//go:build !integration\n\npackage t\n",
-		}, false, []string{e2e, integration}},
+		}, false, []string{e2e, integration}, nil},
 		"a file only one set alone builds": {map[string]string{
 			"e_test.go": "//go:build e2e\n\npackage t\n",
 			"i_test.go": "//go:build integration && !e2e\n\npackage t\n",
-		}, false, []string{e2e, integration}},
+		}, false, []string{e2e, integration}, nil},
+		"a dependency returns an error in one build only": {map[string]string{
+			"e_test.go": callsDep,
+			"i_test.go": "//go:build integration\n\npackage t\n",
+		}, false, []string{e2e, integration}, map[string]string{
+			"default.go":     "//go:build !integration\n\npackage dep\n\nfunc Do() error { return nil }\n",
+			"integration.go": "//go:build integration\n\npackage dep\n\nfunc Do() {}\n",
+		}},
+		"a dependency gains a file": {map[string]string{
+			"e_test.go": callsDep,
+			"i_test.go": "//go:build integration\n\npackage t\n",
+		}, false, []string{e2e, integration}, map[string]string{
+			"dep.go":         "package dep\n\nfunc Do() {}\n",
+			"integration.go": "//go:build integration\n\npackage dep\n\nfunc More() {}\n",
+		}},
+		"a dependency differs in an exported constant": {map[string]string{
+			"e_test.go": callsDep,
+			"i_test.go": "//go:build integration\n\npackage t\n",
+		}, false, []string{e2e, integration}, map[string]string{
+			"dep.go":         "package dep\n\nfunc Do() {}\n",
+			"default.go":     "//go:build !integration\n\npackage dep\n\nconst Lane = false\n",
+			"integration.go": "//go:build integration\n\npackage dep\n\nconst Lane = true\n",
+		}},
+		"a dependency differs in an unexported flag": {map[string]string{
+			"e_test.go": callsDep,
+			"i_test.go": "//go:build integration\n\npackage t\n",
+		}, false, []string{joined}, map[string]string{
+			"dep.go":         "package dep\n\nfunc Do() { _ = lane }\n",
+			"default.go":     "//go:build !integration\n\npackage dep\n\n// lane says which.\nconst lane = false\n",
+			"integration.go": "//go:build integration\n\npackage dep\n\nconst lane = true\n",
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, bin := t.TempDir(), t.TempDir()
@@ -343,6 +378,9 @@ func TestGolangciChangedJoinsTaggedPasses(t *testing.T) {
 				"[ \"$1\" = version ] && { echo 'golangci-lint has version "+strings.TrimPrefix(templates.GolangciLintVersion, "v")+" built with go1.27.0'; exit 0; }\n"+
 				"[ \"$1\" = linters ] && { printf '%s\\n' 'Enabled by your configuration linters:' 'revive: x' ''; exit 0; }\n"+
 				"echo \"$*\" >>"+calls+"\n", 0o755)
+			for rel, body := range tc.dep {
+				write(filepath.Join(dir, "dep", rel), body, 0o644)
+			}
 			run("git", "init", "-q", "-b", "main")
 			run("git", "add", "-A")
 			run("git", "commit", "-qm", "base")

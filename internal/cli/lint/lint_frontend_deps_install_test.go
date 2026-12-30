@@ -31,6 +31,15 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// clearProxyEnv drops an inherited proxy, which would add concurrency flags to
+// every install.
+func clearProxyEnv(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
+		t.Setenv(k, "")
+	}
+}
+
 // fakeNPM puts an `npm` stub on PATH that records its argv and, for install
 // verbs, creates node_modules (or fails with installExit).
 func fakeNPM(t *testing.T, installExit int) (calls string) {
@@ -39,6 +48,7 @@ func fakeNPM(t *testing.T, installExit int) (calls string) {
 		t.Skip("shell stub")
 	}
 	t.Setenv("FORGE_SKIP_NPM_INSTALL", "")
+	clearProxyEnv(t)
 	bin := t.TempDir()
 	calls = filepath.Join(t.TempDir(), "calls.log")
 	script := "#!/bin/sh\necho \"$*\" >> " + calls + "\n" +

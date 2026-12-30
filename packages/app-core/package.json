@@ -1,0 +1,9 @@
+{
+  "name": "@reliantlabs/app-core",
+  "version": "0.0.0",
+  "private": true,
+  "exports": {
+    ".": "./src/chat-list-order.ts",
+    "./machine-filter": "./src/machine-filter.ts"
+  }
+}

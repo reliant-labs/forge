@@ -250,13 +250,21 @@ func TestSecretRequestResolutionExitCodes(t *testing.T) {
 					if r.URL.Path != "/controlplane.v1.DeployService/ListEnvironments" {
 						t.Errorf("unexpected RPC: %s", r.URL.Path)
 					}
+					// Drop the connection, never close the server: another
+					// process can take a closed server's port and answer.
+					if mode == "disconnected" {
+						conn, _, err := w.(http.Hijacker).Hijack()
+						if err != nil {
+							t.Errorf("hijack: %v", err)
+							return
+						}
+						_ = conn.Close()
+						return
+					}
 					w.WriteHeader(http.StatusUnauthorized)
 					_, _ = io.WriteString(w, `{"code":"unauthenticated","message":"sign in"}`)
 				}))
 				t.Cleanup(srv.Close)
-				if mode == "disconnected" {
-					srv.Close()
-				}
 				newHostedSecretWriter = func(ctx context.Context, env string, _ *KCLEntities, _ bool) (hostedSecretWriter, cloud.Endpoint, error) {
 					ep := cloud.Endpoint{URL: srv.URL}
 					switch mode {

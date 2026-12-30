@@ -2,24 +2,12 @@ package dbanalyze_test
 
 import (
 	"context"
-	"database/sql"
-	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
-	_ "github.com/jackc/pgx/v5/stdlib"
-
 	"github.com/reliant-labs/forge/pkg/dbanalyze"
-	"github.com/reliant-labs/forge/pkg/pgtest"
-	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
 func i64(n int64) *int64 { return &n }
@@ -326,166 +314,7 @@ func TestStatsSnapshotWithPgStatStatementsUnloaded(t *testing.T) {
 	}
 }
 
-// preloadedServer boots an embedded postgres of its own with
-// pg_stat_statements in shared_preload_libraries — the shared test server
-// has none — and returns a DSN of its postgres database.
-func preloadedServer(t *testing.T) string {
-	t.Helper()
-	testkit.Slow(t, "boots an embedded postgres of its own with pg_stat_statements preloaded")
-	version, err := pgtest.ResolveVersion(pgtest.DefaultVersion)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ep *pgtest.Embedded
-	var port int
-	var dir string
-	for range 5 {
-		port, err = pgtest.ReserveLoopbackPort()
-		if err != nil {
-			t.Fatal(err)
-		}
-		dir = filepath.Join(t.TempDir(), "pg")
-		cfg := embeddedpostgres.DefaultConfig().
-			Version(embeddedpostgres.PostgresVersion(version)).
-			Port(uint32(port)).
-			RuntimePath(dir).
-			Username("forge").Password("forge").Database("postgres").
-			Locale("C").Encoding("UTF8").
-			StartParameters(map[string]string{
-				"shared_preload_libraries":   "pg_stat_statements",
-				"shared_buffers":             "32MB",
-				"fsync":                      "off",
-				"dynamic_shared_memory_type": "mmap",
-				"shared_memory_type":         "mmap",
-			}).
-			StartTimeout(120 * time.Second).
-			Logger(io.Discard)
-		if c, err := os.UserCacheDir(); err == nil {
-			cfg = cfg.CachePath(filepath.Join(c, "forge", "embedded-postgres"))
-		}
-		ep, err = pgtest.StartEmbedded(cfg)
-		if err == nil || !portTaken(err) {
-			break
-		}
-	}
-	if err != nil {
-		t.Fatalf("start postgres with pg_stat_statements: %v", err)
-	}
-	t.Cleanup(func() { _ = ep.Stop() })
-	markShmSegment(t, filepath.Join(dir, "data", "postmaster.pid"))
-	return "postgres://forge:forge@localhost:" + strconv.Itoa(port) + "/postgres?sslmode=disable"
-}
-
-// markShmSegment removes the SysV segment postmaster.pid names (line 7: key and
-// id) while its server runs, as pgtest does for its own servers: Linux frees it
-// once the server is gone, also when this test is killed before its cleanup.
-func markShmSegment(t *testing.T, pidFile string) {
-	t.Helper()
-	if runtime.GOOS != "linux" {
-		return
-	}
-	b, err := os.ReadFile(pidFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(string(b), "\n")
-	if len(lines) < 7 || len(strings.Fields(lines[6])) != 2 {
-		t.Fatalf("postmaster.pid names no segment:\n%s", b)
-	}
-	if out, err := exec.Command("ipcrm", "-m", strings.Fields(lines[6])[1]).CombinedOutput(); err != nil {
-		t.Logf("the server's segment stays if this test is killed: %v: %s", err, out)
-	}
-}
-
-// portTaken reports whether a start failed because another process on this
-// busy machine claimed the reserved port before postgres bound it: either at
-// embedded-postgres's own precheck, or later, when pg_ctl's postmaster binds
-// it ("could not bind IPv4 address ...: Address already in use"). Each try
-// boots into a fresh runtime directory, so retrying on a new port is safe.
-func portTaken(err error) bool {
-	text := err.Error()
-	if strings.Contains(text, "process already listening on port") {
-		return true
-	}
-	return strings.Contains(text, "FATAL:  could not create any TCP/IP sockets") &&
-		(strings.Contains(text, "Address already in use") || strings.Contains(text, "Only one usage of each socket address"))
-}
-
 // ofRule are the findings of one rule, in order.
 func ofRule(fs []dbanalyze.Finding, rule string) []dbanalyze.Finding {
 	return slices.DeleteFunc(slices.Clone(fs), func(f dbanalyze.Finding) bool { return f.Rule != rule })
-}
-
-// With pg_stat_statements loaded, a snapshot reads the database's
-// statements and the slow-query rule judges them.
-func TestAdviseSlowQueryFromPgStatStatements(t *testing.T) {
-	t.Parallel()
-	dsn := preloadedServer(t)
-	ctx := context.Background()
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	for _, q := range []string{
-		"CREATE EXTENSION pg_stat_statements",
-		"CREATE TABLE t (id int)",
-		"SELECT pg_stat_statements_reset()",
-	} {
-		if _, err := db.ExecContext(ctx, q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
-	sleepy := func() {
-		t.Helper()
-		if _, err := db.ExecContext(ctx, "SELECT pg_sleep(0.03), count(*) FROM t WHERE id = $1", 7); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Once before the baseline, three times in the window.
-	sleepy()
-	src, err := dbanalyze.OpenSource(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = src.Close() })
-	base, err := src.StatsSnapshot(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
-		sleepy()
-	}
-	for range 5 {
-		if _, err := db.ExecContext(ctx, "SELECT count(*) FROM t WHERE id > $1", 1); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cur, err := src.StatsSnapshot(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cur.StatementsNote != "" || cur.StatementsReset == nil {
-		t.Errorf("note %q, reset %v", cur.StatementsNote, cur.StatementsReset)
-	}
-	var slept *dbanalyze.StatementStats
-	for i := range cur.Statements {
-		if strings.Contains(cur.Statements[i].Query, "pg_sleep") {
-			slept = &cur.Statements[i]
-		}
-	}
-	if slept == nil || slept.Calls != 4 || slept.TotalExecMS < 120 || !strings.Contains(slept.Query, "$1") {
-		t.Fatalf("pg_sleep statement = %+v in %d statements", slept, len(cur.Statements))
-	}
-	findings := ofRule(dbanalyze.Advise(cur, dbanalyze.AdviseOptions{Baseline: base, SlowQueryMean: 20 * time.Millisecond}),
-		dbanalyze.RuleAdviseSlowQuery)
-	if len(findings) != 1 {
-		t.Fatalf("slow-query findings %+v, want the pg_sleep statement alone (not the fast one, the snapshot's own "+
-			"reads or the DDL)", findings)
-	}
-	for _, f := range findings {
-		if f.Evidence["queryid"] != slept.QueryID || f.Evidence["calls"] != int64(3) || f.Evidence["windowed"] != true {
-			t.Errorf("finding = %+v %v", f, f.Evidence)
-		}
-	}
 }

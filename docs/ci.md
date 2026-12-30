@@ -236,6 +236,8 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
   pushes to main, the Windows job, which the main gate does not read: two red ones in a row have
   an issue "Pushes to main are red: CI" with the same label, closed once a push is green. It
   holds no merge and no release.
+  The same job fails, and so gets an issue, when a `uses:` in `.github` names an action, tag or
+  commit that does not exist upstream (`scripts/action-refs.sh`).
 - **Expo versions** — `expo-versions.yml` (daily): one `deps:expo-outdated` issue while Expo
   recommends newer versions than the mobile scaffold pins. The gate asks Expo nothing: a check
   that compares with what a service publishes today belongs in a scheduled job, not in a test.

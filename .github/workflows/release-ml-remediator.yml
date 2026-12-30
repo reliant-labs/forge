@@ -99,8 +99,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # Before the push step: a reused digest is verified there.
-      - uses: sigstore/cosign-installer@v4
+      # Before the push step: a reused digest is verified there. The action has
+      # no v4 tag to follow. cosign is forge's own pin, toolpins.CosignVersion
+      # (TestReleaseCosignIsForgesPin): the action's default, a v3, no longer
+      # writes the sha256-<hex>.sig tag that older verifiers look for.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v2.6.6
 
       # A reused digest's provenance is verified here with gh, which needs
       # its own token: docker/login-action's does not authenticate gh.

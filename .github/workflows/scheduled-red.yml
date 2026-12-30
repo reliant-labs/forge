@@ -7,6 +7,10 @@
 # the newest run its schedule started, and keeps the issue, labelled
 # `ci:scheduled-red`. This job is one of them, so a run of it that failed is
 # reported by the next.
+#
+# It also asks GitHub whether every action the files of .github name still
+# exists (scripts/action-refs.sh): a ref that does not fails its job before the
+# first step, and a release's workflows run only once the release is out.
 name: Scheduled runs
 
 on:
@@ -41,9 +45,14 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts
-            .github/workflows
+            .github
       - name: scripts/scheduled-red.sh
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: scripts/scheduled-red.sh
+      - name: scripts/action-refs.sh
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/action-refs.sh

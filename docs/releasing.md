@@ -466,7 +466,11 @@ executor, `ghcr.io/reliant-labs/forge-ml-remediator`
   digest. The workflow attaches `forge-ml-remediator.digest` to the release
   and opens the pin pull request `fix(ml): pin the forge-ml-remediator image
 of vX.Y.Z`, which writes the digest into `kcl/base.k`; release N+1 ships
-  it. The pin request goes through the normal pipeline. **A release that
+  it. The pin request is opened with the `hold` label, or not at all, and its
+  body says whether the registry serves the image without credentials. Take
+  the label off once the image has been pulled by digest without signing in,
+  for both platforms; a private one has to be made public by an organization
+  owner first. **A release that
   changes no executor input opens no pin**: before pinning, the workflow
   compares this tag with the tag `kcl/base.k` already pins over the
   executor's inputs (the Go sources of every forge package

@@ -19,7 +19,7 @@ type StopReason string
 
 const (
 	stopReasonUnspecified StopReason = "DEPLOY_SUSPEND_REASON_UNSPECIFIED"
-	// StopReasonOwner: the app's owner stopped it, and can start it.
+	// StopReasonOwner means the app's owner stopped it, and can start it.
 	StopReasonOwner StopReason = "DEPLOY_SUSPEND_REASON_OWNER"
 	// stopReasonSleeping: scaled to zero while idle. It wakes by itself.
 	stopReasonSleeping StopReason = "DEPLOY_SUSPEND_REASON_SLEEPING"

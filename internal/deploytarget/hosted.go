@@ -2402,19 +2402,8 @@ func (p HostedProvider) waitTimed(ctx context.Context, c HostedCaller, spans *ho
 				stopped = rolloutStopped
 			}
 		}
-		if err == nil && len(pending) == 0 && len(stopped) > 0 {
-			printHostedURLs(plan, published)
-			printHostedDomains(plan, published)
-			return p.appsStopped(envName, promotionID, stopped, plan)
-		}
 		if err == nil && len(pending) == 0 {
-			for _, item := range plan {
-				p.observe(item.Name, cluster.RolloutStateReady, nil)
-			}
-			fmt.Printf("  readiness: all %d workload(s) ready\n", len(plan))
-			printHostedURLs(plan, published)
-			printHostedDomains(plan, published)
-			return nil
+			return p.nothingPending(envName, promotionID, stopped, plan, published)
 		}
 		if err == nil {
 			last = reasons
@@ -2430,11 +2419,12 @@ func (p HostedProvider) waitTimed(ctx context.Context, c HostedCaller, spans *ho
 	}
 }
 
-// appsStopped ends a wait in which every item is ready or stopped. A stopped
-// one is observed NOT WAITED, with why. The outcome is returned under --rollout
-// warn too: the caller downgrades it there, and must still know that the
-// release does not run everywhere.
-func (p HostedProvider) appsStopped(envName, promotionID string, stopped []StoppedApp, plan []hostedPlanItem) error {
+// nothingPending ends a wait in which every item is ready or stopped: nil when
+// none is stopped, else an *AppsStoppedError, with each stopped item observed
+// NOT WAITED and why. That is returned under --rollout warn too: the caller
+// downgrades it there, and must still know that the release does not run
+// everywhere.
+func (p HostedProvider) nothingPending(envName, promotionID string, stopped []StoppedApp, plan []hostedPlanItem, published map[string]hostedPublished) error {
 	why := make(map[string]string, len(stopped))
 	for _, app := range stopped {
 		why[app.Name] = app.Reason
@@ -2448,7 +2438,16 @@ func (p HostedProvider) appsStopped(envName, promotionID string, stopped []Stopp
 		p.observe(item.Name, cluster.RolloutStateReady, nil)
 		out.Running = append(out.Running, item.Name)
 	}
-	fmt.Printf("  readiness: %d of %d workload(s) ready, %d stopped\n", len(out.Running), len(plan), len(stopped))
+	if len(stopped) == 0 {
+		fmt.Printf("  readiness: all %d workload(s) ready\n", len(plan))
+	} else {
+		fmt.Printf("  readiness: %d of %d workload(s) ready, %d stopped\n", len(out.Running), len(plan), len(stopped))
+	}
+	printHostedURLs(plan, published)
+	printHostedDomains(plan, published)
+	if len(stopped) == 0 {
+		return nil
+	}
 	return out
 }
 

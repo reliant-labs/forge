@@ -13,7 +13,7 @@ import (
 	"github.com/reliant-labs/forge/internal/naming"
 )
 
-// DeclaredWorkload is what one `<ident> = fw.Workload {...}` literal in
+// DeclaredWorkload is what one workload literal (`fw.Workload {...}`) in
 // deploy/kcl/workloads.k RUNS: its name, the cmd of its GoBuild (empty when
 // it builds nothing forge compiles), its args, and the components it states
 // it serves.
@@ -32,6 +32,16 @@ type DeclaredWorkload struct {
 	// named for itself: the `serves` field, for a subcommand that mounts
 	// several components (control-plane's `admin-api`).
 	Serves []string
+	// Root is the composition root the workload is bound to
+	// (`} | config_gen.root_of("<root>")`, or a literal `root` field), whose
+	// args run it; "" when it is bound to none.
+	Root string
+	// BuildOnly is set by `runtime = forge.BuildOnly {...}`: something that
+	// is built and never run.
+	BuildOnly bool
+	// TopLevel is set for an `<ident> = fw.Workload {...}` binding, and not
+	// for a literal inside a lambda or of a schema derived from Workload.
+	TopLevel bool
 }
 
 var (
@@ -41,6 +51,13 @@ var (
 	workloadNameField = regexp.MustCompile(`(?m)^\s*name\s*=\s*"([^"]+)"\s*$`)
 	// workloadKindField matches a `kind = "<k>"` field on a line of its own.
 	workloadKindField = regexp.MustCompile(`(?m)^\s*kind\s*=\s*"([^"]+)"\s*$`)
+	// workloadRootField matches a `root = "<r>"` field on a line of its own.
+	workloadRootField = regexp.MustCompile(`(?m)^\s*root\s*=\s*"([^"]+)"\s*$`)
+	// workloadRootOf matches a root_of merged onto a literal, in what
+	// follows its closing brace.
+	workloadRootOf = regexp.MustCompile(`\|\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)?root_of\(\s*"([^"]+)"\s*\)`)
+	// workloadBuildOnly matches `runtime = forge.BuildOnly`.
+	workloadBuildOnly = regexp.MustCompile(`(?m)^\s*runtime\s*=\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)?BuildOnly\b`)
 	// goBuildCmd captures the cmd of a GoBuild literal.
 	goBuildCmd = regexp.MustCompile(`GoBuild\s*\{[^}]*\bcmd\s*=\s*"([^"]+)"`)
 	// buildRef captures a build bound to a variable: `build = _cp_build`.
@@ -50,7 +67,9 @@ var (
 )
 
 // DeclaredWorkloads parses each workload literal in a workloads.k, keyed by
-// its declared name.
+// its declared name: a top-level binding, a literal inside a lambda, or one
+// of a schema the file derives from Workload. A top-level binding wins its
+// name.
 //
 // Docstrings and comments are stripped first (StripKCLProse), because the
 // scaffolded workloads.k DOCUMENTS the shape it expects, including worked
@@ -63,23 +82,38 @@ var (
 // with several workloads on one binary writes it.
 func DeclaredWorkloads(src string) map[string]DeclaredWorkload {
 	src = StripKCLProse(src)
-	out := map[string]DeclaredWorkload{}
+	topLevel := map[int]bool{}
 	for _, loc := range workloadLiteral.FindAllStringIndex(src, -1) {
+		topLevel[loc[1]] = true
+	}
+	out := map[string]DeclaredWorkload{}
+	for _, loc := range workloadLiterals(src) {
 		body, ok := kclBlockBody(src, loc[1])
 		if !ok {
 			continue
 		}
-		m := workloadNameField.FindStringSubmatch(body)
+		top := kclTopLevel(body)
+		m := workloadNameField.FindStringSubmatch(top)
 		if m == nil {
 			continue
 		}
 		w := DeclaredWorkload{
-			Name:   m[1],
-			Args:   kclStringListField(body, "args"),
-			Serves: kclStringListField(body, "serves"),
+			Name:      m[1],
+			Args:      kclStringListField(body, "args"),
+			Serves:    kclStringListField(body, "serves"),
+			BuildOnly: workloadBuildOnly.MatchString(top),
+			TopLevel:  topLevel[loc[1]],
 		}
-		if k := workloadKindField.FindStringSubmatch(body); k != nil {
+		if out[w.Name].TopLevel && !w.TopLevel {
+			continue
+		}
+		if k := workloadKindField.FindStringSubmatch(top); k != nil {
 			w.Kind = k[1]
+		}
+		if r := workloadRootField.FindStringSubmatch(top); r != nil {
+			w.Root = r[1]
+		} else if r := workloadRootOf.FindStringSubmatch(kclLogicalLine(src[loc[1]+len(body)+1:])); r != nil {
+			w.Root = r[1]
 		}
 		if b := goBuildCmd.FindStringSubmatch(body); b != nil {
 			w.BuildCmd = b[1]
@@ -92,6 +126,17 @@ func DeclaredWorkloads(src string) map[string]DeclaredWorkload {
 		out[w.Name] = w
 	}
 	return out
+}
+
+// kclLogicalLine is src up to the end of its first line; a trailing
+// backslash continues it onto the next.
+func kclLogicalLine(src string) string {
+	for i := 0; i < len(src); i++ {
+		if src[i] == '\n' && !strings.HasSuffix(strings.TrimRight(src[:i], " \t\r"), `\`) {
+			return src[:i]
+		}
+	}
+	return src
 }
 
 // kclStringListField returns the strings of a `<field> = [...]` list in a
@@ -185,9 +230,10 @@ func BinaryCommandWords(projectDir, projectName string) map[string]bool {
 	return words
 }
 
-// cobraUseLiteral matches a cobra command's `Use: "<word> ..."` field on a
-// line of its own (so a commented-out example does not count).
-var cobraUseLiteral = regexp.MustCompile(`(?m)^\s*Use:\s*"([^"]*)"`)
+// cobraUseLiteral matches a cobra command's `Use: "<word> ..."` field, at the
+// start of its line or first in a one-line `cobra.Command{Use: …}` (so a
+// commented-out example does not count).
+var cobraUseLiteral = regexp.MustCompile(`(?m)^(?:[^/\n]*\bcobra\.Command\{)?\s*Use:\s*"([^"]*)"`)
 
 // ServingWorkload names the declared workload whose process ALREADY runs
 // component c, when that workload is not c's own declaration. Two cases, and

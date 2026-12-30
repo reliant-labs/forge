@@ -125,6 +125,14 @@
 //     summary; see lint_optional_deps_guard_helpers.go for the shapes and
 //     why the summary under- rather than over-credits.
 //
+//  5. Guards that hold on entry: a default or a refusal in the
+//     constructor, for every method of what it builds; and, for an
+//     unexported method, whatever holds at every one of its call sites.
+//     See lint_optional_deps_guard_entry.go.
+//
+// A field whose zero value is not nil (a struct, a number, time.Duration)
+// is never flagged: there is nothing to dereference.
+//
 // Conservatism trade-offs
 //
 // Anything the walker cannot prove guarded IS flagged — but every
@@ -134,15 +142,15 @@
 //   - guards behind a package-level func, an interface, or another
 //     package (only methods on the receiver or on Deps are summarized),
 //   - invariants established in Start()/Setup() before the deref runs,
-//   - guards in the caller rather than the deref's own function.
+//   - guards in a caller, when the method is exported or is reached other
+//     than by `s.method(...)` (lint_optional_deps_guard_entry.go).
 //
 // The escape hatch for provably-safe sites is the suppression
 // directive: a `// forge:optional-checked` comment on the deref line
 // (or the line directly above) silences the finding. Every finding's
-// fix_hint documents it. Inter-procedural analysis stops at the helper
-// summaries of pattern 4 — when the walker is unsure, it warns rather
-// than stays silent, because the failure mode it protects against is a
-// production nil-panic.
+// fix_hint documents it. Inter-procedural analysis stops at patterns 4
+// and 5 — when the walker is unsure, it warns rather than stays silent,
+// because the failure mode it protects against is a production nil-panic.
 //
 // Where it scans
 //
@@ -349,6 +357,7 @@ func scanPackageForUnguardedDerefs(projectDir, pkgDir, role, pkgName string, opt
 	// an optional field's type (`*configv1.Config`) is qualified by.
 	var depsImports map[string]string
 	types := packageTypeDecls{}
+	unparsed := false
 	fset := token.NewFileSet()
 	for _, e := range entries {
 		name := e.Name()
@@ -361,6 +370,7 @@ func scanPackageForUnguardedDerefs(projectDir, pkgDir, role, pkgName string, opt
 		file, parseErr := parser.ParseFile(fset, fp, nil, parser.ParseComments|parser.SkipObjectResolution)
 		if parseErr != nil {
 			// Don't double-report parse errors — the Go toolchain will.
+			unparsed = true
 			continue
 		}
 		types.collect(file)
@@ -381,10 +391,17 @@ func scanPackageForUnguardedDerefs(projectDir, pkgDir, role, pkgName string, opt
 	for _, d := range optionalDeps {
 		shape := types.shapeOf(d.Type)
 		shape.nilSafeGetters = protoMsgs.nilSafeGetters(d.Type)
+		shape.isValue = shape.isValue || protoMsgs.isValueType(d.Type)
 		pkg.optional[d.Name] = shape
 	}
 	for _, f := range all {
 		pkg.collect(f)
+	}
+
+	// A file that does not parse may hold a caller or a constructor.
+	var entry map[string]map[string]bool
+	if !unparsed {
+		entry = pkg.entryGuards(all, types)
 	}
 
 	var findings []optionalDepsGuardFinding
@@ -419,7 +436,7 @@ func scanPackageForUnguardedDerefs(projectDir, pkgDir, role, pkgName string, opt
 			w.role = role
 			w.pkg = pkgName
 			w.suppressed = suppressed
-			w.walkStmts(fn.Body.List, map[string]bool{})
+			w.walkStmts(fn.Body.List, copyGuards(entry[receiverTypeName(fn)+"."+fn.Name.Name], nil))
 		}
 	}
 	return findings, nil
@@ -501,6 +518,18 @@ type optionalGuardWalker struct {
 	// recvName / recvType are the function's receiver ident and type
 	// name ("s", "Service"); `s.gate(...)` resolves to Service.gate.
 	recvName, recvType string
+	// params and locals are the names the function declares, which shadow
+	// the package's functions and the file's imports.
+	params, locals map[string]bool
+	// creditAssigns lets `deps.X = <non-nil>` guard X: on only for the walk
+	// of a constructor (lint_optional_deps_guard_entry.go).
+	creditAssigns bool
+
+	// onCall and onLiteral, when set, observe each same-package method
+	// call and composite literal with the guards that hold there
+	// (lint_optional_deps_guard_entry.go).
+	onCall    func(call *ast.CallExpr, key string, guarded map[string]bool)
+	onLiteral func(lit *ast.CompositeLit, guarded map[string]bool)
 
 	// errBindings maps a local error variable to the guards its nil value
 	// proves: `err := s.gate(...)` binds err to gate's summary, so
@@ -763,7 +792,8 @@ func (w *optionalGuardWalker) walkIfStmt(v *ast.IfStmt, guarded map[string]bool)
 	w.scanExpr(v.Cond, guarded)
 	neq := w.condKeys(v.Cond, true) // what holds when the condition is true
 	eq := w.condKeys(v.Cond, false) // what holds when it is false
-	w.walkStmts(v.Body.List, copyGuards(guarded, neq))
+	then := copyGuards(guarded, neq)
+	w.walkStmts(v.Body.List, then)
 	if v.Else != nil {
 		// All `== nil` terms false on the else path → fields non-nil.
 		elseGuards := copyGuards(guarded, eq)
@@ -781,6 +811,15 @@ func (w *optionalGuardWalker) walkIfStmt(v *ast.IfStmt, guarded map[string]bool)
 	if blockAlwaysExits(v.Body) {
 		for k := range eq {
 			guarded[k] = true
+		}
+		return
+	}
+	// `if deps.X == nil { deps.X = fallback }`: non-nil on both paths.
+	if v.Else == nil && w.creditAssigns {
+		for k := range fieldGuards(then) {
+			if eq[k] {
+				guarded[k] = true
+			}
 		}
 	}
 }
@@ -804,6 +843,9 @@ func (w *optionalGuardWalker) walkAssignStmt(v *ast.AssignStmt, guarded map[stri
 		if id, ok := unparen(lhs).(*ast.Ident); ok {
 			delete(guarded, nonNilKeyPrefix+id.Name)
 		}
+	}
+	if v.Tok == token.ASSIGN {
+		w.recordFieldAssign(v.Lhs, v.Rhs, guarded)
 	}
 	w.recordAliases(v.Lhs, v.Rhs)
 	w.recordErrBindings(v.Lhs, v.Rhs)
@@ -865,7 +907,8 @@ func (w *optionalGuardWalker) walkForStmt(v *ast.ForStmt, guarded map[string]boo
 		w.scanExpr(v.Cond, guarded)
 	}
 	if v.Post != nil {
-		w.walkStmt(v.Post, guarded)
+		// After an iteration, if one ran.
+		w.walkStmt(v.Post, copyGuards(guarded, nil))
 	}
 	// Loop body gets a COPY: guards established inside one
 	// iteration re-establish themselves each iteration before any
@@ -1050,10 +1093,17 @@ func (w *optionalGuardWalker) scanExpr(e ast.Expr, guarded map[string]bool) {
 			if w.isNilSafeProtoGetter(v) {
 				return false
 			}
+			if key, ok := w.helperKey(v); ok && w.onCall != nil {
+				w.onCall(v, key, guarded)
+			}
 			// Direct call of a func-typed optional field: s.deps.X(...).
 			// Method calls (s.deps.X.M(...)) are caught at the inner
 			// SelectorExpr instead, so no double report.
 			w.checkDeref(v.Fun, guarded)
+		case *ast.CompositeLit:
+			if w.onLiteral != nil {
+				w.onLiteral(v, guarded)
+			}
 		case *ast.IndexExpr:
 			w.checkDeref(v.X, guarded)
 		case *ast.IndexListExpr:
@@ -1084,6 +1134,7 @@ func (w *optionalGuardWalker) checkDeref(child ast.Expr, guarded map[string]bool
 	switch {
 	case kind == targetElement:
 		w.report(child, k, optionalUseMapElement)
+	case w.optional[k].isValue:
 	case !w.optional[k].isMap:
 		w.report(child, k, optionalUseDeref)
 	}
@@ -1252,6 +1303,9 @@ func copyGuards(base, extra map[string]bool) map[string]bool {
 type optionalFieldShape struct {
 	isMap       bool
 	elemNilable bool
+	// isValue: the zero value is not nil (a struct, a number, a string), so
+	// no use of the field can be a nil deref.
+	isValue bool
 	// nilSafeGetters is keyed by method name; only a true entry is
 	// nil-safe. Nil when the field is not such a message pointer.
 	nilSafeGetters map[string]bool
@@ -1349,6 +1403,48 @@ func (p *projectProtoMessages) nilSafeGetters(typ string) map[string]bool {
 		return nil
 	}
 	return protoMessageGetters(filepath.Join(p.projectDir, filepath.FromSlash(rel)), sel.Sel.Name)
+}
+
+// isValueType reports whether typ names a type of another package whose zero
+// value is not nil: one of this module's, read from its source, or
+// time.Duration / time.Time. Anything it cannot read counts as nilable.
+func (p *projectProtoMessages) isValueType(typ string) bool {
+	expr, err := parser.ParseExpr(typ)
+	if err != nil {
+		return false
+	}
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	alias, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	importPath := p.imports[alias.Name]
+	if importPath == "time" {
+		return sel.Sel.Name == "Duration" || sel.Sel.Name == "Time"
+	}
+	module := p.module()
+	rel, ok := strings.CutPrefix(importPath, module+"/")
+	if module == "" || !ok {
+		return false
+	}
+	dir := filepath.Join(p.projectDir, filepath.FromSlash(rel))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	types := packageTypeDecls{}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		if f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, e.Name()), nil, parser.SkipObjectResolution); err == nil {
+			types.collect(f)
+		}
+	}
+	return types.isValueType(sel.Sel)
 }
 
 func (p *projectProtoMessages) module() string {
@@ -1562,7 +1658,7 @@ func (d packageTypeDecls) shapeOf(typ string) optionalFieldShape {
 	}
 	m, ok := d.underlying(expr).(*ast.MapType)
 	if !ok {
-		return optionalFieldShape{}
+		return optionalFieldShape{isValue: d.isValueType(expr)}
 	}
 	return optionalFieldShape{isMap: true, elemNilable: d.zeroIsNil(m.Value)}
 }
@@ -1610,6 +1706,16 @@ func (d packageTypeDecls) zeroIsNil(t ast.Expr) bool {
 		return !predeclaredNonNil[u.Name] // error, any, an unresolved name
 	}
 	return true // pointer, map, func, chan, interface, another package's type
+}
+
+// isValueType reports whether t is known to be a struct, number, string or
+// bool, which has no nil to dereference. An array keeps the plain rule, as a
+// slice does.
+func (d packageTypeDecls) isValueType(t ast.Expr) bool {
+	if _, array := d.underlying(t).(*ast.ArrayType); array {
+		return false
+	}
+	return !d.zeroIsNil(t)
 }
 
 // mergeKeys unions two key sets, tolerating nil receivers.

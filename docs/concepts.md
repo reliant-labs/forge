@@ -334,6 +334,9 @@ dependency was legitimately not wired. It recognizes early-return guards,
 enclosing guards, alias-then-check, and a guard inside a same-package helper
 the rpc calls first (`if err := s.gate(ctx); err != nil { return nil, err }`,
 where `gate` nil-checks the deps), so it flags the genuinely unguarded case.
+It also credits a default or a refusal in the constructor to every method, and
+a check made at every call site of an unexported method to that method. A field
+whose type is known to have no nil (a struct, a `time.Duration`) is not flagged.
 
 **`--frontend-stores`** flags Zustand stores that import or build a generated
 Connect client. Server state belongs in the generated React Query hooks;

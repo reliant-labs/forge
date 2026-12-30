@@ -56,9 +56,16 @@ type TestID struct {
 	Name    string
 }
 
+// Shared, not built per id: a replacer's tables cost about 6 KB, and a
+// document holds tens of thousands of ids. Safe for concurrent use.
+var (
+	encodePackage = strings.NewReplacer("%", "%25", ":", "%3A")
+	decodePackage = strings.NewReplacer("%3A", ":", "%3a", ":", "%25", "%")
+)
+
 // String is the `<lang>:<package>:<name>` form.
 func (id TestID) String() string {
-	pkg := strings.NewReplacer("%", "%25", ":", "%3A").Replace(id.Package)
+	pkg := encodePackage.Replace(id.Package)
 	return string(id.Lang) + ":" + pkg + ":" + id.Name
 }
 
@@ -72,7 +79,7 @@ func ParseTestID(s string) (TestID, error) {
 	if !ok {
 		return TestID{}, fmt.Errorf("testreport: test id %q: want <lang>:<package>:<name>", s)
 	}
-	pkg = strings.NewReplacer("%3A", ":", "%3a", ":", "%25", "%").Replace(pkg)
+	pkg = decodePackage.Replace(pkg)
 	return TestID{Lang: Lang(lang), Package: pkg, Name: name}, nil
 }
 

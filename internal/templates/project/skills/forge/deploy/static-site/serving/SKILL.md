@@ -132,9 +132,14 @@ that serves the URLs but cannot read it (it lacks `shape-release-urls`).
 
 ## Markdown negotiation
 
+**Reliant Cloud does not offer this yet**: it does not advertise
+`serves-markdown-negotiation`, and forge refuses the hosted publish of a site that
+declares it. The rest of this section is how it works on a control plane that
+does.
+
 An agent that sends `Accept: text/markdown` can be served a page's Markdown
-twin instead of its HTML. Opt in per frontend, per env, on Reliant Cloud
-only:
+twin instead of its HTML. It is declared per frontend, per env, on
+`forge.OnHosted` only:
 
 ```kcl
 forge.Frontend {name = "web", type = "vite", public_dir = "dist", markdown_negotiation = True}

@@ -28,6 +28,10 @@ an enforcing `freeze`, soak, approvals rule or `error_budget` needs
 `enforces-deploy-freeze`, `enforces-promotion-soak`, `enforces-approvals` or
 `enforces-error-budget`.
 
+A control in the shape is recorded, which is not the same as enforced: what
+Reliant Cloud enforces today is in `deploy/delivery-policy`. It reads an absent
+`vuln_gate` or `provenance_sbom` as `audit` (`deploy/delivery-policy/vuln-gate`).
+
 ## Next
 
 - The controls and their defaults: `deploy/delivery-policy`.

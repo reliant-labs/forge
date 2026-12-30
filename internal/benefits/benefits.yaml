@@ -4451,7 +4451,7 @@ benefits:
     title: Per-env delivery policy controls
     claim: >-
       `forge.DeliveryPolicy` declares per env what a release must prove, each
-      control `off`, `audit` or `enforce`: `health_gate`, `signing` and
+      control `off`, `audit` or `enforce`: `health_gate`, bundle `signing` and
       `flux_verify` are enforced on a control plane, `required_gates` and
       `approval_hook` wherever the env's ledger lives, `vuln_gate` and
       `provenance_sbom` are judged by forge itself for an env with no control
@@ -6186,21 +6186,21 @@ limits:
       - skill: observability/profiles
       - path: pkg/observe/PROFILES.md
   - id: no-deployment-protection
-    title: Deployment protection is not enforced yet
+    title: Deployment protection is not promised yet
     claim: >-
-      Hosted URLs, previews included, are served public today. A binding can
-      declare a team sign-in, bypass-token or password gate
-      (`forge.Protection`, and previews get one by default), and the release
-      records it, but no control plane enforces it until it advertises
-      `enforces-protection`; Reliant Cloud's live sign-in gate guards workspace
-      ports, not deployments. Managed identity signs in your app's own users,
-      and each RPC requires a signed-in caller unless its proto opts out, but a
-      static site or page is served to anyone.
+      A binding can declare a team sign-in, bypass-token or password gate in
+      front of its hosted URL (`forge.Protection`; a preview records one by
+      default), and the release records it. Only a control plane that advertises
+      `enforces-protection` promises to apply it, and Reliant Cloud does not
+      advertise it yet: a gated URL may be served to anyone, or may ask for a
+      platform sign-in. A URL with no gate is public. Managed identity signs in
+      your app's own users, and each RPC requires a signed-in caller unless its
+      proto opts out, but a static site or page is served to anyone.
     instead: >-
-      declare the gate now so it holds the day the control plane enforces it,
-      and meanwhile put the pages behind your app's own sign-in (the frontend
-      route guard and `auth_required`), or keep a private preview on a cluster
-      you run behind your own access proxy.
+      to keep pages private, put them behind your app's own sign-in (the
+      frontend route guard and `auth_required`), or keep a private preview on a
+      cluster you run behind your own access proxy. To keep a preview open to
+      anyone, declare `modes = []` on its binding.
     evidence:
       - skill: deploy/protection
       - skill: auth

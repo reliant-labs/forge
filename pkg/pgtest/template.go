@@ -112,6 +112,9 @@ func parseUsedComment(comment string) (time.Time, bool) {
 // URL). Connections it leaves open — through either — are terminated before
 // the template is published, and the DSN names a database that stops existing
 // under that name when build returns, so build must not need either afterwards.
+// build can run more than once: when it, or any other step here, fails because the
+// shared server cannot be reached or is shutting down, all of it is done again, at most
+// 8 attempts within 2 minutes (maxHealAttempts, healPatience).
 //
 // NewFromTemplate returns the clone twice, as an open handle and as its DSN (a
 // postgres:// URL, the shape NewURL returns), because a test usually needs
@@ -121,11 +124,13 @@ func parseUsedComment(comment string) (time.Time, bool) {
 // it.
 func NewFromTemplate(key string, build func(db *sql.DB, dsn string) error) (db *sql.DB, dsn string, cleanup func(), err error) {
 	s, name, db, err := sharedScratch.open(func(name string) (*server, error) {
-		s, err := boot()
-		if err != nil {
-			return nil, err
+		// Healed whole: a server that has gone took the template with it.
+		s, err := onShared(func(s *server) error { return cloneTemplate(s, key, build, name) })
+		var be bootError
+		if errors.As(err, &be) {
+			return nil, be.err
 		}
-		if err := cloneTemplate(s, key, build, name); err != nil {
+		if err != nil {
 			return nil, err
 		}
 		return s, nil

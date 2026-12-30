@@ -20,6 +20,8 @@ otherwise look as if it was in force. Earlier versions usually warned and went o
 3. Declared in a release's sealed bundle? Editing the checkout doesn't change it.
    Cut a new release, or replace the bundle from the edited checkout:
    `forge env deploy <env> <version> --rerecord-bundle` (not for a composed release).
+   That replaces the whole bundle, manifests included: run it from the release's
+   own commit, with only that setting changed.
 
 Never remove an approval, a signature check or another gate just to get a deploy
 through: ask the user first.

@@ -62,6 +62,9 @@ beside the legacy composition, as before.
 (`pkg/config`, or `internal/config` since v1.19.0) list the adopted roots. Bind
 a workload to one as in Step 3 and it gets only the env that root reaches; a
 workload on a legacy command keeps `appConfigEnvMap`, and its env, as they are.
+A bound workload runs exactly its root's args. For one that passes settings as
+flags, give those config fields an `env_var`, or keep its explicit args and
+leave it unbound.
 
 A process that must not load AppConfig (a probe that may hold no credential)
 declares its settings in a config of its own, bound to its command with

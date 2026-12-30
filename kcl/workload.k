@@ -1103,6 +1103,16 @@ schema Workload:
     # A job or cron run's deadline. On the host runtime it is the process
     # timeout.
     activeDeadlineSeconds?: int
+    # How many times a failed job is tried again (0-10): 2 means up to three
+    # attempts, 0 exactly one. Each attempt has a pod of its own, so none is
+    # stopped halfway and a failed one keeps its log.
+    # Unset, the container restarts in the same pod and the Job fails at the
+    # sixth restart, stopping the attempt that restart has just begun.
+    # All attempts, and the waits between them, share activeDeadlineSeconds and
+    # the time the deploy waits for the job (--rollout-timeout, 5 minutes when
+    # not set): a high limit needs both. On the host runtime a job runs once.
+    # A standalone job only.
+    backoffLimit?: int
     # How many finished Jobs a cron keeps (Kubernetes' defaults: 3 and 1),
     # and how long each finished Job is kept. Cron only.
     successfulJobsHistoryLimit?: int
@@ -1198,6 +1208,8 @@ schema Workload:
             "Workload '${name}': configRead.secrets and configRead.configMaps need scope = \"Named\" — scope \"Namespace\" already reads every ConfigMap and Secret, so the names would narrow nothing."
         not activeDeadlineSeconds or kind in ["job", "cron"], \
             "Workload.activeDeadlineSeconds bounds a run to completion — only kind='job' or 'cron' completes; '${name}' is a '${kind}'"
+        backoffLimit == Undefined or (kind == "job" and not before), \
+            "Workload.backoffLimit says how often a failed one-shot is tried again — only a kind='job' without `before` has attempts of its own; '${name}' is a '${kind}'"
         (successfulJobsHistoryLimit == Undefined and failedJobsHistoryLimit == Undefined and ttlSecondsAfterFinished == Undefined) or kind == "cron", \
             "Workload.successfulJobsHistoryLimit, failedJobsHistoryLimit and ttlSecondsAfterFinished keep or expire a cron's finished Jobs — only kind='cron' has a Job history; '${name}' is a '${kind}'"
         (concurrencyPolicy == Undefined and startingDeadlineSeconds == Undefined and timeZone == Undefined) or kind == "cron", \

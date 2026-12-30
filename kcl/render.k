@@ -2617,6 +2617,7 @@ _spec = lambda w: any, rt: any, bundle: Bundle, env: {str:} -> any {
         terminationGracePeriodSeconds = w.terminationGracePeriodSeconds
         preStopSeconds = w.preStopSeconds
         activeDeadlineSeconds = w.activeDeadlineSeconds
+        backoffLimit = w.backoffLimit
         successfulJobsHistoryLimit = w.successfulJobsHistoryLimit
         failedJobsHistoryLimit = w.failedJobsHistoryLimit
         ttlSecondsAfterFinished = w.ttlSecondsAfterFinished

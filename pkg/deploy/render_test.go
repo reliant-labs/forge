@@ -2169,6 +2169,48 @@ func TestActiveDeadline(t *testing.T) {
 	}
 }
 
+// A declared backoffLimit gives every attempt a pod of its own: under
+// OnFailure Kubernetes fails the Job as soon as the restart count reaches the
+// limit, stopping the attempt it has just begun. An undeclared one keeps the
+// object, name included, that a cluster already runs.
+func TestJobBackoffLimit(t *testing.T) {
+	job := func(limit *int32) (string, map[string]any) {
+		t.Helper()
+		spec := v1alpha1.WorkloadSpec{Kind: v1alpha1.KindJob, Args: []string{"x"}, BackoffLimit: limit}
+		for k, o := range objects(t, render(t, v1alpha1.ProfileRestricted, wl("migrate", spec))) {
+			if strings.HasPrefix(k, "Job/") {
+				return k, o
+			}
+		}
+		t.Fatal("no Job rendered")
+		return "", nil
+	}
+	names := map[string]bool{}
+	for _, tc := range []struct {
+		name     string
+		declared *int32
+		limit    float64
+		restart  string
+	}{
+		{"undeclared", nil, 6, "OnFailure"},
+		{"0", new(int32(0)), 0, "Never"},
+		{"2", new(int32(2)), 2, "Never"},
+	} {
+		name, o := job(tc.declared)
+		names[name] = true
+		if got := get(o, "spec", "backoffLimit"); got != tc.limit {
+			t.Errorf("%s: backoffLimit = %v, want %v", tc.name, got, tc.limit)
+		}
+		if got := get(podOf(o), "restartPolicy"); got != tc.restart {
+			t.Errorf("%s: restartPolicy = %v, want %s", tc.name, got, tc.restart)
+		}
+	}
+	// The limit itself is not part of the name, as activeDeadlineSeconds is not.
+	if len(names) != 2 {
+		t.Errorf("Job names = %v, want one undeclared and one declared", names)
+	}
+}
+
 // TestPodSecurityOverrideRender (N3): uid/gid/fsGroup/readOnlyRootFilesystem
 // land on the pod and on EVERY container (main, sidecar, init), and
 // runAsNonRoot stays true.

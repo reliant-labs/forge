@@ -533,7 +533,7 @@ func assertGateHeld(t *testing.T, err error, got []kubectlCall, job string) {
 	msg := err.Error()
 	for _, want := range []string{
 		job,
-		"kubectl --context " + gateContext + " -n app-prod logs job/" + job + " --all-containers",
+		"kubectl --context " + gateContext + " -n app-prod logs -l job-name=" + job + " --all-containers --prefix --tail=-1",
 		"NO workload in this group was applied",
 	} {
 		if !strings.Contains(msg, want) {

@@ -123,8 +123,11 @@ type workloadItemJSON struct {
 	Status struct {
 		Active         int    `json:"active"`
 		Succeeded      int    `json:"succeeded"`
-		Failed         int    `json:"failed"`
 		CompletionTime string `json:"completionTime"`
+		Conditions     []struct {
+			Type   string `json:"type"`
+			Status string `json:"status"`
+		} `json:"conditions"`
 	} `json:"status"`
 }
 
@@ -153,7 +156,14 @@ func (w workloadItemJSON) finished() bool {
 	if w.Status.Active > 0 {
 		return false
 	}
-	return w.Status.Succeeded > 0 || w.Status.Failed > 0 || w.Status.CompletionTime != ""
+	// A failed pod is not the end: the Job may be waiting to start its next
+	// attempt. Only its Failed condition is.
+	for _, c := range w.Status.Conditions {
+		if c.Type == "Failed" && c.Status == "True" {
+			return true
+		}
+	}
+	return w.Status.Succeeded > 0 || w.Status.CompletionTime != ""
 }
 
 // ListWorkloadImages returns every container image declared by every workload

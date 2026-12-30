@@ -724,6 +724,17 @@ const CapabilityAutoscalesWorkloads = "autoscales-workloads"
 // deploy such a workload there ([BundleReader.CheckScratchVolumes]).
 const CapabilityMountsScratchVolumes = "mounts-scratch-volumes"
 
+// CapabilityJobBackoffLimit is advertised beside the bundle features by a
+// control plane that runs a hosted job with its declared backoffLimit
+// (WorkloadSpec.BackoffLimit). An older one decodes a workload's spec
+// strictly, but only when it converges the env: the release and its promotion
+// are recorded by then, and every pass refuses the whole environment with
+// `unknown field "backoffLimit"`. Like [CapabilityMountsScratchVolumes] it is
+// not in [BundleDocFeatures]: a control plane adds it by hand, once its forge
+// pin carries the field. Until it does, forge refuses to deploy such a job
+// there ([BundleReader.CheckJobBackoffLimits]).
+const CapabilityJobBackoffLimit = "job-backoff-limit"
+
 // CapabilityManagesKeyValueStores is advertised beside the bundle features by
 // a control plane that RUNS hosted key-value stores: its operator converges
 // each hosted ManagedKeyValueStore (pkg/deploy/v1alpha1) into a Valkey with
@@ -1741,6 +1752,24 @@ func (r *BundleReader) CheckScratchVolumes(workloads []string) error {
 	for _, name := range workloads {
 		errs = append(errs, fmt.Errorf("workload %q mounts an emptyDir volume, but this control plane does not admit hosted scratch volumes yet "+
 			"(it does not advertise %q); remove the volume (the app then has no writable path but /tmp) until it is upgraded", name, CapabilityMountsScratchVolumes))
+	}
+	return errors.Join(errs...)
+}
+
+// CheckJobBackoffLimits refuses hosted jobs that declare a backoffLimit (jobs
+// names them) to a reader that does not take one: one that does not advertise
+// [CapabilityJobBackoffLimit] would record the release and then refuse to
+// converge the env. One error per job, joined. No such job, and the nil reader
+// (this forge's own machine ledger), always pass. Callers run it before
+// anything is written.
+func (r *BundleReader) CheckJobBackoffLimits(jobs []string) error {
+	if len(jobs) == 0 || r.Supports(CapabilityJobBackoffLimit) {
+		return nil
+	}
+	errs := make([]error, 0, len(jobs))
+	for _, name := range jobs {
+		errs = append(errs, fmt.Errorf("job %q declares backoffLimit, but this control plane does not take it for hosted jobs yet "+
+			"(it does not advertise %q); remove backoffLimit until it is upgraded", name, CapabilityJobBackoffLimit))
 	}
 	return errors.Join(errs...)
 }

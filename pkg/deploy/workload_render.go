@@ -658,6 +658,13 @@ func (set *workloadSet) renderJob(w *workload, ctx Context) ([]runtime.Object, e
 	// (the database still starting) without retrying a broken command
 	// forever.
 	pod.RestartPolicy = corev1.RestartPolicyOnFailure
+	retries := jobBackoffLimit
+	// Under OnFailure Kubernetes counts restarts and fails the Job when the
+	// count reaches the limit, stopping the attempt that has just begun. A
+	// declared limit means whole attempts, so each gets its own pod.
+	if n := w.spec.BackoffLimit; n != nil {
+		pod.RestartPolicy, retries = corev1.RestartPolicyNever, *n
+	}
 
 	// expand.k:665-698: a Job's spec.template is IMMUTABLE, so a fixed name
 	// makes re-applying an unchanged Job fail at the END of a whole-manifest
@@ -691,7 +698,7 @@ func (set *workloadSet) renderJob(w *workload, ctx Context) ([]runtime.Object, e
 		TypeMeta:   metav1.TypeMeta{APIVersion: "batch/v1", Kind: "Job"},
 		ObjectMeta: meta,
 		Spec: batchv1.JobSpec{
-			BackoffLimit:          new(jobBackoffLimit),
+			BackoffLimit:          new(retries),
 			ActiveDeadlineSeconds: w.spec.ActiveDeadlineSeconds,
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: podLabels, Annotations: w.spec.PodAnnotations},

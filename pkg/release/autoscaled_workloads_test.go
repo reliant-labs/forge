@@ -74,3 +74,31 @@ func TestBundleReader_CheckScratchVolumes(t *testing.T) {
 		t.Errorf("BundleDocFeatures claims %s", CapabilityMountsScratchVolumes)
 	}
 }
+
+// A hosted job's backoffLimit is refused to a control plane that does not take
+// it, never sent: it would record the release and then never converge it.
+func TestBundleReader_CheckJobBackoffLimits(t *testing.T) {
+	jobs := []string{"migrate"}
+	for name, r := range map[string]*BundleReader{
+		"machine ledger (nil reader)": nil,
+		"takes it":                    {Features: []string{CapabilityJobBackoffLimit}},
+	} {
+		if err := r.CheckJobBackoffLimits(jobs); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, r := range map[string]*BundleReader{
+		"predates it":                      {},
+		"a pin bump: every decode feature": {Features: BundleDocFeatures()},
+	} {
+		if err := r.CheckJobBackoffLimits(jobs); err == nil || !strings.Contains(err.Error(), `job "migrate" declares backoffLimit`) {
+			t.Errorf("%s: CheckJobBackoffLimits = %v, want a refusal naming migrate", name, err)
+		}
+	}
+	if CapabilityJobBackoffLimit != "job-backoff-limit" {
+		t.Errorf("CapabilityJobBackoffLimit = %q; the wire string is frozen", CapabilityJobBackoffLimit)
+	}
+	if slices.Contains(BundleDocFeatures(), CapabilityJobBackoffLimit) {
+		t.Errorf("BundleDocFeatures claims %s", CapabilityJobBackoffLimit)
+	}
+}

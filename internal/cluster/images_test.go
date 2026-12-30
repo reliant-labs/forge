@@ -162,9 +162,13 @@ func TestParseWorkloadImages_FinishedJobsAreSkipped(t *testing.T) {
 	   "spec":{"template":{"spec":{"containers":[
 	     {"name":"migrate","image":"reg.example.com/acme/control-plane@sha256:old"}]}}}},
 	  {"kind":"Job","metadata":{"name":"migrate-failed"},
-	   "status":{"failed":1},
+	   "status":{"failed":1,"conditions":[{"type":"Failed","status":"True"}]},
 	   "spec":{"template":{"spec":{"containers":[
 	     {"name":"migrate","image":"reg.example.com/acme/control-plane@sha256:bad"}]}}}},
+	  {"kind":"Job","metadata":{"name":"migrate-between-attempts"},
+	   "status":{"failed":1},
+	   "spec":{"template":{"spec":{"containers":[
+	     {"name":"migrate","image":"reg.example.com/acme/control-plane@sha256:now"}]}}}},
 	  {"kind":"Job","metadata":{"name":"migrate-running"},
 	   "status":{"active":1},
 	   "spec":{"template":{"spec":{"containers":[
@@ -189,10 +193,13 @@ func TestParseWorkloadImages_FinishedJobsAreSkipped(t *testing.T) {
 	}
 
 	// The two things that ARE running must survive.
-	var sawActiveJob, sawDeployment bool
+	var sawActiveJob, sawWaitingJob, sawDeployment bool
 	for _, img := range images {
 		if img.Name == "migrate-running" {
 			sawActiveJob = true
+		}
+		if img.Name == "migrate-between-attempts" {
+			sawWaitingJob = true
 		}
 		if img.Name == "api" {
 			sawDeployment = true
@@ -200,6 +207,9 @@ func TestParseWorkloadImages_FinishedJobsAreSkipped(t *testing.T) {
 	}
 	if !sawActiveJob {
 		t.Error("an ACTIVE Job is running right now — a migration mid-flight is exactly what you want to see")
+	}
+	if !sawWaitingJob {
+		t.Error("a Job with a failed attempt and no Failed condition has another attempt due: it is not history yet")
 	}
 	if !sawDeployment {
 		t.Error("Deployments must still be read")

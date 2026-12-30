@@ -191,6 +191,27 @@ func TestRunTimeline_Verdict(t *testing.T) {
 	}
 }
 
+func TestGate_UndeterminedRollback(t *testing.T) {
+	rollback := map[string]any{"outcome": "rollback"}
+	cases := []struct {
+		name string
+		gate Gate
+		want bool
+	}{
+		{"by outcome", Gate{Status: GateStatusSkipped, Details: rollback}, true},
+		{"by summary", Gate{Status: GateStatusSkipped, Summary: RollbackWouldRefusePrefix + "not scanned"}, true},
+		{"failed", Gate{Status: GateStatusFailed, Details: rollback, Summary: RollbackWouldRefusePrefix + "2 critical"}, false},
+		{"recorded as passed", Gate{Status: GateStatusPassed, Details: rollback}, false},
+		{"ordinary skipped", Gate{Status: GateStatusSkipped}, false},
+		{"skipped, another outcome", Gate{Status: GateStatusSkipped, Details: map[string]any{"outcome": "not-applicable"}}, false},
+	}
+	for _, c := range cases {
+		if got := c.gate.UndeterminedRollback(); got != c.want {
+			t.Errorf("%s: UndeterminedRollback = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // A promotion's evidence trail is pre-promote gates then post-promote ones,
 // in that order, from one call — so a renderer cannot show half of it.
 func TestPromotion_AllGates(t *testing.T) {

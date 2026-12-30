@@ -41,6 +41,24 @@ type NarrowResult struct {
 	// Bloated are the declared interfaces wider than the project's
 	// interfacebloat limit.
 	Bloated []Bloated
+
+	writes []pendingWrite
+}
+
+// pendingWrite is one file a NarrowResult rewrites, rendered.
+type pendingWrite struct {
+	path string
+	src  []byte
+}
+
+// Apply writes the files the plan rewrites; none when nothing is narrowed.
+func (r *NarrowResult) Apply() error {
+	for _, w := range r.writes {
+		if err := atomicfile.WriteFile(w.path, w.src, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Narrowed is one field Narrow retyped.
@@ -71,6 +89,19 @@ type Skipped struct {
 // all (delete it instead), and an interface the package already declares
 // (edit it in place).
 func Narrow(projectDir, dir string) (*NarrowResult, error) {
+	res, err := PlanNarrow(projectDir, dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := res.Apply(); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// PlanNarrow is Narrow without its writes: what it would do to dir, every
+// file rendered and nothing written until Apply.
+func PlanNarrow(projectDir, dir string) (*NarrowResult, error) {
 	pkgs, err := Analyze(projectDir, []string{dir})
 	if err != nil {
 		return nil, err
@@ -157,13 +188,9 @@ func Narrow(projectDir, dir string) (*NarrowResult, error) {
 		return nil, err
 	}
 	if depsFile != target {
-		if err := atomicfile.WriteFile(depsFile, retyped, 0o644); err != nil {
-			return nil, err
-		}
+		res.writes = append(res.writes, pendingWrite{depsFile, retyped})
 	}
-	if err := atomicfile.WriteFile(target, decls, 0o644); err != nil {
-		return nil, err
-	}
+	res.writes = append(res.writes, pendingWrite{target, decls})
 	return res, nil
 }
 

@@ -103,7 +103,31 @@ type Deps struct{ Name string }
 		return out.String(), err
 	}
 
-	out, err := run("./internal/handlers/tools")
+	// A dry run says the same and writes nothing.
+	service := filepath.Join(root, "internal/handlers/tools/service.go")
+	before, err := os.ReadFile(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := run("./internal/handlers/tools", "--dry-run")
+	if err != nil {
+		t.Fatalf("narrow-deps --dry-run: %v\n%s", err, out)
+	}
+	for _, want := range []string{"⏭️  Deps.Other (", "would narrow: Deps.Repo:", "1 method(s): Get", "would declare in internal/handlers/tools/deps.go"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("dry-run output lacks %q:\n%s", want, out)
+		}
+	}
+	if after, err := os.ReadFile(service); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("--dry-run rewrote service.go (%v)", err)
+	}
+	for _, f := range []string{"deps.go", "mock_gen.go"} {
+		if _, err := os.Stat(filepath.Join(root, "internal/handlers/tools", f)); !os.IsNotExist(err) {
+			t.Errorf("--dry-run wrote %s (stat: %v)", f, err)
+		}
+	}
+
+	out, err = run("./internal/handlers/tools")
 	if err != nil {
 		t.Fatalf("narrow-deps: %v\n%s", err, out)
 	}

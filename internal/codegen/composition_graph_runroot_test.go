@@ -202,6 +202,7 @@ func TestServeGraphTemplate_ReadsTheCommandConfigs(t *testing.T) {
 		"func serverkitConfig(cfg *config.Config, configs rootConfigs) (serverkit.Config, error) {",
 		// A test boots the graph with the projection a process runs under.
 		"func ServerConfig(cfg *config.Config) (serverkit.Config, error) { return serverkitConfig(cfg, rootConfigs{}) }",
+		"in rootConfigs: // - ServerProcessConfig // - ApiConfig // - GatewayConfig func ServerConfig(",
 		`Addr: ":8080",`,
 		"if c := configs.ApiConfig; c != nil { skCfg.Addr = fmt.Sprintf(\":%d\", c.Port) skCfg.PreStopDelay = c.PreStopDelay.AsDuration() skCfg.ShutdownTimeout = c.ShutdownTimeout.AsDuration() }",
 		"if c := configs.GatewayConfig; c != nil { skCfg.Addr = fmt.Sprintf(\":%d\", c.Port) skCfg.PprofAddr = c.PprofAddr skCfg.ShutdownTimeout = c.ShutdownTimeout.AsDuration() }",

@@ -167,6 +167,19 @@ func runRoot(ctx context.Context, deps Deps, root rootSpec) error {
 // lifecyclekit.Policy{Drainer: drainer, Logger: logger}, until the test
 // cancels ctx. The test package imports this one, so it is an external test
 // package (package app_test). Change the projection in serverkitConfig, below.
+{{- $left := false}}
+{{- range .ConfigInputs}}
+{{- if .Fields}}
+{{- if not $left}}
+{{- $left = true}}
+//
+// It reads cfg alone, so the settings of the configs a command loads beside it
+// are left out. For a test that needs one, take it as a parameter and pass it
+// on in rootConfigs:
+{{- end}}
+//   - {{.Name}}
+{{- end}}
+{{- end}}
 func ServerConfig(cfg *config.Config) (serverkit.Config, error) {
 {{- if .ConfigInputs}}
 	return serverkitConfig(cfg, rootConfigs{})

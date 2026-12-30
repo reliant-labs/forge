@@ -7,7 +7,8 @@
 // conventions, and forge.ai.* for the workflow, run, node, tool location and a
 // gateway-reported cost, which the conventions do not name yet. Any library
 // that emits the conventions feeds the same dashboards; these helpers exist
-// because neither the official anthropic-go nor openai-go client emits spans.
+// because the official openai-go client emits no spans, and anthropic-sdk-go's
+// know nothing of the workflow, run or agent around the call.
 //
 // # The span tree
 //
@@ -26,6 +27,10 @@
 //
 // # Calling Anthropic (github.com/anthropics/anthropic-sdk-go)
 //
+// From 1.81.0 the client writes a chat span of its own. Beside this one every
+// call would count twice, so turn it off:
+//
+//	client := anthropic.NewClient(option.WithoutOpenTelemetry())
 //	ctx, span := genai.StartChat(ctx, genai.Chat{Provider: "anthropic", Model: string(params.Model)})
 //	msg, err := client.Messages.New(ctx, params)
 //	if err == nil {

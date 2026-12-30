@@ -18,10 +18,12 @@ context its block runs in, so a chat span three levels down still answers
 "which workflow, which run, which node". ``with_scope`` / ``scoped`` add the
 caller's own (ATTR_USER_ID, ATTR_ORG_ID).
 
-Calling Anthropic::
+Calling Anthropic. From 1.14.0 its client writes a chat span of its own; beside
+this one every call would count twice, so turn it off::
 
     from reliant_forge import genai
 
+    client = anthropic.Anthropic(open_telemetry=False)
     with genai.start_chat(provider="anthropic", model=model) as span:
         msg = client.messages.create(model=model, max_tokens=1024, messages=messages)
         u = msg.usage

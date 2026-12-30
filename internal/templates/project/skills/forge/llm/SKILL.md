@@ -103,11 +103,12 @@ if errors.As(err, &apierr) && apierr.StatusCode == http.StatusTooManyRequests &&
 
 ## 5. Trace it: the AI hub
 
-Neither SDK emits spans. Wrap each call in a `pkg/observe/genai` span and the
-console's **AI** dashboards (calls, tokens, latency, errors and retries by
-model, provider, workflow and user) draw it with nothing else declared:
+Wrap each call in a `pkg/observe/genai` span and the console's **AI**
+dashboards (calls, tokens, latency, errors and retries by model, provider,
+workflow and user) draw it with nothing else declared:
 
 ```go
+client := anthropic.NewClient(option.WithoutOpenTelemetry()) // else it writes its own span and every call counts twice
 ctx, span := genai.StartChat(ctx, genai.Chat{Provider: "anthropic", Model: string(params.Model)})
 msg, err := client.Messages.New(ctx, params)
 if err == nil {

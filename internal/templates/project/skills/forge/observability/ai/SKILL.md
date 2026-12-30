@@ -96,6 +96,7 @@ ctx, wf := genai.StartWorkflow(ctx, genai.Workflow{Name: "triage", RunID: runID,
 defer func() { genai.End(wf, err) }()
 ctx, node := genai.StartNode(ctx, genai.Node{ID: "classify"})
 ctx, turn := genai.StartAgent(ctx, genai.Agent{Name: "triager", ConversationID: chatID})
+client := anthropic.NewClient(option.WithoutOpenTelemetry()) // one span per call
 ctx, span := genai.StartChat(ctx, genai.Chat{Provider: "anthropic", Model: model})
 msg, err := client.Messages.New(ctx, params)
 // SetResponse(span, Response{Model, ID, FinishReasons, Usage, CostUSD}), then
@@ -108,6 +109,14 @@ need: an app that calls a model once needs `StartChat` alone. The package doc
 has the exact anthropic-go and openai-go usage mappings (Anthropic's
 `input_tokens` excludes cache reads; add them). `genai.End` records a
 cancellation as `error.type=canceled` with no error status.
+
+**One span per call.** Anthropic's SDKs write a chat span of their own since
+October 2026 (Go 1.81.0, Python 1.14.0, TypeScript 0.134.0). Beside yours, each
+call, its tokens and its estimated cost count twice. Turn it off on the client:
+`option.WithoutOpenTelemetry()` in Go, `open_telemetry=False` in Python,
+`openTelemetry: false` in TypeScript, or `ANTHROPIC_OPEN_TELEMETRY=false` for
+all three. The client then also stops sending trace headers. Leave it on where
+you open no chat span yourself.
 
 ## One trace's steps
 

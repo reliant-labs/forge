@@ -19,6 +19,9 @@
 //
 //   import * as genai from "@reliantlabs/forge-web-runtime/genai";
 //
+//   // The client also writes a chat span of its own; beside this one every call
+//   // would count twice.
+//   const client = new Anthropic({ openTelemetry: false });
 //   const reply = await genai.inSpan(
 //     genai.startChat({ provider: "anthropic", model }),
 //     async (span) => {

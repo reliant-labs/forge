@@ -1,0 +1,4 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/b96fe7925c67-1216828/lanes/forge-gate.Z4yxyf/integration-clickhouse.log
+=== FAIL go TestMetadataAlertsThroughTheEvaluator (integration-clickhouse.log)
+--- FAIL: TestMetadataAlertsThroughTheEvaluator (284.94s)
+    alerts_evaluator_live_test.go:148: observability-quota: alerting: query for t/env-1/ObservabilityQuotaOver100: signal: killed: 

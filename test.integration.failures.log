@@ -1,0 +1,3 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/b96fe7925c67-1216828/lanes/forge-gate.Z4yxyf/integration.log
+=== FAIL go TestScaffoldedMinIOReconcilesAnonymousAccess (integration.log)
+--- FAIL: TestScaffoldedMinIOReconcilesAnonymousAccess (14.75s)

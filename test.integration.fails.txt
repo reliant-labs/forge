@@ -1,0 +1,2 @@
+--- FAIL: TestScaffoldedMinIOReconcilesAnonymousAccess
+FAIL github.com/reliant-labs/forge/internal/templates

@@ -500,6 +500,9 @@ type wireWorkloadRollout struct {
 	// control plane. On a ForgeApplied row it is "applied by forge (not
 	// observed by the control plane)".
 	Reason string `json:"reason,omitempty"`
+	// StoppedReason is set while the app is stopped and does not run the pin
+	// (deploy_stopped.go). Absent from an older control plane.
+	StoppedReason deploytarget.StopReason `json:"stoppedReason,omitempty"`
 }
 
 // wireRollout is controlplane.v1.DeployRollout: the single server-computed

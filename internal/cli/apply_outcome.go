@@ -62,8 +62,10 @@ func recordApplyOutcome(ctx context.Context, env string, plan promotePlan, ledge
 		return
 	}
 	// A still-applying publish is not a failed apply either: filing it as
-	// one makes the next plan report the live release as NOT APPLIED.
-	if !ledger.Hosted || plan.Recorded == nil || o.clientDeploy.dryRun || queuedOf(applyErr) != nil || applyingOf(applyErr) != nil {
+	// one makes the next plan report the live release as NOT APPLIED. Nor is
+	// one with stopped apps, which is no passed one either: the release does
+	// not run in them.
+	if !ledger.Hosted || plan.Recorded == nil || o.clientDeploy.dryRun || queuedOf(applyErr) != nil || applyingOf(applyErr) != nil || stoppedOf(applyErr) != nil {
 		return
 	}
 	gate := applyOutcomeGate(started, time.Now(), applyErr,

@@ -216,7 +216,10 @@ Exit codes (release deploys):
   1  failed: invalid input, unreadable ledger, release not found, DEGRADED,
      or health_gate_regressed — the release regressed in an env this one's
      delivery_policy.health_gate follows
-  2  undetermined — we could not look (the control plane was unreachable)
+  2  undetermined — we could not look (the control plane was unreachable),
+     or an app is STOPPED: the release went out to the others, and the
+     stopped one starts on it. Nothing failed and nothing is to be re-run
+     (--json: .stopped names each app and why)
   3  promotion_conflict / source_moved — the env (or --from's source) moved
      since the plan was read. Stop and look; retrying would overwrite it
   4  rollout_in_flight / environment_pinned — declined, nothing lost. Wait
@@ -1935,9 +1938,7 @@ func runDeploy(ctx context.Context, envName string, opts deployOptions) error { 
 			if len(hostedGroups) == 0 {
 				return nil
 			}
-			return ship.run(hostedStageLabels(hostedGroups), func() error {
-				return runHostedDeploy(ctx, envName, entities, hostedGroups, opts)
-			})
+			return publishHosted(ctx, ship, envName, entities, hostedGroups, opts)
 		},
 		// Frontends declaring a first-class deploy target are built +
 		// shipped, under --dry-run too so the plan surfaces before any side
@@ -1960,9 +1961,32 @@ func runDeploy(ctx context.Context, envName string, opts deployOptions) error { 
 	if !opts.skipFrontend {
 		stageWork[stageFrontends] = shippableFrontendNames(entities)
 	}
+	stagesErr := runDeployStages(envName, stageOrder, runStage, stageWork, opts, dryRun, report.markWorkloadsNotWaited)
+	if stagesErr != nil && stoppedOf(stagesErr) == nil {
+		return stagesErr
+	}
+
+	if dryRun {
+		return nil
+	}
+
+	fmt.Printf("\nDeploy completed in %s.\n", time.Since(start).Truncate(time.Millisecond))
+	return stagesErr
+}
+
+// runDeployStages runs a deploy's stages in order and stops at the first that
+// fails. A stopped app does not stop it: every other app of the hosted stage
+// is up, so the later stages ship too, and the outcome is returned at the end.
+// workloadsDone runs once, after the local and the hosted stage.
+func runDeployStages(envName string, stageOrder []deployStage, runStage map[deployStage]func() error, stageWork map[deployStage][]string, opts deployOptions, dryRun bool, workloadsDone func()) error {
+	var stopped error
 	workloadStagesLeft := 2
 	for i, stage := range stageOrder {
-		if stageErr := runDeployStage(stage, runStage[stage], opts, dryRun); stageErr != nil {
+		stageErr := runDeployStage(stage, runStage[stage], opts, dryRun)
+		if stoppedOf(stageErr) != nil {
+			stopped, stageErr = stageErr, nil
+		}
+		if stageErr != nil {
 			// A hosted part STILL APPLYING stops the stages after it, which
 			// may depend on it. Then the deploy is incomplete, not merely
 			// pending: the platform cannot run this machine's stages, so no
@@ -1978,17 +2002,11 @@ func runDeploy(ctx context.Context, envName string, opts deployOptions) error { 
 			// readiness is genuinely unknown rather than fine, and the
 			// document says so explicitly — a consumer must never read
 			// silence as health.
-			report.markWorkloadsNotWaited()
+			workloadsDone()
 			workloadStagesLeft = -1
 		}
 	}
-
-	if dryRun {
-		return nil
-	}
-
-	fmt.Printf("\nDeploy completed in %s.\n", time.Since(start).Truncate(time.Millisecond))
-	return nil
+	return stopped
 }
 
 // runDeployStage runs one deploy stage and, for the local stage of a real

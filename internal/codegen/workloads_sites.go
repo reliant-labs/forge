@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -36,9 +37,9 @@ type WorkloadSite struct {
 }
 
 var (
-	// workloadOpen matches the opening of any workload literal, bound or
-	// nested: `fw.Workload {`, `forge.Workload {`.
-	workloadOpen = regexp.MustCompile(`\b(?:[A-Za-z_][A-Za-z0-9_]*\.)?Workload\s*\{`)
+	// workloadSchema matches a schema header with a base:
+	// `schema APIServerWorkload(fw.Workload):`.
+	workloadSchema = regexp.MustCompile(`(?m)^schema\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*:`)
 	// workloadImageField matches an `image = "<ref>"` field on a line of its own.
 	workloadImageField = regexp.MustCompile(`(?m)^\s*image\s*=\s*"([^"]+)"\s*$`)
 	// workloadBuildField matches `build = <alias>.<T>Build`, or a binding.
@@ -88,17 +89,7 @@ func DeclaredWorkloadSites(projectDir string) []WorkloadSite {
 func workloadSitesIn(src, rel string) []WorkloadSite {
 	src = stripKCLProseKeepLines(src)
 	var out []WorkloadSite
-	// Search code only: an example inside an ordinary string is not a site.
-	code := []byte(src)
-	for i := 0; i < len(src); i++ {
-		if end := kclProseEnd(src, i); end > i {
-			for j := i; j < end; j++ {
-				code[j] = blankKeepNewline(code[j])
-			}
-			i = end - 1
-		}
-	}
-	for _, loc := range workloadOpen.FindAllStringIndex(string(code), -1) {
+	for _, loc := range workloadLiterals(src) {
 		body, ok := kclBlockBody(src, loc[1])
 		if !ok {
 			continue
@@ -129,6 +120,33 @@ func workloadSitesIn(src, rel string) []WorkloadSite {
 		out = append(out, s)
 	}
 	return out
+}
+
+// workloadLiterals locates the opening (`fw.Workload {`) of every workload
+// literal in src, bound or nested, including a literal of a schema the file
+// derives from Workload (`schema APIServerWorkload(fw.Workload)`). It
+// searches code only: an example inside a string is not a literal.
+func workloadLiterals(src string) [][]int {
+	code := []byte(src)
+	for i := 0; i < len(src); i++ {
+		if end := kclProseEnd(src, i); end > i {
+			for j := i; j < end; j++ {
+				code[j] = blankKeepNewline(code[j])
+			}
+			i = end - 1
+		}
+	}
+	names := []string{"Workload"}
+	schemas := workloadSchema.FindAllStringSubmatch(string(code), -1)
+	for i := 0; i < len(names); i++ {
+		for _, m := range schemas {
+			if m[2] == names[i] && !slices.Contains(names, m[1]) {
+				names = append(names, m[1])
+			}
+		}
+	}
+	open := regexp.MustCompile(`\b(?:[A-Za-z_][A-Za-z0-9_]*\.)?(?:` + strings.Join(names, "|") + `)\s*\{`)
+	return open.FindAllStringIndex(string(code), -1)
 }
 
 // stripKCLProseKeepLines is StripKCLProse that keeps every line where it was:

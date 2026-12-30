@@ -338,7 +338,7 @@ func TestGateShardsTheFullLanesLikeCI(t *testing.T) {
 		// starts with the variable: goexec's trimpath guard reads those as a
 		// child environment this test builds).
 		`shard() { GOFLAGS=$ci_goflags CI_TEST_TIMEOUT=$shard_timeout CI_TEST_JSON="$logs/$1-$(($2 + 1)).json" GO_TEST_VET=-vet=off scripts/ci-test-full-shard.sh "$1" "$2" "$3"; }`,
-		"\nshard_timeout=60m\n",
+		"\nshard_timeout=90m\n",
 		`unit-[1-9]*) PATH=$unit_path shard unit $((${1#unit-} - 1)) "$unit_shards" ;;`,
 		`cli-[1-9]*) PATH=$cli_path shard cli $((${1#cli-} - 1)) "$cli_shards" ;;`,
 		`guards) PATH=$cli_path guards ;;`,

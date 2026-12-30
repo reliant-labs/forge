@@ -156,6 +156,25 @@ var debugAPI DebugAPI
 // init() so it is set before any Factory is built.
 func SetDebugAPI(a DebugAPI) { debugAPI = a }
 
+// typedFrontendValues is internal/cli's config.k projection, registered.
+var typedFrontendValues func(projectDir, env string) (map[string]map[string]any, error)
+
+// SetTypedFrontendRuntimeValues registers the config.k projection. internal/cli
+// calls this from an init().
+func SetTypedFrontendRuntimeValues(fn func(projectDir, env string) (map[string]map[string]any, error)) {
+	typedFrontendValues = fn
+}
+
+// TypedFrontendRuntimeValues is the typed layer of each frontend's runtime
+// config document in env, by frontend name: its config.k values with proto
+// defaults, as forge writes them into config.js. nil when none is registered.
+func TypedFrontendRuntimeValues(projectDir, env string) (map[string]map[string]any, error) {
+	if typedFrontendValues == nil {
+		return nil, nil
+	}
+	return typedFrontendValues(projectDir, env)
+}
+
 // GenAPI is the exported codegen + service-registry surface the `add`
 // command group depends on. Each field is a narrow, well-named entry into
 // logic that stays in internal/cli; the group never reaches package cli

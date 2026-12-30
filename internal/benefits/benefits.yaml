@@ -2885,6 +2885,12 @@ benefits:
         bug_class: >-
           A `DockerBuild.context` that `forge env build` refuses, in an env that
           renders cleanly, so it is found only when a release is cut
+      - id: fixtures-live-origin
+        lane: ""
+        bug_class: >-
+          A frontend serving fixtures whose runtime config still names a live
+          host, such as an `API_URL` copied from prod, so a demo session's
+          requests or telemetry reach a real service
       - id: flux-job-ttl
         lane: ""
         bug_class: >-

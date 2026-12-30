@@ -375,6 +375,7 @@ func (p *optionalGuardPackage) constructionGuards(files []*ast.File, types packa
 // value can exist without one.
 func holderLiterals(files []*ast.File, holders map[string]bool) (literals map[*ast.CompositeLit]string, opaque map[string]bool) {
 	literals, opaque = map[*ast.CompositeLit]string{}, map[string]bool{}
+	nilShadowed := guardNilShadowed(files)
 	holder := func(t ast.Expr) string {
 		if id, ok := unparen(t).(*ast.Ident); ok && holders[id.Name] {
 			return id.Name
@@ -418,7 +419,7 @@ func holderLiterals(files []*ast.File, holders map[string]bool) (literals map[*a
 				}
 				// (*T)(nil), as in a generated `var _ Service = (*service)(nil)`,
 				// makes no holder: there are no deps behind a nil pointer.
-				if _, ptr := unparen(v.Fun).(*ast.StarExpr); !ptr || len(v.Args) != 1 || !isNilIdent(v.Args[0]) {
+				if _, ptr := unparen(v.Fun).(*ast.StarExpr); !ptr || len(v.Args) != 1 || nilShadowed || !isNilIdent(v.Args[0]) {
 					markElem(v.Fun)
 				}
 			case *ast.IndexExpr:
@@ -452,6 +453,54 @@ func holderLiterals(files []*ast.File, holders map[string]bool) (literals map[*a
 		})
 	}
 	return literals, opaque
+}
+
+// guardNilShadowed conservatively disables nil-conversion credit if any
+// declaration in the package can make nil mean something else. Parsing skips
+// object resolution, so the spelling alone cannot establish a predeclared nil.
+func guardNilShadowed(files []*ast.File) bool {
+	shadowed := false
+	check := func(ids ...*ast.Ident) {
+		for _, id := range ids {
+			if id != nil && id.Name == "nil" {
+				shadowed = true
+			}
+		}
+	}
+	for _, f := range files {
+		if _, ok := fileImports(f)["nil"]; ok {
+			return true
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch v := n.(type) {
+			case *ast.Field:
+				check(v.Names...)
+			case *ast.ValueSpec:
+				check(v.Names...)
+			case *ast.TypeSpec:
+				check(v.Name)
+			case *ast.FuncDecl:
+				check(v.Name)
+			case *ast.AssignStmt:
+				for _, l := range v.Lhs {
+					if id, ok := unparen(l).(*ast.Ident); ok {
+						check(id)
+					}
+				}
+			case *ast.RangeStmt:
+				for _, e := range []ast.Expr{v.Key, v.Value} {
+					if id, ok := e.(*ast.Ident); ok {
+						check(id)
+					}
+				}
+			}
+			return !shadowed
+		})
+		if shadowed {
+			return true
+		}
+	}
+	return false
 }
 
 // holdsDeps reports whether t is a struct with a field `deps Deps`. The
@@ -578,6 +627,9 @@ func touchesOnlyReceiverDeps(fn *ast.FuncDecl) bool {
 // true when a whole Deps, or a holder, is.
 func (p *optionalGuardPackage) unsettledFields(files []*ast.File, types packageTypeDecls) (fields map[string]bool, all bool) {
 	fields = map[string]bool{}
+	// A name bound to another struct in a nested scope can still refer to a
+	// package variable outside that scope (including in another file).
+	packageVars := guardPackageVars(files)
 	for _, f := range files {
 		imports := fileImports(f)
 		for _, decl := range f.Decls {
@@ -596,7 +648,7 @@ func (p *optionalGuardPackage) unsettledFields(files []*ast.File, types packageT
 					if t.Sel.Name == "deps" || t.Sel.Name == "Deps" {
 						all = true
 					}
-					if id, ok := unparen(t.X).(*ast.Ident); ok && others[id.Name] {
+					if id, ok := unparen(t.X).(*ast.Ident); ok && others[id.Name] && !packageVars[id.Name] {
 						return
 					}
 					if _, ok := p.optional[t.Sel.Name]; ok && (value == nil || w == nil || !w.valueNonNil(value)) {
@@ -635,6 +687,25 @@ func (p *optionalGuardPackage) unsettledFields(files []*ast.File, types packageT
 		}
 	}
 	return fields, all
+}
+
+// guardPackageVars collects variable names from package-level declarations.
+func guardPackageVars(files []*ast.File) map[string]bool {
+	out := map[string]bool{}
+	for _, f := range files {
+		for _, decl := range f.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				for _, id := range spec.(*ast.ValueSpec).Names {
+					out[id.Name] = true
+				}
+			}
+		}
+	}
+	return out
 }
 
 // otherStructVars are the names that, wherever fn binds them, hold a struct

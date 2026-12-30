@@ -529,6 +529,36 @@ var _ interface{ Tick() time.Time } = (*Service)(nil)
 type twin struct{ deps Deps; next *Service }
 func From(t *twin) *Service { return (*Service)(t) }
 `, want: unguarded},
+		{name: "nil-shadowed-by-parameter", src: defaulted + tick + `
+type twin struct{ deps Deps; next *Service }
+func From(nil *twin) *Service { return (*Service)(nil) }
+`, want: unguarded},
+		{name: "nil-shadowed-by-local", src: defaulted + tick + `
+type twin struct{ deps Deps; next *Service }
+func From(t *twin) *Service { nil := t; return (*Service)((nil)) }
+`, want: unguarded},
+		{name: "nil-shadowed-by-package-var", src: defaulted + tick + `
+type twin struct{ deps Deps; next *Service }
+var nil *twin
+func From() *Service { return (*Service)(nil) }
+`, want: unguarded},
+		{name: "nil-shadowed-by-result", src: defaulted + tick + `
+type twin struct{ deps Deps; next *Service }
+func From(t *twin) (s *Service, nil *twin) { nil = t; return (*Service)(nil), nil }
+`, want: unguarded},
+		{name: "nil-shadowed-by-range", src: defaulted + tick + `
+type twin struct{ deps Deps; next *Service }
+func From(ts []*twin) *Service {
+	for _, nil := range ts { return (*Service)(nil) }
+	panic("empty")
+}
+`, want: unguarded},
+		{name: "nil-shadowed-in-closure", src: defaulted + tick + `
+type twin struct{ deps Deps; next *Service }
+func From(t *twin) *Service {
+	return func(nil *twin) *Service { return (*Service)(nil) }(t)
+}
+`, want: unguarded},
 		{name: "elided-literal", src: defaulted + tick + `
 var all = []*Service{{}}
 `, want: unguarded},
@@ -625,6 +655,38 @@ func Answer(d *Deps, f func() time.Time) {
 		{name: "a-package-var", src: defaulted + `
 var shared = &Deps{}
 func Answer(f func() time.Time) { shared.Now = f }
+`, want: unguarded},
+		{name: "package-var-shadowed-in-nested-block", src: defaulted + `
+var out *Deps
+func (d *Deps) Publish() { out = d }
+func Reset() {
+	out.Now = nil
+	{ out := stamp{}; _ = out }
+}
+`, want: unguarded},
+		{name: "package-var-shadowed-in-closure", src: defaulted + `
+var out *Deps
+func (d *Deps) Publish() { out = d }
+func Reset() {
+	func(out stamp) { _ = out }(stamp{})
+	out.Now = nil
+}
+`, want: unguarded},
+		{name: "package-var-address-with-shadow", src: defaulted + `
+var out *Deps
+func (d *Deps) Publish() { out = d }
+func Clock() *func() time.Time {
+	{ var out stamp; _ = out }
+	return &out.Now
+}
+`, want: unguarded},
+		{name: "package-var-range-with-shadow", src: defaulted + `
+var out *Deps
+func (d *Deps) Publish() { out = d }
+func Reset(clocks []func() time.Time) {
+	{ out := stamp{}; _ = out }
+	for _, out.Now = range clocks {}
+}
 `, want: unguarded},
 	})
 }

@@ -4,9 +4,11 @@ import (
 	"context"
 	"log/slog"
 	"net"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
+	"unicode"
 )
 
 // The product-event PII guard. A property is a tag: an enum, a boolean, a
@@ -18,9 +20,11 @@ import (
 // _BROWSER_SECRET_PATTERNS) plus emails and IP addresses; `forge lint`'s
 // forgeconv-product-event-pii rule catches the property names that invite
 // them (email, name, ip, url, path, token) at review time.
+// Email addresses, including local parts ending in slash or punctuation and
+// domains in any script. Bare handles (@name) have no local part.
+var piiEmailPattern = regexp.MustCompile(`[^\s@<>()"',;:][<>()"',;:]*@(?:[\p{L}\p{M}\p{N}-]+\.)+(?:xn--|\p{L}[\p{L}\p{M}])`)
+
 var piiPatterns = []*regexp.Regexp{
-	// Email addresses.
-	regexp.MustCompile(`[^\s@<>()"',;:]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}`),
 	// IPv4 addresses (IPv6 is checked with net.ParseIP below).
 	regexp.MustCompile(`\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b`),
 	// URL userinfo: postgres://user:password@host.
@@ -52,12 +56,48 @@ func looksLikePII(v string) bool {
 	if strings.Contains(v, ":") && net.ParseIP(strings.Trim(v, "[]")) != nil {
 		return true
 	}
+	for _, match := range piiEmailPattern.FindAllStringIndex(v, -1) {
+		if !isURLPathHandle(v, match[0]) {
+			return true
+		}
+	}
 	for _, re := range piiPatterns {
 		if re.MatchString(v) {
 			return true
 		}
 	}
 	return false
+}
+
+// Only a slash immediately before @ in an actual HTTP URL path denotes a
+// handle. A slash in an email local part, URL query or userinfo is not exempt.
+func isURLPathHandle(v string, start int) bool {
+	if !strings.HasPrefix(v[start:], "/@") {
+		return false
+	}
+	tokenStart := strings.LastIndexFunc(v[:start], unicode.IsSpace) + 1
+	token := v[tokenStart:]
+	if end := strings.IndexFunc(token, unicode.IsSpace); end >= 0 {
+		token = token[:end]
+	}
+	u, err := url.Parse(token)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return false
+	}
+	// Keep boundaries in the original token's byte coordinates: parsing and
+	// escaping can change the lengths of Unicode paths and escaped hosts.
+	authorityStart := len(u.Scheme) + len("://")
+	pathOffset := strings.IndexAny(token[authorityStart:], "/?#")
+	if pathOffset < 0 || token[authorityStart+pathOffset] != '/' {
+		return false
+	}
+	pathStart := authorityStart + pathOffset
+	pathEnd := len(token)
+	if end := strings.IndexAny(token[pathStart:], "?#"); end >= 0 {
+		pathEnd = pathStart + end
+	}
+	offset := start - tokenStart
+	return offset >= pathStart && offset < pathEnd
 }
 
 // piiWarned holds the property keys already warned about, so a caller that

@@ -58,9 +58,19 @@ legacy composition: a provider or constructor that names `Infra`, `OpenInfra`,
 so no process ever builds both. A `//forge:root` without `adopt` stays inert
 beside the legacy composition, as before.
 
-Not yet projected for adopted roots: `deploy/kcl`'s `ROOTS` and
-`roots_gen.go` in your config package (`pkg/config`, or `internal/config` since v1.19.0), so a workload keeps the legacy env until the project
-is in graph mode. When every process is a root, run the codemod: it asks for
+`deploy/kcl/config_gen.k`'s `ROOTS` and `roots_gen.go` in your config package
+(`pkg/config`, or `internal/config` since v1.19.0) list the adopted roots. Bind
+a workload to one as in Step 3 and it gets only the env that root reaches; a
+workload on a legacy command keeps `appConfigEnvMap`, and its env, as they are.
+
+A process that must not load AppConfig (a probe that may hold no credential)
+declares its settings in a config of its own, bound to its command with
+`option (forge.v1.binary_config) = {binary: "<bin>", command: ["<cmd>"]}`, and
+its nodes read `g.<Message>`. `runRoot` skips `config.LoadReach` for it (branch
+on `root.Name`) and hands the graph an empty config (`Cfg: &config.Config{}`),
+since a graph refuses a nil one.
+
+When every process is a root, run the codemod: it asks for
 graph_compose.go's methods to move into compose.go, which it rewrites.
 
 ## Step 1 — the codemod

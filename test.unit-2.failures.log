@@ -1,0 +1,20 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/85c0b78c31a2-473946/lanes/forge-gate.dU9OFJ/unit-2.log
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao TestSmoke_EscrowSinkAgainstARealOpenBao (unit-2.json)
+=== RUN   TestSmoke_EscrowSinkAgainstARealOpenBao
+    escrow_smoke_test.go:223: converge converge exited -1, want 0:
+        [openbao-converge:converge] published the CA to ConfigMap openbao/openbao-ca
+        [openbao-escrow] the escrow was empty: the init output is now version 1 of projects/acme-prod/secrets/openbao-recovery-prod
+        [openbao-escrow] done
+        [openbao-converge:converge] converging as the initial root token (revoked at the end of this run)
+        [openbao-converge:converge] mounting kv-v2 at secret/
+        [openbao-converge:converge] applied 7 policies
+        [openbao-converge:converge] enabling auth mount jwt-local
+        [openbao-converge:converge] applied 1 mounts and 6 roles
+        [openbao-converge:converge] recorded the applied access document in ConfigMap openbao-access-applied
+        [openbao-converge:converge] revoked this run's root token (HTTP 204)
+        [openbao-converge:converge] done
+--- FAIL: TestSmoke_EscrowSinkAgainstARealOpenBao (372.95s)
+=== FAIL go github.com/reliant-labs/forge/pkg/deploy/openbao (unit-2.json)
+FAIL
+coverage: 94.1% of statements
+FAIL	github.com/reliant-labs/forge/pkg/deploy/openbao	668.341s

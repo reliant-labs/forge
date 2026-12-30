@@ -1,0 +1,7 @@
+### failures: none of /home/workspace/.cache/main-gate/forge/logs/85c0b78c31a2-473946/lanes/forge-gate.dU9OFJ/coverage.log names a failing test (its last bytes follow)
+### /home/workspace/.cache/main-gate/forge/logs/85c0b78c31a2-473946/lanes/forge-gate.dU9OFJ/coverage.log: its last bytes
+::error::the full lanes' coverage under /home/workspace/.cache/main-gate/forge/logs/85c0b78c31a2-473946/lanes/forge-gate.dU9OFJ/runs is incomplete, so the total is unmeasured (never judged on part of the suite):
+  cli-race: /home/workspace/.cache/main-gate/forge/logs/85c0b78c31a2-473946/lanes/forge-gate.dU9OFJ/runs/cli-4/cli-race/cover.out holds no coverage block
+  cli-race: 3 profile(s), want 4
+forge test capture: lane coverage: /usr/bin/bash exited with status 2 (recorded in /home/workspace/.cache/main-gate/forge/logs/85c0b78c31a2-473946/lanes/forge-gate.dU9OFJ/runs/coverage/coverage)
+

@@ -183,6 +183,18 @@ type routesGenView struct {
 	// the project's go.mod selects it (internal/connectmajor). False, the zero
 	// value, keeps every v1 render byte for byte.
 	ConnectV2 bool
+	// Mixed renders the file beside a legacy composition, whose mount
+	// surface (mounts_services_gen.go) already declares Inventory and
+	// MountOptions: the first is left out, the second is OptionsType's.
+	Mixed bool
+}
+
+// OptionsType is the per-service mount options type routes_gen.go declares.
+func (v routesGenView) OptionsType() string {
+	if v.Mixed {
+		return "RouteOptions"
+	}
+	return "MountOptions"
 }
 
 // GenerateGraph emits the composition graph for a project in graph mode
@@ -706,7 +718,7 @@ func addGraphRouteNodes(in GraphGenInput, compNode map[string]*graphNode, add fu
 	if err != nil {
 		return routesGenView{}, err
 	}
-	routesView := routesGenView{Module: in.ModulePath, ConnectImports: connectImports, ConnectV2: in.connectV2()}
+	routesView := routesGenView{Module: in.ModulePath, ConnectImports: connectImports, ConnectV2: in.connectV2(), Mixed: in.Mixed}
 	routesImports := map[string]string{}
 	byAudience := map[string][]routesServiceView{"user": nil}
 	for _, row := range rows {
@@ -731,7 +743,7 @@ func addGraphRouteNodes(in GraphGenInput, compNode map[string]*graphNode, add fu
 		name := audienceRoutesName(a)
 		av := routesAudienceView{Name: name, Audience: a, Default: a == "user", Services: byAudience[a]}
 		routesView.Audiences = append(routesView.Audiences, av)
-		if err := add(routesNode(av, routesImports, compNode)); err != nil {
+		if err := add(routesNode(av, routesView.OptionsType(), routesImports, compNode)); err != nil {
 			return routesGenView{}, err
 		}
 	}
@@ -758,7 +770,7 @@ func sortedAudiences(byAudience map[string][]routesServiceView) []string {
 
 // routesNode is one audience's route set as a graph node: a Deps field per
 // service it mounts, plus Logger and Options.
-func routesNode(av routesAudienceView, routesImports map[string]string, compNode map[string]*graphNode) *graphNode {
+func routesNode(av routesAudienceView, optionsType string, routesImports map[string]string, compNode map[string]*graphNode) *graphNode {
 	n := &graphNode{
 		Name: av.Name, LogName: logName(av.Name), Kind: nodeRoutes, Audience: av.Audience,
 		Doc:  fmt.Sprintf("the %s-audience route set (routes_gen.go)", av.Audience),
@@ -771,7 +783,7 @@ func routesNode(av routesAudienceView, routesImports map[string]string, compNode
 		n.DepsKeys[sv.FieldName] = true
 		n.Services = append(n.Services, compNode[sv.FieldName])
 	}
-	n.Deps = append(n.Deps, DepsField{Name: "Logger", Type: "*slog.Logger"}, DepsField{Name: "Options", Type: "MountOptions"})
+	n.Deps = append(n.Deps, DepsField{Name: "Logger", Type: "*slog.Logger"}, DepsField{Name: "Options", Type: optionsType})
 	return n
 }
 

@@ -1054,7 +1054,7 @@ func (p *cgPlan) planAPIKeyValidator() {
 func (p *cgPlan) planMixed() {
 	rel := "internal/app/" + codegen.MixedComposeFile
 	if f, ok := p.files[rel]; ok {
-		p.block(f, token.NoPos, "%s holds the constructor methods of the roots adopted beside the legacy composition; once converted they belong in compose.go, which is rewritten as the graph's: move each `func (g *Graph) new<X>()` there after converting, or delete %s now and let `forge generate` inject them again (an owned value expression you wrote is then yours to re-apply)", rel, codegen.MixedComposeFile)
+		p.block(f, token.NoPos, "%s holds the constructor methods of the roots adopted beside the legacy composition; once converted they belong in compose.go, which is rewritten as the graph's: move each `func (g *Graph) new<X>()` there after converting, or delete %s now and let `forge generate` inject them again (an owned value expression you wrote is then yours to re-apply). Code that names RouteOptions names MountOptions once converted", rel, codegen.MixedComposeFile)
 	}
 }
 

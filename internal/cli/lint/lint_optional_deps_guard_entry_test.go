@@ -522,6 +522,43 @@ var shared Service
 		{name: "held-by-value", src: defaulted + tick + `
 type pair struct{ a, b Service }
 `, want: unguarded},
+		{name: "interface-assertion", src: defaulted + tick + `
+var _ interface{ Tick() time.Time } = (*Service)(nil)
+`},
+		{name: "converted-from-a-look-alike", src: defaulted + tick + `
+type twin struct{ deps Deps; next *Service }
+func From(t *twin) *Service { return (*Service)(t) }
+`, want: unguarded},
+		{name: "nil-shadowed-by-parameter", src: defaulted + tick + `
+type twin struct{ deps Deps; next *Service }
+func From(nil *twin) *Service { return (*Service)(nil) }
+`, want: unguarded},
+		{name: "nil-shadowed-by-local", src: defaulted + tick + `
+type twin struct{ deps Deps; next *Service }
+func From(t *twin) *Service { nil := t; return (*Service)((nil)) }
+`, want: unguarded},
+		{name: "nil-shadowed-by-package-var", src: defaulted + tick + `
+type twin struct{ deps Deps; next *Service }
+var nil *twin
+func From() *Service { return (*Service)(nil) }
+`, want: unguarded},
+		{name: "nil-shadowed-by-result", src: defaulted + tick + `
+type twin struct{ deps Deps; next *Service }
+func From(t *twin) (s *Service, nil *twin) { nil = t; return (*Service)(nil), nil }
+`, want: unguarded},
+		{name: "nil-shadowed-by-range", src: defaulted + tick + `
+type twin struct{ deps Deps; next *Service }
+func From(ts []*twin) *Service {
+	for _, nil := range ts { return (*Service)(nil) }
+	panic("empty")
+}
+`, want: unguarded},
+		{name: "nil-shadowed-in-closure", src: defaulted + tick + `
+type twin struct{ deps Deps; next *Service }
+func From(t *twin) *Service {
+	return func(nil *twin) *Service { return (*Service)(nil) }(t)
+}
+`, want: unguarded},
 		{name: "elided-literal", src: defaulted + tick + `
 var all = []*Service{{}}
 `, want: unguarded},
@@ -533,6 +570,123 @@ func (s *Service) Clock() *func() time.Time { return &s.deps.Now }
 `, want: unguarded},
 		{name: "reads-another-services-deps", src: defaulted + `
 func (s *Service) Tick(o struct{ deps Deps }) time.Time { return o.deps.Now() }
+`, want: unguarded},
+	})
+}
+
+// An assignment to a field that only shares an optional dep's name leaves the
+// dep settled; one that could reach a Deps does not.
+func TestOptionalDepsGuard_SameFieldNameOnAnotherStruct(t *testing.T) {
+	t.Parallel()
+	const defaulted = `
+func New(deps Deps) *Service {
+	if deps.Now == nil {
+		deps.Now = time.Now
+	}
+	return &Service{deps: deps}
+}
+func (s *Service) Tick() time.Time { return s.deps.Now() }
+
+type stamp struct{ Now func() time.Time }
+type embeds struct{ Deps }
+type alias = Deps
+type defined Deps
+`
+	unguarded := []string{"Tick.Now"}
+	runEntryCases(t, []entryCase{
+		{name: "literal-of-another-package", src: defaulted + `
+func Answer(f func() time.Time) { out := &remote.Config{}; out.Now = f }
+`},
+		{name: "literal-of-this-package", src: defaulted + `
+func Answer(f func() time.Time) { out := stamp{}; out.Now = f }
+`},
+		{name: "declared", src: defaulted + `
+func Answer(f func() time.Time) { var out remote.Config; out.Now = f }
+`},
+		{name: "param", src: defaulted + `
+func Answer(out *stamp, f func() time.Time) { out.Now = f }
+`},
+		{name: "address", src: defaulted + `
+func Answer(out *stamp) *func() time.Time { return &out.Now }
+`},
+		{name: "a-deps-literal", src: defaulted + `
+func Answer(f func() time.Time) Deps { out := Deps{}; out.Now = f; return out }
+`, want: unguarded},
+		{name: "a-deps-pointer", src: defaulted + `
+func Answer(out *Deps, f func() time.Time) { out.Now = f }
+`, want: unguarded},
+		{name: "embeds-deps", src: defaulted + `
+func Answer(out *embeds, f func() time.Time) { out.Now = f }
+`, want: unguarded},
+		{name: "alias-of-deps", src: defaulted + `
+func Answer(out *alias, f func() time.Time) { out.Now = f }
+`, want: unguarded},
+		{name: "defined-from-deps", src: defaulted + `
+func Answer(out *defined, f func() time.Time) { out.Now = f }
+`, want: unguarded},
+		{name: "type-not-written", src: defaulted + `
+func (s *Service) Answer(f func() time.Time) { out := pick(s); out.Now = f }
+func pick(s *Service) *Deps { return &s.deps }
+`, want: unguarded},
+		{name: "rebound-to-the-deps", src: defaulted + `
+func (s *Service) Answer(f func() time.Time) {
+	out := &stamp{}
+	out.Now = f
+	{
+		out := s.held()
+		out.Now = f
+	}
+}
+func (s *Service) held() *Deps { return nil }
+`, want: unguarded},
+		{name: "rebound-in-a-closure", src: defaulted + `
+func (s *Service) Answer(out *stamp, f func() time.Time) {
+	func(out *Deps) { out.Now = f }(nil)
+	out.Now = f
+}
+`, want: unguarded},
+		{name: "a-local-type-shadows-it", src: defaulted + `
+func Answer(d *Deps, f func() time.Time) {
+	type stamp = Deps
+	var out *stamp = d
+	out.Now = f
+}
+`, want: unguarded},
+		{name: "a-package-var", src: defaulted + `
+var shared = &Deps{}
+func Answer(f func() time.Time) { shared.Now = f }
+`, want: unguarded},
+		{name: "package-var-shadowed-in-nested-block", src: defaulted + `
+var out *Deps
+func (d *Deps) Publish() { out = d }
+func Reset() {
+	out.Now = nil
+	{ out := stamp{}; _ = out }
+}
+`, want: unguarded},
+		{name: "package-var-shadowed-in-closure", src: defaulted + `
+var out *Deps
+func (d *Deps) Publish() { out = d }
+func Reset() {
+	func(out stamp) { _ = out }(stamp{})
+	out.Now = nil
+}
+`, want: unguarded},
+		{name: "package-var-address-with-shadow", src: defaulted + `
+var out *Deps
+func (d *Deps) Publish() { out = d }
+func Clock() *func() time.Time {
+	{ var out stamp; _ = out }
+	return &out.Now
+}
+`, want: unguarded},
+		{name: "package-var-range-with-shadow", src: defaulted + `
+var out *Deps
+func (d *Deps) Publish() { out = d }
+func Reset(clocks []func() time.Time) {
+	{ out := stamp{}; _ = out }
+	for _, out.Now = range clocks {}
+}
 `, want: unguarded},
 	})
 }

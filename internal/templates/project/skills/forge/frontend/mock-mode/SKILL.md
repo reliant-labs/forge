@@ -114,6 +114,15 @@ fixtures = forge.Fixtures { scenario = "shop" }   # read_only = True
 - A frontend whose `connect.ts` predates forge.Fixtures ignores the keys.
   Port the branch from a fresh scaffold, or read
   `window.__FORGE_CONFIG__.FIXTURES_SCENARIO` in your own transport layer.
+- A fixture session must not reach real services. `forge lint`
+  (`fixtures-live-origin`) reports each runtime config key of such a frontend
+  that still names a live host (an `API_URL` or `otel_endpoint` copied from
+  prod): set it in `runtime_config` to `""` or a `.invalid` host, or keep it
+  with a reason, `forge.Fixtures {scenario = "shop", allow_live =
+  [forge.LiveOriginExemption {key = "DOCS_URL", reason = "a link, never
+  fetched"}]}`. Loopback, `.invalid` and same-origin paths (`/_api`) are not
+  live. Build variables (`env_vars`) are not judged, except those forge
+  carries into the runtime config.
 - A bundle that must not contain the live app's code at all (no sign-in, no
   API client) is still a second build target: that is the escape hatch, not
   the default.

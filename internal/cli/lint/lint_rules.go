@@ -140,6 +140,8 @@ func gradableRules() []string {
 		ruleTelemetryScrapeUnbounded, ruleTelemetryMetricUncollected, ruleTelemetryRateOnGauge, ruleTelemetryHighCardinality,
 		// Kubernetes inventory declarations that ship nothing
 		ruleInventoryDeadDeclaration,
+		// a fixture frontend that can still reach a live service
+		ruleFixturesLiveOrigin,
 		// schema markers
 		"forge-column-markers", ruleIdentitySubjectUnreadable, "forge-closed-set", dbGrantsRule, dbGrantsUnverifiedRule,
 		ruleCRUDTableUnowned,

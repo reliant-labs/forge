@@ -26,6 +26,12 @@ func TestLiveOrigins(t *testing.T) {
 		// Only the host leaves: not the credentials, path or query.
 		{"SENTRY_DSN", "https://public:hunter2@o1.ingest.example.com/4?token=abc", []string{"o1.ingest.example.com"}},
 		{"API_URL", "https://api.example.com/?k=1,secret.value", []string{"api.example.com"}},
+		{"API_URL", "https://user:12,34@api.example.com", []string{"api.example.com"}},
+		// A query, fragment or credentials in one URL of a list do not hide
+		// the next.
+		{"API_URLS", "https://a.invalid/?mode=demo,https://b.example.com", []string{"b.example.com"}},
+		{"API_URLS", "https://a.invalid/#x, //b.example.com", []string{"b.example.com"}},
+		{"API_URLS", "https://u:hunter2@a.invalid,wss://v:hunter2@b.example.com", []string{"b.example.com"}},
 
 		{"API_URL", "", nil},
 		{"API_URL", "https://api.invalid", nil},
@@ -106,7 +112,8 @@ func TestFixturesLaneJudgesARenderedEnv(t *testing.T) {
 	factory.SetTypedFrontendRuntimeValues(func(string, string) (map[string]map[string]any, error) {
 		return map[string]map[string]any{
 			"by-key": {"OTEL_ENDPOINT": "https://otel.example.com", "API_URL": "https://typed.example.com", "DEBUG": true,
-				"PEERS": []any{"https://a.invalid", "https://peer.example.com"}},
+				"PEERS":      []any{"https://u:hunter2@a.invalid/?mode=demo", "peer.example.com:8443", "https://u:hunter2@other.example.com"},
+				"PEER_HOSTS": []any{"https://a.invalid/#x", "bare.example.com"}},
 			// The control plane writes a hosted document: no config.k layer.
 			"hosted": {"OTEL_ENDPOINT": "https://otel.example.com"},
 		}, nil
@@ -128,7 +135,8 @@ func TestFixturesLaneJudgesARenderedEnv(t *testing.T) {
 		`error env demo: frontend "copied" serves fixtures (scenario "shop"), but its runtime config API_URL reaches live host api.example.com,`,
 		`error env demo: frontend "by-key" serves fixtures (scenario "shop"), but its runtime config API_URL reaches live host prod.example.com,`,
 		`error env demo: frontend "by-key" serves fixtures (scenario "shop"), but its runtime config OTEL_ENDPOINT reaches live host otel.example.com,`,
-		`error env demo: frontend "by-key" serves fixtures (scenario "shop"), but its runtime config PEERS reaches live host peer.example.com,`,
+		`error env demo: frontend "by-key" serves fixtures (scenario "shop"), but its runtime config PEERS reaches live host other.example.com,`,
+		`error env demo: frontend "by-key" serves fixtures (scenario "shop"), but its runtime config PEER_HOSTS reaches live host bare.example.com,`,
 		// A hosted API_URL reference is the site's own /_api; any other is
 		// the workload's public URL.
 		`error env demo: frontend "hosted" serves fixtures (scenario "shop"), but its runtime config EVENTS_URL reaches the live URL of workload "api",`,

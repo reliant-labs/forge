@@ -56,20 +56,36 @@ const ruleFixturesLiveOrigin = "fixtures-live-origin"
 // or camelCase.
 var originKey = regexp.MustCompile(`(?:(?i:^|_)(?i:url|uri|endpoint|origin|host|dsn)|[a-z0-9](?:Url|Uri|Endpoint|Origin|Host|Dsn))(?i:s)?$`)
 
-// liveOrigins returns the live hosts value names under key, in order. Only
-// the host (and port) is returned: a URL may carry credentials or a query.
-func liveOrigins(key, value string) []string {
-	// A comma-separated list of origins, unless it has userinfo or a query:
-	// a piece of either must never be read as a host and printed.
-	parts := []string{value}
-	if !strings.ContainsAny(value, "@?#") {
-		parts = strings.Split(value, ",")
-	}
+// liveOrigins returns the live hosts the values name under key, in order.
+// Only the host (and port) is returned: a URL may carry credentials or a
+// query.
+func liveOrigins(key string, values ...string) []string {
 	var out []string
-	for _, v := range parts {
-		if host, ok := liveOrigin(key, strings.TrimSpace(v)); ok && !slices.Contains(out, host) {
-			out = append(out, host)
+	for _, value := range values {
+		for _, v := range splitOrigins(value) {
+			if host, ok := liveOrigin(key, strings.TrimSpace(v)); ok && !slices.Contains(out, host) {
+				out = append(out, host)
+			}
 		}
+	}
+	return out
+}
+
+// urlStart is how a further URL of a comma-separated value begins.
+var urlStart = regexp.MustCompile(`^\s*(?:(?i:https?|wss?):)?//`)
+
+// splitOrigins splits a comma-separated list of origins. Where the value has
+// userinfo, a query or a fragment, only a comma before a URL splits it: a
+// piece of any of those must never be read as a host and printed.
+func splitOrigins(value string) []string {
+	guarded := strings.ContainsAny(value, "@?#")
+	var out []string
+	for i, part := range strings.Split(value, ",") {
+		if i > 0 && guarded && !urlStart.MatchString(part) {
+			out[len(out)-1] += "," + part
+			continue
+		}
+		out = append(out, part)
 	}
 	return out
 }
@@ -148,20 +164,20 @@ func (f fixturesFrontend) scenario() string {
 func (f fixturesFrontend) hosted() bool { return f.Runtime.Type == "hosted" }
 
 // runtimeDoc is the frontend's runtime config as the browser receives it:
-// each key's literal value, and for a hosted forge.WorkloadURL the workload
+// each key's literal strings, and for a hosted forge.WorkloadURL the workload
 // whose public URL the control plane writes. typed is the env's config.k
 // layer, which a hosted frontend does not get.
-func (r fixturesRender) runtimeDoc(f fixturesFrontend, typed map[string]any) (values, workloads map[string]string) {
-	values, workloads = map[string]string{}, map[string]string{}
+func (r fixturesRender) runtimeDoc(f fixturesFrontend, typed map[string]any) (values map[string][]string, workloads map[string]string) {
+	values, workloads = map[string][]string{}, map[string]string{}
 	if f.hosted() {
 		for k, v := range f.RuntimeConfigSpec {
 			switch {
 			case v.Value != nil:
-				values[k] = *v.Value
+				values[k] = []string{*v.Value}
 			case v.WorkloadURL == nil:
 			case k == "API_URL" && slices.Contains(r.Workloads, fixturesWorkload{v.WorkloadURL.Name}):
 				// Written as "/_api", on the site's own origin.
-				values[k] = "/_api"
+				values[k] = []string{"/_api"}
 			default:
 				workloads[k] = v.WorkloadURL.Name
 			}
@@ -169,29 +185,31 @@ func (r fixturesRender) runtimeDoc(f fixturesFrontend, typed map[string]any) (va
 		return values, workloads
 	}
 	for k, v := range typed {
-		values[k] = typedText(v)
+		values[k] = typedStrings(v)
 	}
-	maps.Copy(values, f.RuntimeConfig)
+	for k, v := range f.RuntimeConfig {
+		values[k] = []string{v}
+	}
 	for name, u := range f.APIURLs {
-		values["apis."+name] = u
+		values["apis."+name] = []string{u}
 	}
 	return values, workloads
 }
 
-// typedText is a config.k value as liveOrigins reads it: a list's strings
-// comma-separated, and "" for a value that is not text.
-func typedText(v any) string {
+// typedStrings is the text a config.k value holds: itself, or each string of
+// a list. None for a value that is not text.
+func typedStrings(v any) []string {
 	list, ok := v.([]any)
 	if !ok {
 		list = []any{v}
 	}
 	var out []string
 	for _, e := range list {
-		if s, ok := e.(string); ok && s != "" {
+		if s, ok := e.(string); ok {
 			out = append(out, s)
 		}
 	}
-	return strings.Join(out, ",")
+	return out
 }
 
 // judgeFixturesEnv returns one env's findings, unanchored. typedKnown is
@@ -235,7 +253,7 @@ func judgeFixturesEnv(env string, r fixturesRender, typed map[string]map[string]
 			})
 		}
 		for _, key := range slices.Sorted(maps.Keys(values)) {
-			for _, host := range liveOrigins(key, values[key]) {
+			for _, host := range liveOrigins(key, values[key]...) {
 				report(key, "live host "+host)
 			}
 		}

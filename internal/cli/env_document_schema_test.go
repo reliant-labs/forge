@@ -166,39 +166,69 @@ func TestProjectSchemaPrintsTheEmbeddedSchema(t *testing.T) {
 	}
 }
 
+// structDecl matches a struct type's declaration, alone or in a type group.
+var structDecl = regexp.MustCompile(`(?m)^(?:type\s+|\t)(\w+)\s+struct\b`)
+
 // newSourceDescriber returns a schemagen Describe func reading doc comments
 // from the module's source: the first paragraph of a type's or a field's
-// comment. Only files declaring a requested type are parsed.
+// comment. Only files declaring a requested type are parsed. A package's
+// files are searched once, for every struct they declare, and parsed at most
+// once: a search per type took this package's hundreds of files 11 minutes
+// under -race.
 func newSourceDescriber(t *testing.T, moduleRoot string) func(reflect.Type, string) string {
 	t.Helper()
 	const module = "github.com/reliant-labs/forge"
 	type key struct{ pkg, typ, field string }
 	docs := map[key]string{}
-	parsed := map[string]bool{}
+	loaded := map[string]bool{}
+	declaredIn := map[string]map[string][]string{} // package -> struct -> files
+	parsed := map[string]*ast.File{}
 	fset := token.NewFileSet()
-	load := func(pkgPath, typ string) {
-		dir := strings.TrimPrefix(strings.TrimPrefix(pkgPath, module), "/")
-		cacheKey := pkgPath + "\x00" + typ
-		if parsed[cacheKey] || !strings.HasPrefix(pkgPath, module) {
-			return
+	index := func(pkgPath string) map[string][]string {
+		if idx, ok := declaredIn[pkgPath]; ok {
+			return idx
 		}
-		parsed[cacheKey] = true
+		idx := map[string][]string{}
+		declaredIn[pkgPath] = idx
+		dir := strings.TrimPrefix(strings.TrimPrefix(pkgPath, module), "/")
 		files, _ := filepath.Glob(filepath.Join(moduleRoot, dir, "*.go"))
 		sort.Strings(files)
-		decl := regexp.MustCompile(`(?m)^(type\s+|\t)` + regexp.QuoteMeta(typ) + `\s+struct\b`)
 		for _, f := range files {
 			if strings.HasSuffix(f, "_test.go") {
 				continue
 			}
 			src, err := os.ReadFile(f)
-			if err != nil || !decl.Match(src) {
+			if err != nil {
 				continue
 			}
-			af, err := parser.ParseFile(fset, f, src, parser.ParseComments)
-			if err != nil {
-				t.Fatalf("parse %s: %v", f, err)
+			for _, m := range structDecl.FindAllSubmatch(src, -1) {
+				typ := string(m[1])
+				if in := idx[typ]; len(in) == 0 || in[len(in)-1] != f {
+					idx[typ] = append(in, f)
+				}
 			}
-			for _, d := range af.Decls {
+		}
+		return idx
+	}
+	parse := func(f string) *ast.File {
+		if af, ok := parsed[f]; ok {
+			return af
+		}
+		af, err := parser.ParseFile(fset, f, nil, parser.ParseComments)
+		if err != nil {
+			t.Fatalf("parse %s: %v", f, err)
+		}
+		parsed[f] = af
+		return af
+	}
+	load := func(pkgPath, typ string) {
+		cacheKey := pkgPath + "\x00" + typ
+		if loaded[cacheKey] || !strings.HasPrefix(pkgPath, module) {
+			return
+		}
+		loaded[cacheKey] = true
+		for _, f := range index(pkgPath)[typ] {
+			for _, d := range parse(f).Decls {
 				gd, ok := d.(*ast.GenDecl)
 				if !ok || gd.Tok != token.TYPE {
 					continue

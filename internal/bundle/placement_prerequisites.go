@@ -21,7 +21,8 @@ type PlacementDeclaration struct {
 // placementPrerequisites projects a mixed (cluster + hosted) release's
 // readiness graph from the sealed parse. It runs in phases: classify the
 // controllers into items, order them by declared and delivery-unit
-// dependencies, bind the inventory to them, then validate and sort.
+// dependencies, add the lone ConfigMaps' items, bind the inventory to them,
+// then validate and sort.
 func placementPrerequisites(in BuildInput, docs []parsedDoc, objects []release.ShapeObject, trees []release.BundleTree) (*release.PlacementPrerequisites, error) {
 	if !mixedPlacements(in.Placements, objects) {
 		return nil, nil
@@ -49,12 +50,13 @@ func placementPrerequisites(in BuildInput, docs []parsedDoc, objects []release.S
 		return nil, err
 	}
 	g := &placementGraph{
-		p:             &release.PlacementPrerequisites{Version: release.PlacementPrerequisitesVersion, Items: []release.PlacementItem{}, Edges: []release.PlacementEdge{}, Bindings: []release.PlacementBinding{}},
-		decl:          decl,
-		ownersOf:      ownersOf,
-		keys:          map[string][]release.PlacementKey{},
-		inventoryOnly: map[string]bool{},
-		edgeSet:       map[release.PlacementEdge]bool{},
+		p:              &release.PlacementPrerequisites{Version: release.PlacementPrerequisitesVersion, Items: []release.PlacementItem{}, Edges: []release.PlacementEdge{}, Bindings: []release.PlacementBinding{}},
+		decl:           decl,
+		ownersOf:       ownersOf,
+		keys:           map[string][]release.PlacementKey{},
+		inventoryOnly:  map[string]bool{},
+		loneConfigMaps: map[release.ObjectKey]release.PlacementKey{},
+		edgeSet:        map[release.PlacementEdge]bool{},
 	}
 	if err := g.classify(objects); err != nil {
 		return nil, err
@@ -66,6 +68,9 @@ func placementPrerequisites(in BuildInput, docs []parsedDoc, objects []release.S
 		return nil, err
 	}
 	g.orderUnits(docs, trees)
+	if err := g.addLoneConfigMaps(objects); err != nil {
+		return nil, err
+	}
 	if err := g.bind(objects); err != nil {
 		return nil, err
 	}
@@ -131,7 +136,9 @@ type placementGraph struct {
 	keys map[string][]release.PlacementKey
 	// inventoryOnly marks the cluster components that render no controller.
 	inventoryOnly map[string]bool
-	edgeSet       map[release.PlacementEdge]bool
+	// loneConfigMaps is the ConfigMaps that are items of their own.
+	loneConfigMaps map[release.ObjectKey]release.PlacementKey
+	edgeSet        map[release.PlacementEdge]bool
 }
 
 func (g *placementGraph) owners(o release.ShapeObject) []string {
@@ -149,9 +156,10 @@ func (g *placementGraph) addEdge(a, b release.PlacementKey) {
 	}
 }
 
-// classify makes the items. Only actual controller/Job and hosted record
-// identities are items. Helpers bind to their logical component, never
-// invented pseudo-status objects.
+// classify makes the components' items. Only actual controller/Job and hosted
+// record identities are items here (addLoneConfigMaps makes the one other
+// kind). Helpers bind to their logical component, never invented pseudo-status
+// objects.
 func (g *placementGraph) classify(objects []release.ShapeObject) error {
 	for _, o := range objects {
 		if !placementPrimary(o.Kind, o.Cluster == release.BundleHostedCluster) {
@@ -188,7 +196,9 @@ func (g *placementGraph) classify(objects []release.ShapeObject) error {
 // markInventoryOnly records the cluster components that render no controller
 // (a raw manifest consumer of routes or policies, a release-input contract
 // with no objects): applied inventory, with nothing of its own to observe, so
-// no item and no predecessor. A hosted one without its record is refused.
+// no predecessor, and no item unless it owns a ConfigMap that no item of its
+// namespace can carry (addLoneConfigMaps). A hosted one without its record is
+// refused.
 func (g *placementGraph) markInventoryOnly(placements []PlacementDeclaration) error {
 	for _, d := range placements {
 		if len(g.keys[d.Workload]) == 0 {
@@ -320,6 +330,37 @@ func unitPredecessors(unit string, unitAfter map[string]map[string]bool, unitIte
 	return out
 }
 
+// addLoneConfigMaps makes a ConfigMap an item of its own when an
+// inventory-only component owns it and its namespace has no item: a control
+// plane's reader admits no unbound ConfigMap, and a binding names an item of
+// the object's namespace. It runs after the ordering phases, so the item has
+// no edge: nothing waits on it, and ordering still passes through its owner.
+func (g *placementGraph) addLoneConfigMaps(objects []release.ShapeObject) error {
+	placed := map[[2]string]bool{}
+	for _, item := range g.p.Items {
+		placed[[2]string{item.Key.Cluster, item.Key.Namespace}] = true
+	}
+	for _, o := range objects {
+		// Only core v1: older readers refuse an item bound to any other
+		// apiVersion, and a PlacementKey carries none.
+		if o.Kind != "ConfigMap" || o.APIVersion != "v1" || o.Cluster == "" || o.Cluster == release.BundleHostedCluster ||
+			o.Namespace == "" || placed[[2]string{o.Cluster, o.Namespace}] {
+			continue
+		}
+		owners := g.owners(o)
+		if len(owners) == 0 || slices.ContainsFunc(owners, func(owner string) bool { return !g.inventoryOnly[owner] }) {
+			continue
+		}
+		if len(owners) > 1 {
+			return fmt.Errorf("unsupported mixed placement: %s %s/%s has several release owners %v and no placement item in its namespace", o.Kind, o.Namespace, o.Name, owners)
+		}
+		k := release.PlacementKey{Runtime: "cluster", Actuator: "forge", Cluster: o.Cluster, Namespace: o.Namespace, Kind: o.Kind, Name: o.Name}
+		g.loneConfigMaps[o.Key()] = k
+		g.p.Items = append(g.p.Items, release.PlacementItem{Key: k, Workload: owners[0]})
+	}
+	return nil
+}
+
 // bind binds the full component inventory and broadcasts pre-rollout
 // Jobs/configs. Secret documents have already been removed and are never
 // inspected here.
@@ -350,10 +391,14 @@ func (g *placementGraph) bind(objects []release.ShapeObject) error {
 	return nil
 }
 
-// bindTargets is the items a sealed object binds to: its owners' items, or —
-// for an unowned clustered controller or ConfigMap — every cluster item of
-// its namespace.
+// bindTargets is the items a sealed object binds to: its own, for a lone
+// ConfigMap; else its owners' items; or — for a clustered controller or
+// ConfigMap that no component with an item owns — every component item of its
+// namespace, refused when there is none.
 func (g *placementGraph) bindTargets(o release.ShapeObject) ([]release.PlacementKey, error) {
+	if k, ok := g.loneConfigMaps[o.Key()]; ok {
+		return []release.PlacementKey{k}, nil
+	}
 	var targets []release.PlacementKey
 	owned := false
 	for _, owner := range g.owners(o) {
@@ -368,7 +413,8 @@ func (g *placementGraph) bindTargets(o release.ShapeObject) ([]release.Placement
 	}
 	if !owned && o.Cluster != release.BundleHostedCluster && placementBindable(o.Kind) {
 		for _, item := range g.p.Items {
-			if item.Key.Cluster == o.Cluster && item.Key.Namespace == o.Namespace && item.Key.Runtime == "cluster" {
+			// A lone ConfigMap's item carries itself alone.
+			if item.Key.Cluster == o.Cluster && item.Key.Namespace == o.Namespace && item.Key.Runtime == "cluster" && item.Key.Kind != "ConfigMap" {
 				targets = append(targets, item.Key)
 			}
 		}
@@ -383,9 +429,10 @@ func (g *placementGraph) bindTargets(o release.ShapeObject) ([]release.Placement
 }
 
 // requireBound checks that every clustered runtime object and ConfigMap is
-// bound to an item of its own namespace, the rule a control plane's reader
-// admits by: an object left unbound (its only owner's controllers live in
-// another namespace) would be refused there, after the release was built.
+// bound to an item of its own namespace (a lone ConfigMap's is itself), the
+// rule a control plane's reader admits by: an object left unbound (its owner's
+// controllers live in another namespace) would be refused there, after the
+// release was built.
 func (g *placementGraph) requireBound(objects []release.ShapeObject) error {
 	bound := map[release.ObjectKey]bool{}
 	for _, b := range g.p.Bindings {

@@ -4,6 +4,7 @@
 #
 #   scripts/scheduled-red.sh               every workflow with a `schedule:`
 #   scripts/scheduled-red.sh nightly.yml   that one
+#   scripts/scheduled-red.sh ci.yml@push   the pushes to main of that one (below)
 #   DRY_RUN=1 scripts/scheduled-red.sh     say what each is; write nothing
 #
 # WHY. GitHub tells nobody that a scheduled run failed but whoever last edited
@@ -22,6 +23,14 @@
 # of its own is listed in OWN_ISSUE (`file=label`, space-separated); while an
 # issue with that label is open, this adds none.
 #
+# PUSHES TO MAIN. ci.yml's push run is the Windows job alone, and main's gate
+# (control-plane's main-gate) reads no Actions run, so nobody was told while it
+# failed at least 108 judged pushes in a row up to 2026-12-25. With no argument
+# ci.yml's pushes are judged too. Red is the two newest judged pushes both red: one
+# failure is left alone. A cancelled push run was superseded by the next push
+# and says nothing. The issue is titled "Pushes to main are red: <workflow
+# name>" and closes once a push is green. It holds no merge and no release.
+#
 # Needs GH_REPO and GH_TOKEN (actions: read, issues: write), gh and jq.
 set -euo pipefail
 
@@ -33,6 +42,7 @@ if [ $# -eq 0 ]; then
   while IFS= read -r f; do set -- "$@" "$(basename "$f")"; done \
     < <(grep -lE '^  schedule:' "$workflows_dir"/*.yml "$workflows_dir"/*.yaml 2>/dev/null | sort)
   [ $# -gt 0 ] || { echo "::error::no scheduled workflow found in $workflows_dir"; exit 1; }
+  [ ! -f "$workflows_dir/ci.yml" ] || set -- "$@" ci.yml@push
 fi
 
 jobs_of() { gh api "repos/$GH_REPO/actions/runs/$1/jobs?filter=latest&per_page=100"; }
@@ -91,8 +101,50 @@ judge() { # <workflow file>
   rm -f "$body"
 }
 
+judge_push() { # <workflow file>
+  local wf="$1" runs red newest name title key count since body
+  # Newest first, those with a verdict only.
+  runs=$(gh api "repos/$GH_REPO/actions/workflows/$wf/runs?event=push&branch=main&status=completed&per_page=100" |
+    jq -c '[.workflow_runs[] | select(.conclusion | IN("success", "failure", "timed_out", "startup_failure", "action_required"))
+      | {id, name, conclusion, url: .html_url, at: .created_at, sha: .head_sha[0:12]}]')
+  if [ "$(jq length <<<"$runs")" -lt 2 ]; then echo "$wf: fewer than two pushes with a verdict yet"; return 0; fi
+  red=$(jq 'all(.[0:2][]; .conclusion != "success")' <<<"$runs")
+  newest=$(jq -r '.[0] | "\(.conclusion) \(.url)"' <<<"$runs") name=$(jq -r '.[0].name' <<<"$runs")
+  title="Pushes to main are red: $name"
+  if [ -n "${DRY_RUN:-}" ]; then echo "$wf@push: two in a row red: $red; newest: $newest"; return 0; fi
+  if [ "$red" = false ]; then
+    "$here/rolling-issue.sh" green --label "$label" --title "$title" \
+      --note "A push to main is green again: $(jq -r 'map(select(.conclusion == "success"))[0].url' <<<"$runs")"
+    return 0
+  fi
+
+  jobs_of "$(jq -r '.[0].id' <<<"$runs")" >"$tmp/jobs"
+  key=$(jq -r '[.jobs[] | select(.conclusion | IN("failure", "timed_out")) | "\(.name)=\(.conclusion)"] | sort | join(", ") | if . == "" then "no job ran" else . end' "$tmp/jobs")
+  # Red pushes in a row, up to the last green one (or all that were read).
+  count=$(jq '(map(.conclusion) | index("success")) as $g | .[0:$g] | length' <<<"$runs")
+  since=$(jq -r '(map(.conclusion) | index("success")) as $g | .[0:$g] | last | "\(.at) (`\(.sha)`)"' <<<"$runs")
+  body="$tmp/body"
+  {
+    echo "The push run of **$name** (\`.github/workflows/$wf\`) on main is red: $(jq -r '.[0].url' <<<"$runs")"
+    echo
+    jq -r '.jobs[] | select(.conclusion | IN("failure", "timed_out"))
+      | "- [\(.name)](\(.html_url)): \(.conclusion)\([.steps[]? | select(.conclusion == "failure") | .name] | if length > 0 then ", in the step " + join(", ") else "" end)"' "$tmp/jobs"
+    echo
+    echo "$count judged push(es) in a row without a green one, since $since. Commit: \`$(jq -r '.[0].sha' <<<"$runs")\`."
+    echo
+    echo "main's gate does not read this run, so it holds no merge and no release. This issue closes itself once a push is green. Kept by \`.github/workflows/scheduled-red.yml\`."
+  } >"$body"
+  "$here/rolling-issue.sh" red --label "$label" --title "$title" --key "$key" --body-file "$body" --repeat-hours 20
+}
+
 if [ $# -eq 1 ]; then
-  judge "$1"
+  case "$1" in
+    *@push)
+      tmp=$(mktemp -d)
+      trap 'rm -rf "$tmp"' EXIT
+      judge_push "${1%@push}" ;;
+    *) judge "$1" ;;
+  esac
   exit 0
 fi
 

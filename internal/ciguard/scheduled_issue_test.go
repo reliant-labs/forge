@@ -104,6 +104,63 @@ func TestScheduledRedJudgesEveryScheduleAndFailsLoudly(t *testing.T) {
 	}
 }
 
+// ci.yml's pushes to main are judged beside the schedules: two red ones in a
+// row open the issue, one alone does not, a cancelled one says nothing, and a
+// green one closes it. A scheduled or dispatched run of ci.yml counts for none.
+func TestScheduledRedReportsTwoRedPushesInARow(t *testing.T) {
+	testkit.Slow(t, "execs bash")
+	push := func(id int, conclusion string) string {
+		return strings.NewReplacer(`"schedule"`, `"push"`, `"Nightly"`, `"CI"`).Replace(actionsRun(id, conclusion))
+	}
+	const windowsFailed = `{"jobs":[{"name":"Windows","conclusion":"failure","html_url":"https://x/job/1","steps":[{"name":"Go tests","conclusion":"failure"}]}]}`
+	open := `[{"number":7,"state":"OPEN","title":"Pushes to main are red: CI"}]`
+	for _, tc := range []struct {
+		name, runs, issues, want string
+		body                     []string
+	}{
+		{"two in a row", actionsRuns(push(24, "failure"), push(23, "failure"), push(22, "success")), "[]", "issue create --title",
+			[]string{"[Windows](https://x/job/1): failure, in the step Go tests", "2 judged push(es) in a row", "since 2026-12-23T07:00:00Z"}},
+		{"a cancelled one between them", actionsRuns(push(24, "failure"), push(23, "cancelled"), push(22, "failure"), push(21, "success")), "[]", "issue create --title",
+			[]string{"2 judged push(es) in a row"}},
+		{"never green in what was read", actionsRuns(push(24, "failure"), push(23, "failure"), push(22, "failure")), "[]", "issue create --title",
+			[]string{"3 judged push(es) in a row", "since 2026-12-22T07:00:00Z"}},
+		{"one alone", actionsRuns(push(24, "failure"), push(23, "success")), "[]", "", nil},
+		{"one alone after the green that closes it", actionsRuns(push(24, "failure"), push(23, "success"), push(22, "failure")), open, "issue close 7", nil},
+		{"green again", actionsRuns(push(24, "success"), push(23, "failure"), push(22, "failure")), open, "issue close 7", nil},
+		{"a green dispatch is no push", actionsRuns(strings.Replace(push(25, "success"), `"push"`, `"workflow_dispatch"`, 1), push(24, "failure"), push(23, "failure")), "[]", "issue create --title",
+			[]string{"2 judged push(es) in a row"}},
+		{"one judged push", actionsRuns(push(24, "failure")), "[]", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			workflows := t.TempDir()
+			for name, body := range map[string]string{
+				"nightly.yml": "on:\n  schedule:\n    - cron: \"1 1 * * *\"\n",
+				"ci.yml":      "on:\n  push:\n",
+			} {
+				if err := os.WriteFile(filepath.Join(workflows, name), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writes, body, err := runReporter(t, "scheduled-red.sh", map[string]string{
+				"runs-nightly.yml.json": actionsRuns(actionsRun(22, "success")),
+				"runs-ci.yml.json":      tc.runs, "jobs-24.json": windowsFailed, "issues-ci:scheduled-red.json": tc.issues,
+			}, []string{"WORKFLOWS_DIR=" + workflows})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if writes != tc.want {
+				t.Errorf("gh writes = %q, want %q", writes, tc.want)
+			}
+			for _, want := range tc.body {
+				if !strings.Contains(body, want) {
+					t.Errorf("the report lacks %q:\n%s", want, body)
+				}
+			}
+		})
+	}
+}
+
 // Expo recommending newer versions opens the issue; current pins close it; an
 // API that does not answer is an error, never "up to date".
 func TestExpoVersionsReportsNewerPins(t *testing.T) {

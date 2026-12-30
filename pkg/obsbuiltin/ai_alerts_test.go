@@ -94,7 +94,8 @@ func TestAIAlertsReadTheirParams(t *testing.T) {
 // ClickHouse over seeded GenAI spans, timed from the server's now(): each
 // fires for exactly the services (and tools) its condition holds for, a
 // cancellation is no failure, a quiet service or tool never fires, a baseline
-// too thin or absent never fires, and another env's spans are not read.
+// too thin or absent never fires, another env's spans are not read, and a
+// call that has the app's span and its client library's counts once.
 func TestAIAlertsOnClickHouse(t *testing.T) {
 	const db = "t_ai_alerts"
 	// newClickHouse skips outside the integration lane, and creates db's tenant tables.
@@ -102,8 +103,9 @@ func TestAIAlertsOnClickHouse(t *testing.T) {
 	client := func(args ...string) *exec.Cmd {
 		return exec.Command("docker", append([]string{"exec", "-i", container, "clickhouse-client", "--password", obstest.Password}, args...)...)
 	}
-	// spans inserts n spans of svc in env, spread over [fromSec, toSec) ago.
-	spans := func(svc, env string, n, fromSec, toSec int, ms int, status string, attrs map[string]string) string {
+	// insert inserts n spans of svc in env, spread over [fromSec, toSec) ago;
+	// ids is their TraceId, SpanId and ParentSpanId.
+	insert := func(ids, svc, env string, n, fromSec, toSec int, ms int, status string, attrs map[string]string) string {
 		kv := []string{}
 		for _, k := range slices.Sorted(func(yield func(string) bool) {
 			for k := range attrs {
@@ -115,9 +117,19 @@ func TestAIAlertsOnClickHouse(t *testing.T) {
 			kv = append(kv, lit(k), lit(attrs[k]))
 		}
 		return fmt.Sprintf(`INSERT INTO %s.otel_traces (Timestamp, TraceId, SpanId, ParentSpanId, SpanName, SpanKind, ServiceName, ResourceAttributes, SpanAttributes, Duration, StatusCode)
-SELECT now64(9) - toIntervalSecond(%d + intDiv(number * %d, %d)), concat(%s, toString(number)), toString(number), '', 'x', 'Internal', %s,
+SELECT now64(9) - toIntervalSecond(%d + intDiv(number * %d, %d)), %s, 'x', 'Internal', %s,
        map('deployment.environment.name', %s), map(%s), %d, %s FROM numbers(%d);
-`, db, fromSec, toSec-fromSec, n, lit(svc+"-"+status), lit(svc), lit(env), strings.Join(kv, ", "), ms*1_000_000, lit(status), n)
+`, db, fromSec, toSec-fromSec, n, ids, lit(svc), lit(env), strings.Join(kv, ", "), ms*1_000_000, lit(status), n)
+	}
+	spans := func(svc, env string, n, fromSec, toSec int, ms int, status string, attrs map[string]string) string {
+		return insert("concat("+lit(svc+"-"+status)+", toString(number)), toString(number), ''", svc, env, n, fromSec, toSec, ms, status, attrs)
+	}
+	// app and library insert the two spans of n calls.
+	app := func(svc string, n, fromSec, toSec, ms int, attrs map[string]string) string {
+		return insert("concat("+lit(svc)+", toString(number)), concat('app', toString(number)), ''", svc, "dev", n, fromSec, toSec, ms, "Unset", attrs)
+	}
+	library := func(svc string, n, fromSec, toSec, ms int, status string, attrs map[string]string) string {
+		return insert("concat("+lit(svc)+", toString(number)), concat('lib', toString(number)), concat('app', toString(number))", svc, "dev", n, fromSec, toSec, ms, status, attrs)
 	}
 	chat := map[string]string{"gen_ai.operation.name": "chat"}
 	tool := func(name string) map[string]string {
@@ -154,6 +166,14 @@ SELECT now64(9) - toIntervalSecond(%d + intDiv(number * %d, %d)), concat(%s, toS
 		spans("even", "dev", 24, 70*min, 24*60*min, 10, "Unset", tokens("50000")), spans("even", "dev", 1, 0, 50*min, 10, "Unset", tokens("60000")),
 		spans("fresh", "dev", 10, 0, 50*min, 10, "Unset", tokens("100000")),
 		spans("small", "dev", 24, 70*min, 24*60*min, 10, "Unset", tokens("1000")), spans("small", "dev", 1, 0, 50*min, 10, "Unset", tokens("50000")),
+		// Each would fire if a call's two spans both counted: half of the
+		// library's spans failed under calls that succeeded, its spans are
+		// slow, and it doubles 2 times the usual tokens to 4.
+		app("retried", 60, 0, 10*min, 100, tokens("1")), library("retried", 30, 0, 10*min, 100, "Error", chat),
+		spans("wrapped-slow", "dev", 60, 30*min, 130*min, 1000, "Unset", chat),
+		app("wrapped-slow", 60, 0, 10*min, 1000, tokens("1")), library("wrapped-slow", 60, 0, 10*min, 3000, "Unset", chat),
+		spans("wrapped-spend", "dev", 24, 70*min, 24*60*min, 10, "Unset", tokens("100000")),
+		app("wrapped-spend", 2, 0, 50*min, 10, tokens("100000")), library("wrapped-spend", 2, 0, 50*min, 10, "Unset", tokens("100000")),
 	}, "")
 	cmd := client("--multiquery")
 	cmd.Stdin = strings.NewReader(seed)

@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/reliant-labs/forge/internal/genaisql"
 	"github.com/reliant-labs/forge/pkg/observe/genai"
 )
 
@@ -29,9 +30,12 @@ import (
 //   - an AI span is one with gen_ai.operation.name, or a workflow node's span
 //     (forge.ai.node.id or forge.ai.run.id without an operation);
 //   - a model call is a chat, text_completion, generate_content or embeddings
-//     operation; a tool call execute_tool; an agent turn invoke_agent;
+//     operation, counted once when both the app and its client library wrote
+//     a span for it (genaisql.CountedCall); a tool call execute_tool; an agent
+//     turn invoke_agent;
 //   - a failure is an AI span with an error status whose error.type is not
-//     canceled: a cancellation is never a failure;
+//     canceled: a cancellation is never a failure. A model call that does
+//     not count is no failure either;
 //   - tokens are summed over model calls only, so an agent span that repeats
 //     its calls' totals is not counted twice;
 //   - cost is the one REPORTED on a model call (forge.ai.cost.usd, else
@@ -233,8 +237,8 @@ func (q AISessionsQuery) limit() int {
 func spanAttr(key string) string { return "SpanAttributes['" + key + "']" }
 
 // aiSessionWith are the per-span expressions the statement aggregates, as WITH
-// aliases (the AI hub's definitions; see the file comment). group_key is
-// prepended by Compile.
+// aliases (the AI hub's definitions; see the file comment). group_key and
+// ai_is_call are prepended by Compile.
 var aiSessionWith = func() string {
 	op := spanAttr(genai.AttrOperationName)
 	either := func(key, fallback string) string {
@@ -242,8 +246,7 @@ var aiSessionWith = func() string {
 	}
 	return strings.Join([]string{
 		op + " AS ai_op",
-		"ai_op IN ('" + strings.Join([]string{genai.OpChat, genai.OpTextCompletion, genai.OpGenerateContent, genai.OpEmbeddings}, "', '") + "') AS ai_is_call",
-		"(StatusCode IN ('Error', 'STATUS_CODE_ERROR') AND " + spanAttr(genai.AttrErrorType) + " != '" + genai.ErrorTypeCanceled + "') AS ai_failed",
+		"(StatusCode IN ('Error', 'STATUS_CODE_ERROR') AND " + spanAttr(genai.AttrErrorType) + " != '" + genai.ErrorTypeCanceled + "' AND (ai_is_call OR NOT " + genaisql.IsCall + ")) AS ai_failed",
 		"if(" + spanAttr(genai.AttrResponseModel) + " != '', " + spanAttr(genai.AttrResponseModel) + ", " + spanAttr(genai.AttrRequestModel) + ") AS ai_model",
 		"toFloat64OrNull(" + either(genai.AttrCostUSD, genai.AttrCostUSDReliant) + ") AS ai_cost",
 		spanAttr(genai.AttrUserID) + " AS ai_user",
@@ -320,7 +323,14 @@ func (q AISessionsQuery) Compile() (Stmt, error) {
 	if len(having) > 0 {
 		havingSQL = "HAVING " + strings.Join(having, "\n   AND ") + "\n"
 	}
-	sql := "WITH " + spanAttr(key) + " AS group_key,\n     " + aiSessionWith + "\n" +
+	parents := q.Scope
+	parents.Start = parents.Start.Add(-genaisql.ParentLookback)
+	parentScope := b.rangeCond("Timestamp", parents)
+	if c := b.envCond(parents); c != "" {
+		parentScope += " AND " + c
+	}
+	call := genaisql.CountedCall(b.table(q.Scope, "otel_traces"), parentScope)
+	sql := "WITH " + spanAttr(key) + " AS group_key,\n     " + call + " AS ai_is_call,\n     " + aiSessionWith + "\n" +
 		"SELECT " + aiSessionCols + "\n" +
 		"FROM " + b.table(q.Scope, "otel_traces") + "\n" + where(conds) + "\n" +
 		"GROUP BY group_key\n" + havingSQL +

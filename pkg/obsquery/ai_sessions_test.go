@@ -39,10 +39,11 @@ func TestAISessionsCompile(t *testing.T) {
 		"(ai_op != '' OR SpanAttributes['forge.ai.node.id'] != '' OR SpanAttributes['forge.ai.run.id'] != '')",
 		"group_key != ''", "group_key = {",
 		// a cancellation is never a failure; cost is reported, else NULL
-		"SpanAttributes['error.type'] != 'canceled') AS ai_failed",
+		"SpanAttributes['error.type'] != 'canceled' AND (ai_is_call OR NOT ",
 		"toFloat64OrNull(if(SpanAttributes['forge.ai.cost.usd'] != '', SpanAttributes['forge.ai.cost.usd'], SpanAttributes['reliant.cost_usd'])) AS ai_cost",
 		"sumIf(ai_cost, ai_is_call) AS cost_usd", "countIf(ai_is_call AND ai_cost IS NOT NULL) AS cost_calls",
-		"ai_op IN ('chat', 'text_completion', 'generate_content', 'embeddings') AS ai_is_call",
+		// a call under a call that answers for it does not count
+		"SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND cityHash64(TraceId, ParentSpanId) NOT IN (SELECT cityHash64(TraceId, SpanId) FROM t_org_a.otel_traces WHERE ",
 		"countIf(ai_op = 'execute_tool') AS tool_calls", "countIf(ai_op = 'invoke_agent') AS agent_turns",
 		"uniqExact(TraceId) AS traces", "groupUniqArrayIf(5)(ai_model",
 		"GROUP BY group_key",

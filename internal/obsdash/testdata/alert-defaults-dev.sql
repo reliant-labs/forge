@@ -5,7 +5,9 @@ FROM otel_traces
 WHERE Timestamp >= now() - INTERVAL 60 MINUTE - INTERVAL 24 HOUR
   AND ResourceAttributes['deployment.environment.name'] = 'dev'
   AND mapContains(SpanAttributes, 'gen_ai.operation.name')
-  AND SpanAttributes['gen_ai.operation.name'] IN ['chat', 'text_completion', 'generate_content', 'embeddings']
+  AND (SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND cityHash64(TraceId, ParentSpanId) NOT IN (SELECT cityHash64(TraceId, SpanId) FROM otel_traces WHERE Timestamp >= now() - INTERVAL 60 MINUTE - INTERVAL 24 HOUR - INTERVAL 1 HOUR
+  AND ResourceAttributes['deployment.environment.name'] = 'dev'
+  AND mapContains(SpanAttributes, 'gen_ai.operation.name') AND mapContains(SpanAttributes, 'gen_ai.operation.name') AND SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND (toUInt64OrZero(SpanAttributes['gen_ai.usage.input_tokens']) + toUInt64OrZero(SpanAttributes['gen_ai.usage.output_tokens']) > 0 OR (StatusCode IN ('Error', 'STATUS_CODE_ERROR') AND SpanAttributes['error.type'] != 'canceled'))))
 GROUP BY ServiceName
 HAVING sumIf((toUInt64OrZero(SpanAttributes['gen_ai.usage.input_tokens']) + toUInt64OrZero(SpanAttributes['gen_ai.usage.output_tokens'])), Timestamp >= now() - INTERVAL 60 MINUTE) >= 200000 AND (sumIf((toUInt64OrZero(SpanAttributes['gen_ai.usage.input_tokens']) + toUInt64OrZero(SpanAttributes['gen_ai.usage.output_tokens'])), NOT (Timestamp >= now() - INTERVAL 60 MINUTE)) * 60 / 1440) > 0 AND value > 3
 ORDER BY service
@@ -17,7 +19,9 @@ FROM otel_traces
 WHERE Timestamp >= now() - INTERVAL 15 MINUTE
   AND ResourceAttributes['deployment.environment.name'] = 'dev'
   AND mapContains(SpanAttributes, 'gen_ai.operation.name')
-  AND (SpanAttributes['gen_ai.operation.name'] IN ['chat', 'text_completion', 'generate_content', 'embeddings'] OR SpanAttributes['gen_ai.operation.name'] = 'execute_tool')
+  AND ((SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND cityHash64(TraceId, ParentSpanId) NOT IN (SELECT cityHash64(TraceId, SpanId) FROM otel_traces WHERE Timestamp >= now() - INTERVAL 15 MINUTE - INTERVAL 1 HOUR
+  AND ResourceAttributes['deployment.environment.name'] = 'dev'
+  AND mapContains(SpanAttributes, 'gen_ai.operation.name') AND mapContains(SpanAttributes, 'gen_ai.operation.name') AND SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND (toUInt64OrZero(SpanAttributes['gen_ai.usage.input_tokens']) + toUInt64OrZero(SpanAttributes['gen_ai.usage.output_tokens']) > 0 OR (StatusCode IN ('Error', 'STATUS_CODE_ERROR') AND SpanAttributes['error.type'] != 'canceled')))) OR SpanAttributes['gen_ai.operation.name'] = 'execute_tool')
 GROUP BY ServiceName
 HAVING count() >= 50 AND value > 0.1
 ORDER BY service
@@ -29,7 +33,9 @@ FROM otel_traces
 WHERE Timestamp >= now() - INTERVAL 15 MINUTE - INTERVAL 120 MINUTE
   AND ResourceAttributes['deployment.environment.name'] = 'dev'
   AND mapContains(SpanAttributes, 'gen_ai.operation.name')
-  AND SpanAttributes['gen_ai.operation.name'] IN ['chat', 'text_completion', 'generate_content', 'embeddings']
+  AND (SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND cityHash64(TraceId, ParentSpanId) NOT IN (SELECT cityHash64(TraceId, SpanId) FROM otel_traces WHERE Timestamp >= now() - INTERVAL 15 MINUTE - INTERVAL 120 MINUTE - INTERVAL 1 HOUR
+  AND ResourceAttributes['deployment.environment.name'] = 'dev'
+  AND mapContains(SpanAttributes, 'gen_ai.operation.name') AND mapContains(SpanAttributes, 'gen_ai.operation.name') AND SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND (toUInt64OrZero(SpanAttributes['gen_ai.usage.input_tokens']) + toUInt64OrZero(SpanAttributes['gen_ai.usage.output_tokens']) > 0 OR (StatusCode IN ('Error', 'STATUS_CODE_ERROR') AND SpanAttributes['error.type'] != 'canceled'))))
 GROUP BY ServiceName
 HAVING countIf(Timestamp >= now() - INTERVAL 15 MINUTE) >= 50 AND countIf(NOT (Timestamp >= now() - INTERVAL 15 MINUTE)) >= 50
    AND isFinite(value) AND value > 2

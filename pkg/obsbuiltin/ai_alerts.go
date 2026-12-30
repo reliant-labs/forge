@@ -3,6 +3,7 @@ package obsbuiltin
 import (
 	"strconv"
 
+	"github.com/reliant-labs/forge/internal/genaisql"
 	"github.com/reliant-labs/forge/pkg/observe/genai"
 )
 
@@ -15,7 +16,7 @@ import (
 // condition holds.
 //
 // They read GenAI spans, the same class predicates as the hub's dashboards
-// (aiCall, aiTool, aiError), not metrics: no SDK emits a GenAI metric forge
+// (aiAlertCall, aiTool, aiError), not metrics: no SDK emits a GenAI metric forge
 // can count on. Unlike the RED defaults, a ratio of span counts is sound
 // here: AI spans are never sampled (genai.KeepSampler), so every stored call
 // stands for itself. Every statement also asks mapContains(SpanAttributes,
@@ -51,6 +52,12 @@ func aiAlertSpans(env, since string) string {
   AND mapContains(SpanAttributes, ` + lit(genai.AttrOperationName) + `)`
 }
 
+// aiAlertCall is aiCall for a rule over aiAlertSpans(env, since): a model call,
+// counted once.
+func aiAlertCall(env, since string) string {
+	return genaisql.CountedCall("otel_traces", aiAlertSpans(env, since+" - "+genaisql.ParentLookbackSQL))
+}
+
 // minutesAgo is now() less n minutes.
 func minutesAgo(n float64) string { return "now() - INTERVAL " + alertNum(n) + " MINUTE" }
 
@@ -61,11 +68,12 @@ func alertNum(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 // counts failures) over the last window_minutes is above threshold, with at
 // least min_calls calls in the window. value is the share.
 func AIErrorRateAlertSQL(env string, p map[string]float64) string {
+	since := minutesAgo(p[AIAlertWindowMinutes])
 	return `SELECT ServiceName AS service,
        countIf(` + aiError + `) / count() AS value
 FROM otel_traces
-WHERE ` + aiAlertSpans(env, minutesAgo(p[AIAlertWindowMinutes])) + `
-  AND (` + aiCall + ` OR ` + aiTool + `)
+WHERE ` + aiAlertSpans(env, since) + `
+  AND (` + aiAlertCall(env, since) + ` OR ` + aiTool + `)
 GROUP BY ServiceName
 HAVING count() >= ` + alertNum(p[AIAlertMinCalls]) + ` AND value > ` + alertNum(p[AIAlertThreshold]) + `
 ORDER BY service`
@@ -94,11 +102,12 @@ ORDER BY service, tool`
 func AILatencyAlertSQL(env string, p map[string]float64) string {
 	w := p[AIAlertWindowMinutes]
 	inWindow := "Timestamp >= " + minutesAgo(w)
+	since := minutesAgo(w) + " - INTERVAL " + alertNum(p[AIAlertBaselineMinutes]) + " MINUTE"
 	return `SELECT ServiceName AS service,
        quantileIf(0.95)(` + aiMs + `, ` + inWindow + `) / quantileIf(0.95)(` + aiMs + `, NOT (` + inWindow + `)) AS value
 FROM otel_traces
-WHERE ` + aiAlertSpans(env, minutesAgo(w)+" - INTERVAL "+alertNum(p[AIAlertBaselineMinutes])+" MINUTE") + `
-  AND ` + aiCall + `
+WHERE ` + aiAlertSpans(env, since) + `
+  AND ` + aiAlertCall(env, since) + `
 GROUP BY ServiceName
 HAVING countIf(` + inWindow + `) >= ` + alertNum(p[AIAlertMinCalls]) + ` AND countIf(NOT (` + inWindow + `)) >= ` + alertNum(p[AIAlertMinCalls]) + `
    AND isFinite(value) AND value > ` + alertNum(p[AIAlertRatio]) + `
@@ -119,14 +128,15 @@ ORDER BY service`
 func AICostSpikeAlertSQL(env string, p map[string]float64) string {
 	w, hours := p[AIAlertWindowMinutes], p[AIAlertBaselineHours]
 	inWindow := "Timestamp >= " + minutesAgo(w)
+	since := minutesAgo(w) + " - INTERVAL " + alertNum(hours) + " HOUR"
 	tokens := "(" + aiIn + " + " + aiOut + ")"
 	spent := "sumIf(" + tokens + ", " + inWindow + ")"
 	usual := "(sumIf(" + tokens + ", NOT (" + inWindow + ")) * " + alertNum(w) + " / " + alertNum(hours*60) + ")"
 	return `SELECT ServiceName AS service,
        ` + spent + ` / ` + usual + ` AS value
 FROM otel_traces
-WHERE ` + aiAlertSpans(env, minutesAgo(w)+" - INTERVAL "+alertNum(hours)+" HOUR") + `
-  AND ` + aiCall + `
+WHERE ` + aiAlertSpans(env, since) + `
+  AND ` + aiAlertCall(env, since) + `
 GROUP BY ServiceName
 HAVING ` + spent + ` >= ` + alertNum(p[AIAlertMinTokens]) + ` AND ` + usual + ` > 0 AND value > ` + alertNum(p[AIAlertSpikeFactor]) + `
 ORDER BY service`

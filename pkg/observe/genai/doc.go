@@ -27,8 +27,9 @@
 //
 // # Calling Anthropic (github.com/anthropics/anthropic-sdk-go)
 //
-// From 1.81.0 the client writes a chat span of its own. Beside this one every
-// call would count twice, so turn it off:
+// From 1.81.0 the client writes a chat span of its own. The AI dashboards and
+// alerts leave it out directly under this one; other reads count both, so turn
+// it off:
 //
 //	client := anthropic.NewClient(option.WithoutOpenTelemetry())
 //	ctx, span := genai.StartChat(ctx, genai.Chat{Provider: "anthropic", Model: string(params.Model)})

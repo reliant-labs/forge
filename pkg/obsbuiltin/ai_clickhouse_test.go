@@ -15,6 +15,8 @@ import (
 type fixtureSpan struct {
 	at       string // "2026-03-15 10:00:00.000"
 	trace    string
+	id       string // SpanId; "" is one of its own
+	parent   string // ParentSpanId
 	name     string
 	ms       uint64
 	status   string // "Unset", "Error"
@@ -72,11 +74,15 @@ func aiSeedSQL(db string, spans []fixtureSpan) string {
 			evNames = append(evNames, lit(e.name))
 			evAttrs = append(evAttrs, chMap(e.attrs))
 		}
+		id := s.id
+		if id == "" {
+			id = fmt.Sprintf("s%03d", i)
+		}
 		if i > 0 {
 			b.WriteString(",\n")
 		}
-		fmt.Fprintf(&b, "(%s, %s, %s, '', %s, 'Internal', 'worker', %s, %s, %d, %s, %s, [%s], [%s], [%s])",
-			lit(s.at), lit(s.trace), lit(fmt.Sprintf("s%03d", i)), lit(s.name), chMap(res), chMap(s.attrs), s.ms*1_000_000,
+		fmt.Fprintf(&b, "(%s, %s, %s, %s, %s, 'Internal', 'worker', %s, %s, %d, %s, %s, [%s], [%s], [%s])",
+			lit(s.at), lit(s.trace), lit(id), lit(s.parent), lit(s.name), chMap(res), chMap(s.attrs), s.ms*1_000_000,
 			lit(status), lit(s.message), strings.Join(evTs, ", "), strings.Join(evNames, ", "), strings.Join(evAttrs, ", "))
 	}
 	b.WriteString(";\n")
@@ -257,4 +263,76 @@ func TestAIPanelsOnClickHouse(t *testing.T) {
 	// failed run.
 	check(AIToolsID, "tools", false, rows("bash\t1\t1\t1\t2000\t2000\tdaemon", "grep\t1\t0\t0\t1000\t1000\tdaemon"))
 	check(AIToolsID, "tools-in-failed-runs", false, "bash\t1\t1\t1")
+}
+
+// TestAICallCountsOnceOnClickHouse pins which model call spans count when one
+// is the parent of another: an app's chat span around a client library that
+// writes its own. Each case is one trace; the range is the 24 hours ending
+// 2026-03-16 12:00 UTC.
+func TestAICallCountsOnceOnClickHouse(t *testing.T) {
+	const db = "forge_obsbuiltin_ai_nested"
+	const in, before = "2026-03-16 10:00:00.000", "2026-03-15 11:50:00.000"
+	chat := func(kv ...string) map[string]string {
+		m := map[string]string{genai.AttrOperationName: genai.OpChat, genai.AttrProviderName: "anthropic", genai.AttrRequestModel: "claude-sonnet-5"}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return m
+	}
+	const input = genai.AttrUsageInputTokens
+	// An agent span may repeat its calls' tokens; it is still no model call.
+	agent := map[string]string{genai.AttrOperationName: genai.OpInvokeAgent, input: "3"}
+	canceled := chat(genai.AttrErrorType, genai.ErrorTypeCanceled)
+	cases := []struct {
+		name  string
+		spans []fixtureSpan
+		want  string // calls, tokens, failed
+	}{
+		{"app and library", []fixtureSpan{{id: "app", attrs: chat(input, "100")}, {parent: "app", attrs: chat(input, "90")}}, "1\t100\t0"},
+		{"library alone", []fixtureSpan{{attrs: chat(input, "90")}}, "1\t90\t0"},
+		{"two calls of one agent", []fixtureSpan{{id: "turn", attrs: agent}, {parent: "turn", attrs: chat(input, "1")}, {parent: "turn", attrs: chat(input, "2")}}, "2\t3\t0"},
+		{"parent not stored", []fixtureSpan{{parent: "gone", attrs: chat(input, "90")}}, "1\t90\t0"},
+		{"parent reports no tokens", []fixtureSpan{{id: "app", attrs: chat()}, {parent: "app", attrs: chat(input, "90")}}, "2\t90\t0"},
+		{"parent cancelled before its tokens", []fixtureSpan{{id: "app", status: "Error", attrs: canceled}, {parent: "app", attrs: chat(input, "90")}}, "2\t90\t0"},
+		{"both failed", []fixtureSpan{{id: "app", status: "Error", attrs: chat()}, {parent: "app", status: "Error", attrs: chat()}}, "1\t0\t1"},
+		{"a failed attempt under a call that succeeded", []fixtureSpan{{id: "app", attrs: chat(input, "100")}, {parent: "app", status: "Error", attrs: chat()}}, "1\t100\t0"},
+		{"parent just before the range", []fixtureSpan{{at: before, id: "app", attrs: chat(input, "100")}, {parent: "app", attrs: chat(input, "90")}}, "0\t0\t0"},
+		{"parent in another environment", []fixtureSpan{{env: "e2", id: "app", attrs: chat(input, "100")}, {parent: "app", attrs: chat(input, "90")}}, "1\t90\t0"},
+	}
+	var spans []fixtureSpan
+	for _, tc := range cases {
+		for _, s := range tc.spans {
+			if s.at == "" {
+				s.at = in
+			}
+			s.trace = tc.name
+			spans = append(spans, s)
+		}
+	}
+	// The same span id as a counted parent, in another trace, is no parent.
+	spans = append(spans, fixtureSpan{at: in, trace: "other trace", parent: "app", attrs: chat(input, "7")})
+	ch := newClickHouse(t, db, aiSeedSQL(db, spans)+pricesSeedSQL(db, nil))
+	end := time.Date(2026, 3, 16, 12, 0, 0, 0, time.UTC)
+	start := end.Add(-24 * time.Hour)
+	for _, tc := range append(cases, struct {
+		name  string
+		spans []fixtureSpan
+		want  string
+	}{name: "other trace", want: "1\t7\t0"}) {
+		sql := "SELECT countIf(c), sumIf(" + aiIn + ", c), countIf(c AND " + aiError + ") FROM (SELECT *, " + aiCall + " AS c FROM otel_traces WHERE " + aiScope + " AND TraceId = " + lit(tc.name) + ")"
+		if got := ch.run(sql, start, end, "e1"); got != tc.want {
+			t.Errorf("%s: calls, tokens, failed = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	// The dashboards read through the same predicate: thirteen calls, 660 tokens.
+	overview, cost := AIOverview(Input{Project: "shop"}), AICost(Input{Project: "shop"})
+	for name, c := range map[string]struct{ sql, want string }{
+		"calls":    {panel(t, overview, "calls").SQL, "13"},
+		"tokens":   {panel(t, overview, "tokens").SQL, "660"},
+		"unpriced": {panel(t, cost, "unpriced").SQL, "13"},
+	} {
+		if got := ch.run(c.sql, start, end, "e1"); got != c.want {
+			t.Errorf("%s = %s, want %s", name, got, c.want)
+		}
+	}
 }

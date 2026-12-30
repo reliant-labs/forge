@@ -532,6 +532,49 @@ func TestReadinessNeedsTheManagementGatewayToo(t *testing.T) {
 	}
 }
 
+// A new instance answers 404 for its own host until Zitadel's table of hosts has
+// it (control-plane#6077). That is "not yet", and a host that stays unknown
+// fails at the end of the wait, naming the answer.
+func TestReadinessWaitsWhileTheHostIsUnknown(t *testing.T) {
+	const notFound = `{"code":5,"message":"unable to set instance using origin"}`
+	f := newFake(t)
+	var healthz int
+	late := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/management/v1/healthz" {
+			healthz++
+		}
+		if healthz < 3 && r.URL.Path != "/debug/ready" {
+			http.Error(w, notFound, http.StatusNotFound)
+			return
+		}
+		if r.URL.Path == "/management/v1/healthz" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		f.srv.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer late.Close()
+	r, _ := New(Options{BaseURL: late.URL, Credential: PAT(f.pat), MaxAttempts: 1, Now: f.now})
+	r.c.sleep = noSleep
+	if _, err := r.Reconcile(context.Background(), Spec{Project: ProjectSpec{Name: "p"}}); err != nil {
+		t.Fatalf("the pass did not wait for the instance's host: %v", err)
+	}
+
+	unknown := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/debug/ready" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.Error(w, notFound, http.StatusNotFound)
+	}))
+	defer unknown.Close()
+	r, _ = New(Options{BaseURL: unknown.URL, Credential: PAT("x"), MaxAttempts: 1, ReadyTimeout: 50 * time.Millisecond})
+	_, err := r.Reconcile(context.Background(), Spec{Project: ProjectSpec{Name: "p"}})
+	if err == nil || !strings.Contains(err.Error(), "not ready") || !strings.Contains(err.Error(), "HTTP 404") {
+		t.Fatalf("err = %v, want not ready, naming the 404", err)
+	}
+}
+
 // forge#2121: a declared member's address that someone registered first —
 // an UNVERIFIED account holding a password nobody proved — is never adopted.
 // Granting it the declared role would hand the role to whoever registered.

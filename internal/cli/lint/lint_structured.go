@@ -914,11 +914,7 @@ func (r *lintRenderer) add(o lintStepOutcome) {
 		// A clean lane says it ran, and what it checked: the line that
 		// tells a clean run from a vacuous one.
 		fmt.Fprintf(w, "✓ %s\n", o.name)
-		for _, f := range o.findings {
-			if f.Rule == ruleRanNote {
-				fmt.Fprintf(w, "   · %s\n", f.Message)
-			}
-		}
+		writeRanNotes(w, o.findings)
 	case o.gated:
 		shown := errs
 		if !quiet {
@@ -933,6 +929,9 @@ func (r *lintRenderer) add(o lintStepOutcome) {
 		}
 		fmt.Fprintf(w, "❌ %s — %s\n", o.name, countPhrase(issueCount(errs), issueCount(warns)))
 		writeStructuredFindings(w, shown)
+		if !quiet && len(errs)+len(warns) > 0 {
+			writeRanNotes(w, o.findings)
+		}
 		if len(shown) == 0 {
 			fmt.Fprintf(w, "   (the lane failed without a finding — run `forge lint` for its full output)\n")
 		}
@@ -944,12 +943,23 @@ func (r *lintRenderer) add(o lintStepOutcome) {
 	case len(errs)+len(warns) > 0:
 		fmt.Fprintf(w, "⚠️  %s — %s\n", o.name, countPhrase(issueCount(errs), issueCount(warns)))
 		writeStructuredFindings(w, append(append([]lintJSONFinding{}, errs...), warns...))
+		writeRanNotes(w, o.findings)
+	}
+}
+
+// writeRanNotes prints what a lane says it checked (ruleRanNote).
+func writeRanNotes(w io.Writer, fs []lintJSONFinding) {
+	for _, f := range fs {
+		if f.Rule == ruleRanNote {
+			fmt.Fprintf(w, "   · %s\n", f.Message)
+		}
 	}
 }
 
 // ruleRanNote marks an info finding a lane adds to say what it checked
 // ("web: npm run lint passed"). It never gates; the human report prints it
-// under the lane's ✓ line, so a clean run shows what it proved.
+// under the lane's line, below its findings, so a run shows what it proved
+// and what it left out. --quiet leaves it out.
 const ruleRanNote = "ran"
 
 // ranNote is one such note.

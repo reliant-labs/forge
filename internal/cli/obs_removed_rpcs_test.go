@@ -71,7 +71,9 @@ func rrRun(t *testing.T, diff func() (opindex.RPCDiff, error), deps obsDeps, arg
 	t.Helper()
 	if diff != nil {
 		oldHosts := removedRPCsHostsAtFn
-		removedRPCsHostsAtFn = func(context.Context, string, string, string) ([]obsbackend.RPCHost, error) { return nil, nil }
+		removedRPCsHostsAtFn = func(context.Context, string, string, string) ([]obsbackend.RPCHost, []string, error) {
+			return nil, nil, nil
+		}
 		t.Cleanup(func() { removedRPCsHostsAtFn = oldHosts })
 		old := removedRPCsDiffFn
 		t.Cleanup(func() { removedRPCsDiffFn = old })
@@ -132,6 +134,9 @@ func TestObsRemovedRPCsVerdicts(t *testing.T) {
 		return tel
 	}
 
+	unrelated := clusterWL("legacy", "x", "ns")
+	unrelated.Build, unrelated.Spec.Image = BuildConfigEntity{}, "docker.io/operations/api:v1"
+
 	for _, c := range []struct {
 		name            string
 		diff            func() (opindex.RPCDiff, error)
@@ -156,7 +161,7 @@ func TestObsRemovedRPCsVerdicts(t *testing.T) {
 		// binary that could serve it says nothing.
 		{"a silent server beside a known one", diff, rrFacts(hosts(api, reporting), rrTelemetry(none, full)), nil, 2, "cannot_tell", "server_unknown"},
 		{"a silent project server published under an unrelated image name", diff,
-			rrFacts(hosts(api, obsbackend.RPCHost{Service: "legacy", Image: "docker.io/operations/api"}), rrTelemetry(none, full)), []string{"-C", rrHostsProject(t)}, 2, "cannot_tell", "server_unknown"},
+			rrFacts(hosts(api, rpcHostsOf(&KCLEntities{Workloads: []WorkloadEntity{unrelated}})[0]), rrTelemetry(none, full)), []string{"-C", rrHostsProject(t)}, 2, "cannot_tell", "server_unknown"},
 		{"a silent server, nobody called the service", diff, rrFacts(hosts(api, reporting), nobodyCalledTheService), nil, 2, "cannot_tell", "server_unknown"},
 		{"a second server that covers it, never called", diff, rrFacts(hosts(api, reporting), beside(rrTelemetry(none, full), full, "0")), nil, 0, "pass", "no_calls"},
 		{"a second server heard of for two days", diff, rrFacts(hosts(api, reporting), beside(rrTelemetry(none, full), 48*time.Hour, "3")), nil, 2, "cannot_tell", "window_not_covered"},
@@ -299,9 +304,9 @@ func TestObsRemovedRPCsDocument(t *testing.T) {
 // The reason names every silent service, in a sentence that agrees with them.
 func TestObsRemovedRPCsSilentServices(t *testing.T) {
 	for want, silent := range map[string][]string{
-		": legacy could serve todo.v1.TodoService but exports no metrics":           {"legacy"},
-		": legacy and old could serve todo.v1.TodoService but export no metrics":    {"legacy", "old"},
-		": a, legacy and old could serve todo.v1.TodoService but export no metrics": {"a", "legacy", "old"},
+		`: legacy could serve todo.v1.TodoService, and neither metric this check looks for (rpc.server.calls and go.goroutine.count) was seen from it in the window, so a call may have gone unseen. If it runs this project's code, make sure it exports them; if it does not, pass --override-removed-rpcs "<reason>"`:             {"legacy"},
+		`: legacy and old could serve todo.v1.TodoService, and neither metric this check looks for (rpc.server.calls and go.goroutine.count) was seen from them in the window, so a call may have gone unseen. If they run this project's code, make sure they export them; if they do not, pass --override-removed-rpcs "<reason>"`: {"legacy", "old"},
+		": a, legacy and old could serve todo.v1.TodoService, and": {"a", "legacy", "old"},
 	} {
 		facts := func(f *obsbackend.Facts) {
 			for _, s := range silent {
@@ -312,6 +317,28 @@ func TestObsRemovedRPCsSilentServices(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+// A silent raw object is named by its kind, and what the check leaves out is
+// listed without changing the verdict.
+func TestObsRemovedRPCsRawManifests(t *testing.T) {
+	diff := func() (opindex.RPCDiff, error) { return rrDiff(), nil }
+	raw := rrFacts(func(f *obsbackend.Facts) {
+		f.RPCHosts = []obsbackend.RPCHost{{Service: "api"}, {Service: "admin", Object: "Deployment/admin"}}
+	}, rrTelemetry(nil, 14*24*time.Hour))
+	out, err := rrRun(t, diff, raw, "dev")
+	if exitcode.Of(err) != 2 || !strings.Contains(out, "admin (Deployment/admin) could serve todo.v1.TodoService") {
+		t.Errorf("exit %d:\n%s", exitcode.Of(err), out)
+	}
+
+	unread := rrFacts(func(f *obsbackend.Facts) { f.RPCUnread = []string{"Deployment/temporal", "HelmChart/redis"} }, rrTelemetry(nil, 14*24*time.Hour))
+	out, err = rrRun(t, diff, unread, "dev", "--json")
+	if doc := decode(t, out); err != nil || doc["verdict"] != rrVerdictPass || fmt.Sprint(doc["not_considered"]) != "[Deployment/temporal HelmChart/redis]" {
+		t.Errorf("%v:\n%s", err, out)
+	}
+	if text, _ := rrRun(t, diff, unread, "dev"); !strings.Contains(text, "Not considered, because nothing ties them to a build of this env (raw manifests, Helm charts): Deployment/temporal, HelmChart/redis.") {
+		t.Errorf("text:\n%s", text)
 	}
 }
 

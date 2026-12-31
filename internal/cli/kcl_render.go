@@ -407,6 +407,11 @@ type KCLEntities struct {
 	// a Bundle.hub_converges split is drawn from.
 	ManifestUnits []string `json:"-"`
 
+	// ManifestContainers are the containers of the rendered stream's pod
+	// specs: what the env runs without declaring a forge.Workload. Read by
+	// rpcHostsOf.
+	ManifestContainers []manifestContainer `json:"-"`
+
 	// ClusterWork names ("Kind/name") every rendered object that DOES
 	// something on a cluster — everything in `output.manifests` except the
 	// env's own support objects: its Namespaces, and the Gateways it
@@ -2797,6 +2802,9 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	out.MLStacks = ml.MLStacks
 	out.MLRemediation = ml.MLRemediation
 	out.Models = ml.Models
+	if out.ManifestContainers, err = manifestContainers(data); err != nil {
+		return nil, fmt.Errorf("parse kcl json: manifests: %w", err)
+	}
 	out.UncollectedTelemetry = raw.UncollectedTelemetry
 	out.NodeAgents = raw.NodeAgents
 	out.NoopNodeAgents = raw.NoopNodeAgents

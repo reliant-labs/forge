@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.66.0] - 2026-12-31
+
+### Added
+
+- **deploy:** say when a delivery_policy block with only default values is not recorded ([#4214](https://github.com/reliant-labs/forge/pull/4214))
+- **fix:** composition-graph converts a project that adopted roots, and keeps what each process runs ([#4196](https://github.com/reliant-labs/forge/pull/4196))
+- **testing:** scaffold a test that calls a write declared idempotent twice ([#4217](https://github.com/reliant-labs/forge/pull/4217))
+- **frontend:** support imported hooks in adopted Vite workspaces ([#4215](https://github.com/reliant-labs/forge/pull/4215))
+
+### Changed
+
+- **deploy:** read a stream's field ownership in parallel batches ([#4213](https://github.com/reliant-labs/forge/pull/4213))
+- isolate recorded bundle digests per test and write secretrolls fake kubectl once ([#4225](https://github.com/reliant-labs/forge/pull/4225))
+- **deploy:** a wider key for the KCL evaluation cache, compared before it is trusted ([#4226](https://github.com/reliant-labs/forge/pull/4226))
+- **cli:** the coverage collect tests pass with recording turned off ([#4230](https://github.com/reliant-labs/forge/pull/4230))
+
+### Fixed
+
+- **obs:** count raw manifests that run the project's image in removed-rpcs ([#4216](https://github.com/reliant-labs/forge/pull/4216))
+- **scaffold:** give the ClickStack collector a minute to reach its OpAMP supervisor ([#4218](https://github.com/reliant-labs/forge/pull/4218))
+- **generate:** a package marked optional later gets the nil-returning constructor ([#4223](https://github.com/reliant-labs/forge/pull/4223))
+- **deploy:** the ownership check no longer leaves empty parents behind ([#4212](https://github.com/reliant-labs/forge/pull/4212))
+- **scaffold:** the ClickStack loop finds the running collector supervisor ([#4228](https://github.com/reliant-labs/forge/pull/4228))
+- **ml:** forge pins both component images, and a pin starts no remediation executor ([#4229](https://github.com/reliant-labs/forge/pull/4229))
+- **scaffold:** proto-breaking.yml asks only an env that keeps a workload running, as forge generate does ([#4232](https://github.com/reliant-labs/forge/pull/4232))
+
 ## [v1.65.0] - 2026-12-31
 
 ### Added
@@ -11480,7 +11506,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.65.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.66.0...HEAD
+[v1.66.0]: https://github.com/reliant-labs/forge/compare/v1.65.0...v1.66.0
 [v1.65.0]: https://github.com/reliant-labs/forge/compare/v1.64.0...v1.65.0
 [v1.64.0]: https://github.com/reliant-labs/forge/compare/v1.63.0...v1.64.0
 [v1.63.0]: https://github.com/reliant-labs/forge/compare/v1.62.1...v1.63.0

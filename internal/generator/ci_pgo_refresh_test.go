@@ -71,7 +71,7 @@ func TestProtoBreaking_AsksTheEnvThatServesRPCs(t *testing.T) {
 		in   CIInputs
 		want string
 	}{
-		"no hosted env":                        {CIInputs{}, ""},
+		"no hosted env":                    {CIInputs{}, ""},
 		"hosted, serves no rpc":            {CIInputs{HostedEnvs: []string{"prod"}}, ""},
 		"both serve: the last in the path": {CIInputs{HostedEnvs: []string{"prod", "staging"}, RPCEnvs: []string{"prod", "staging"}}, "prod"},
 		"PGO only in staging":              {CIInputs{HostedEnvs: []string{"prod", "staging"}, RPCEnvs: []string{"prod", "staging"}, PGOEnvs: []string{"staging"}}, "prod"},

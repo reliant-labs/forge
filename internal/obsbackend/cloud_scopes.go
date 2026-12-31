@@ -27,8 +27,8 @@ type ScopeDeclarer interface {
 // alerting's gate for obsRead, delivery insights) or obsread's admitMachine without Triage
 // (issues, rum), both obs:read; dashboard reads need obs:read
 // (dashboard.authorizeMachine); UpdateIssueStatus, AddIssueComment,
-// UpdateIssueComment, DeleteIssueComment and AssignIssue admit with Triage
-// (issues admitWrite), which is obs:triage. StatusService (forge
+// UpdateIssueComment, DeleteIssueComment, AssignIssue and
+// DeclareMaintenanceWindow admit with Triage, which is obs:triage. StatusService (forge
 // docs/proposals/status-page.md §8): ListStatusIncidents and
 // ListStatusMaintenance need obs:read; CreateStatusIncident,
 // DraftStatusUpdate, ScheduleMaintenance, UpdateMaintenance and
@@ -40,7 +40,7 @@ func DeclareCloudScopes(c ScopeDeclarer) {
 		procGetMetric, procListMetricExemplars,
 		procGetServiceOverview, procListAlerts, procListAlertHistory, procListTelemetryDeliveries, procListWorkloads,
 		procGetReleaseHealth, procListActivity, procGetUserActivity,
-		procListIssues, procGetIssue, procListIssueEvents, procListIssueTimeline,
+		procListIssues, procGetIssue, procListIssueEvents, procListIssueTimeline, procListMaintenanceWindows,
 		procListSessions, procGetSession, procGetSessionTimeline,
 		procListDashboards, procGetDashboard,
 		procExportPGOProfile, procGetFlamegraph,
@@ -61,7 +61,8 @@ func DeclareCloudScopes(c ScopeDeclarer) {
 	// forge never calls it.
 	c.DeclareScope("status:write", procCreateStatusIncident, procDraftStatusUpdate,
 		procScheduleMaintenance, procUpdateMaintenance, procCancelMaintenance)
-	c.DeclareScope("obs:triage", procUpdateIssueStatus, procAddIssueComment, procUpdateIssueComment, procDeleteIssueComment, procAssignIssue)
+	c.DeclareScope("obs:triage", procUpdateIssueStatus, procAddIssueComment, procUpdateIssueComment, procDeleteIssueComment, procAssignIssue,
+		procDeclareMaintenanceWindow)
 	// Captured GenAI content is its own scope, never obs:read's: an exchange
 	// yields it only while the person behind the credential holds the env's
 	// content grant, and the control plane audits every read.

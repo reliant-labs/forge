@@ -1561,8 +1561,13 @@ func mergeExtraImports(services []BootstrapTestServiceData) []ExtraImport {
 			}
 		}
 		// A mock from the declaring package is referenced through that
-		// package's import.
+		// package's import. The harness leaves an optional dep nil and
+		// never names its mock, so importing it would not compile until
+		// goimports pruned it.
 		for _, mock := range s.AutoMocks {
+			if mock.Optional {
+				continue
+			}
 			for _, imp := range mock.ExtraImports {
 				if _, ok := seen[imp.Path]; ok {
 					continue

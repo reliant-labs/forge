@@ -60,7 +60,7 @@ func TestEveryTelemetryProcedureDeclaresItsScope(t *testing.T) {
 	if seen == 0 {
 		t.Fatal("found no control-plane procedures: the scan is broken")
 	}
-	for _, triage := range []string{procUpdateIssueStatus, procAddIssueComment, procUpdateIssueComment, procDeleteIssueComment, procAssignIssue} {
+	for _, triage := range []string{procUpdateIssueStatus, procAddIssueComment, procUpdateIssueComment, procDeleteIssueComment, procAssignIssue, procDeclareMaintenanceWindow} {
 		if declared[triage] != "obs:triage" {
 			t.Errorf("%s declares %q, want obs:triage (obs:read does not imply it)", triage, declared[triage])
 		}
@@ -70,7 +70,7 @@ func TestEveryTelemetryProcedureDeclaresItsScope(t *testing.T) {
 			t.Errorf("%s declares %q, want status:write (drafting a status incident or maintenance window)", draft, declared[draft])
 		}
 	}
-	for _, read := range []string{procListStatusIncidents, procListStatusMaintenance} {
+	for _, read := range []string{procListStatusIncidents, procListStatusMaintenance, procListMaintenanceWindows} {
 		if declared[read] != "obs:read" {
 			t.Errorf("%s declares %q, want obs:read", read, declared[read])
 		}

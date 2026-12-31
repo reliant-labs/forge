@@ -160,7 +160,8 @@ which is how a secret is rotated (there is no separate rotate command).
 
 The VALUE is read from stdin, never from argv — an argv value would land
 in shell history and in the process table. Pipe it, or run it at a terminal:
-it prompts, reads with no echo, and ends the value at Ctrl-D:
+it prompts, reads with no echo, and ends the value at Enter (the line breaks
+of a pasted multi-line value are kept):
 
   printf '%s' "$TOKEN" | forge secret set --env dev STRIPE_SECRET_KEY
   forge secret set --env dev TLS_KEY --from-file ./key.pem

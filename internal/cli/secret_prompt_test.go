@@ -9,26 +9,42 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 )
 
 func TestReadHiddenInput(t *testing.T) {
 	cases := []struct {
-		name, in, want string
-		err            error
+		name, in string
+		// typed delivers one byte per read, as keystrokes arrive; otherwise the
+		// input is one read, as a paste arrives.
+		typed bool
+		want  string
+		err   error
 	}{
-		{"ctrl-d ends the value", "sk_live\x04ignored", "sk_live", nil},
-		{"enter is a newline, pasted CRLF one", "line1\rline2\r\nline3\x04", "line1\nline2\nline3", nil},
-		{"backspace deletes a rune", "ab\x7fc\x08d\x04", "ad", nil},
-		{"backspace on nothing", "\x7f\x7fx\x04", "x", nil},
-		{"multi-byte rune deleted whole", "aé\x7f\x04", "a", nil},
-		{"EOF without ctrl-d", "tail", "tail", nil},
-		{"ctrl-c abandons", "secret\x03", "", errSecretInputInterrupted},
+		{"enter ends the value", "sk_live\rignored", true, "sk_live", nil},
+		{"line feed ends the value", "sk_live\nignored", true, "sk_live", nil},
+		{"enter on nothing", "\r", true, "", nil},
+		{"ctrl-d ends the value", "sk_live\x04ignored", true, "sk_live", nil},
+		{"marked paste keeps its newlines", "\x1b[200~line1\rline2\r\nline3\n\x1b[201~\rignored", true, "line1\nline2\nline3\n", nil},
+		{"marked paste, then typing", "a\x1b[200~b\x1b[201~c\r", true, "abc", nil},
+		{"marked paste in one read", "\x1b[200~line1\rline2\x1b[201~", false, "line1\nline2", nil},
+		{"ctrl-c in an unfinished paste", "\x1b[200~secret\x03", true, "", errSecretInputInterrupted},
+		{"unmarked paste keeps its newlines", "line1\rline2\r\nline3\nline4\r\n", false, "line1\nline2\nline3\nline4", nil},
+		{"backspace deletes a rune", "ab\x7fc\x08d\r", true, "ad", nil},
+		{"backspace on nothing", "\x7f\x7fx\r", true, "x", nil},
+		{"multi-byte rune deleted whole", "aé\x7f\r", true, "a", nil},
+		{"EOF without enter", "tail", true, "tail", nil},
+		{"ctrl-c abandons", "secret\x03", true, "", errSecretInputInterrupted},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := readHiddenInput(strings.NewReader(c.in))
+			var in io.Reader = strings.NewReader(c.in)
+			if c.typed {
+				in = iotest.OneByteReader(in)
+			}
+			got, err := readHiddenInput(in)
 			if !errors.Is(err, c.err) {
 				t.Fatalf("err = %v, want %v", err, c.err)
 			}
@@ -61,7 +77,7 @@ func fakeTerminal(t *testing.T, in string) *int {
 // only when it reads (after the render): the owner took the silent wait for a
 // hang. A pipe gets no prompt.
 func TestSecretSetPromptsOnATerminal(t *testing.T) {
-	reads := fakeTerminal(t, canary+"\r\x04")
+	reads := fakeTerminal(t, canary+"\r")
 	var prompt bytes.Buffer
 	r := promptOnTerminal(os.Stdin, &prompt, "STRIPE_KEY")
 	if prompt.Len() != 0 {
@@ -75,7 +91,7 @@ func TestSecretSetPromptsOnATerminal(t *testing.T) {
 		t.Fatal("the typed value was not read")
 	}
 	p := prompt.String()
-	if !strings.HasPrefix(p, "Enter the value for STRIPE_KEY, then press Ctrl-D (input hidden): ") || strings.Count(p, "Enter the value") != 1 {
+	if !strings.HasPrefix(p, "Enter the value for STRIPE_KEY (input hidden): ") || strings.Count(p, "Enter the value") != 1 {
 		t.Errorf("prompt = %q", p)
 	}
 	if strings.Contains(p, canary) || *reads != 1 {

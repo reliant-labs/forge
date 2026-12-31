@@ -6,18 +6,22 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"sync"
 	"unicode/utf8"
 
 	"golang.org/x/term"
+
+	"github.com/reliant-labs/forge/internal/cliutil"
 )
 
 // `forge env secret set` reads the value from stdin. Piped, that is silent and
 // right. At a terminal it used to be silent too: the command printed its
 // [render] lines and then sat waiting for input with nothing on screen saying
 // so, which reads as a hang, and whatever was typed was echoed. On a terminal
-// it now says what it is waiting for, and reads with no echo until Ctrl-D, so
-// a multi-line value (a PEM key) can still be typed or pasted.
+// it now says what it is waiting for, and reads with no echo until Enter, like
+// any password prompt. A pasted newline is not Enter, so a multi-line value (a
+// PEM key) can still be pasted whole.
 
 // secretTerminal reports whether r is a terminal, and its descriptor. A seam:
 // tests drive the prompt without one.
@@ -30,7 +34,7 @@ var secretTerminal = func(r io.Reader) (int, bool) {
 	return fd, term.IsTerminal(fd)
 }
 
-// readTerminalHidden reads a terminal with echo off until Ctrl-D. A seam, for
+// readTerminalHidden reads a terminal with echo off until Enter. A seam, for
 // the same reason.
 var readTerminalHidden = func(fd int, in io.Reader) ([]byte, error) {
 	state, err := term.MakeRaw(fd)
@@ -66,8 +70,16 @@ type promptedReader struct {
 
 func (p *promptedReader) Read(b []byte) (int, error) {
 	p.once.Do(func() {
-		fmt.Fprintf(p.prompt, "Enter the value for %s, then press Ctrl-D (input hidden): ", p.key)
+		// A legacy Windows console prints the escape instead of obeying it.
+		marksPastes := runtime.GOOS != "windows" && cliutil.IsTerminal(p.prompt)
+		if marksPastes {
+			fmt.Fprint(p.prompt, pasteMarkersOn)
+		}
+		fmt.Fprintf(p.prompt, "Enter the value for %s (input hidden): ", p.key)
 		raw, err := readTerminalHidden(p.fd, p.in)
+		if marksPastes {
+			fmt.Fprint(p.prompt, pasteMarkersOff)
+		}
 		// The terminal echoed nothing, not even the Enter: end the line.
 		fmt.Fprintln(p.prompt)
 		p.buf, p.err = bytes.NewReader(raw), err
@@ -82,19 +94,31 @@ func (p *promptedReader) Read(b []byte) (int, error) {
 // a byte rather than a signal, so it is turned back into a refusal here.
 var errSecretInputInterrupted = errors.New("interrupted: nothing was written")
 
+// Bracketed paste: while it is on, the terminal wraps what is pasted in
+// pasteStart and pasteEnd, which tells a pasted newline from a pressed Enter.
+const (
+	pasteMarkersOn  = "\x1b[?2004h"
+	pasteMarkersOff = "\x1b[?2004l"
+	pasteStart      = "\x1b[200~"
+	pasteEnd        = "\x1b[201~"
+)
+
 // readHiddenInput is the line discipline the raw terminal no longer applies:
-// Ctrl-D (or Ctrl-Z) ends the value, Ctrl-C abandons it, Backspace deletes the
-// last character, and Enter (CR, or a pasted CRLF) is a newline. Everything else is the value.
+// Enter ends the value, and so does Ctrl-D (or Ctrl-Z), Ctrl-C abandons it, and
+// Backspace deletes the last character. A pasted line break (CR, LF or CRLF) is
+// a newline in the value: one between the paste markers, or, from a terminal
+// that sends none, one with more input right behind it in the same read, which
+// no typist produces. Everything else is the value.
 func readHiddenInput(in io.Reader) ([]byte, error) {
 	var (
-		out    []byte
-		one    [1]byte
-		lastCR bool
+		out     []byte
+		buf     [4096]byte
+		pasting bool
+		lastCR  bool
 	)
 	for {
-		n, err := in.Read(one[:])
-		if n == 1 {
-			c := one[0]
+		n, err := in.Read(buf[:])
+		for i, c := range buf[:n] {
 			// A pasted CRLF is one newline, not two.
 			if c == '\n' && lastCR {
 				lastCR = false
@@ -111,10 +135,24 @@ func readHiddenInput(in io.Reader) ([]byte, error) {
 					_, size := utf8.DecodeLastRune(out)
 					out = out[:len(out)-size]
 				}
-			case '\r':
+			case '\r', '\n':
+				rest := buf[i+1 : n]
+				if c == '\r' {
+					rest = bytes.TrimPrefix(rest, []byte("\n"))
+				}
+				if !pasting && len(rest) == 0 {
+					return out, nil
+				}
 				out = append(out, '\n')
 			default:
 				out = append(out, c)
+				marker := pasteStart
+				if pasting {
+					marker = pasteEnd
+				}
+				if value, ok := bytes.CutSuffix(out, []byte(marker)); ok {
+					out, pasting = value, !pasting
+				}
 			}
 		}
 		if errors.Is(err, io.EOF) {

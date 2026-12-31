@@ -58,6 +58,7 @@ import (
 	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/pkg/deploy"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
+	"github.com/reliant-labs/forge/pkg/mlremediate"
 	"github.com/reliant-labs/forge/pkg/release"
 	"github.com/reliant-labs/forge/pkg/telemetry"
 )
@@ -515,6 +516,7 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		Slos:                shapeSlosOf(entities),
 		AdminActions:        adminActions,
 		Protection:          entities.Protection,
+		Remediation:         shapeRemediationOf(entities),
 		Store:               store,
 	})
 	if err != nil {
@@ -1222,6 +1224,28 @@ func shapeAgentEventsOf(e *KCLEntities) *release.ShapeAgentEvents {
 		return nil
 	}
 	return e.AgentEvents
+}
+
+// shapeRemediationOf projects the env's forge.Remediation policies, as the
+// render resolved them (output.ml_remediation). Nil when it declares none, so
+// the shape encodes as it did before the field.
+func shapeRemediationOf(e *KCLEntities) []mlremediate.Policy {
+	if e == nil {
+		return nil
+	}
+	var out []mlremediate.Policy
+	for _, r := range e.MLRemediation {
+		p := mlremediate.Policy{
+			Schema: r.Schema, Cluster: r.Cluster, Mode: r.Mode, Namespaces: r.Namespaces, Queues: r.Queues,
+			GPUConditions: r.GPUConditions, MaxActionsPerHour: r.MaxActionsPerHour, MaxCordoned: r.MaxCordoned,
+			SignalMaxAge: r.SignalMaxAge, Notify: r.Notify,
+		}
+		for _, rule := range r.Rules {
+			p.Rules = append(p.Rules, mlremediate.Rule(rule))
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // shapeIdentityOf projects the env's managed identity. The render already

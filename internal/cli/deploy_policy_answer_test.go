@@ -53,7 +53,7 @@ func TestEveryCommandPrintsARepeatedPolicyAnswerOnce(t *testing.T) {
 	var warn bytes.Buffer
 	answer := &deploytarget.PolicyOutcome{Result: "DELIVERY_POLICY_RESULT_KEPT", Message: "prod keeps its policy"}
 	for range 2 {
-		root := NewRootCmd()
+		root := newTestRootCmd(t)
 		root.AddCommand(&cobra.Command{Use: "answer-twice", RunE: func(cmd *cobra.Command, _ []string) error {
 			answer.Print(cmd.Context(), &warn)
 			answer.Print(cmd.Context(), &warn)

@@ -451,3 +451,94 @@ func TestExperimentHintReadsTheVerdict(t *testing.T) {
 		t.Errorf("plan invalid: %+v", h)
 	}
 }
+
+// An account test whose goal events carry no account id: the readout says it
+// cannot be measured and why, shows no rate and suggests no decision.
+const expUnmeasurableReadout = `{"changeId":"ch-checkout","key":"new-checkout",
+"run":{"id":"r_abc123","kind":"experiment","unit":"CHANGE_UNIT_ACCOUNT","startedAt":"2026-10-01T00:00:00Z"},
+"verdict":"CHANGE_READOUT_VERDICT_INCONCLUSIVE","reason":"outcome_missing_unit",
+"arms":[{"variant":"control","weightBp":5000,"assigned":"500","windowComplete":"480","ciHigh":1,"pending":"20"},
+{"variant":"treatment","weightBp":5000,"assigned":"498","windowComplete":"470","ciHigh":1,"pending":"28"}],
+"srm":{"pValue":0.95},"assigned":"998","pending":"48","outcomeEvents":"1240","outcomeEventsWithoutUnit":"1240",
+"readoutStart":"2026-10-01T00:00:00Z","readoutEnd":"2026-10-22T12:00:00Z","readoutEndReason":"now",
+"metric":{"event":"checkout_completed","windowHours":168,"minSamplePerArm":"100","controlVariant":"control"},"alpha":0.05}`
+
+func unmeasurableCaller(readout string) *experimentsCaller {
+	cc := newExperimentsCaller()
+	cc.readouts["ch-checkout"] = readout
+	return cc
+}
+
+func TestObsExperimentsUnmeasurableRun(t *testing.T) {
+	out, err := runExperimentsCloud(t, unmeasurableCaller(expUnmeasurableReadout), "prod", "--experiment", "new-checkout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"verdict: this test can't be measured: none of the 1,240 goal events carries an account id, so no conversion can be tied to who was assigned",
+		"hint: relaunch — none of the 1,240 goal events carries an account id",
+		"498",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, not := range []string{"no clear difference", "not enough evidence", "0.0%", "100.0%", "COMPARISON"} {
+		if strings.Contains(out, not) {
+			t.Errorf("output claims %q of a run that cannot be measured:\n%s", not, out)
+		}
+	}
+}
+
+func TestObsExperimentsOutcomeEventCounts(t *testing.T) {
+	counts := func(t *testing.T, events, without string) (string, map[string]any) {
+		t.Helper()
+		reply := strings.Replace(expCheckoutReadout, `"assigned":"2394",`,
+			`"assigned":"2394","outcomeEvents":"`+events+`","outcomeEventsWithoutUnit":"`+without+`",`, 1)
+		text, err := runExperimentsCloud(t, unmeasurableCaller(reply), "prod", "--experiment", "new-checkout")
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := runExperimentsCloud(t, unmeasurableCaller(reply), "prod", "--experiment", "new-checkout", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text, decode(t, doc)["experiments"].([]any)[0].(map[string]any)
+	}
+	text, e := counts(t, "400", "130")
+	if !strings.Contains(text, "goal events with no user id: 130 of 400, not counted") || !strings.Contains(text, "the new version is better") {
+		t.Errorf("some events without an id:\n%s", text)
+	}
+	if e["outcome_events"] != float64(400) || e["outcome_events_without_unit"] != float64(130) {
+		t.Errorf("counts = %v, %v", e["outcome_events"], e["outcome_events_without_unit"])
+	}
+	// A count of zero is reported, not omitted.
+	text, e = counts(t, "0", "0")
+	if !strings.Contains(text, "no checkout_completed event was recorded during the test") {
+		t.Errorf("no matching event:\n%s", text)
+	}
+	if e["outcome_events"] != float64(0) || e["outcome_events_without_unit"] != float64(0) {
+		t.Errorf("counts = %v, %v, want 0, 0", e["outcome_events"], e["outcome_events_without_unit"])
+	}
+
+	// "No difference" over an event nobody recorded says to check the event.
+	cc := unmeasurableCaller(expCheckoutReadout)
+	cc.readouts["ch-copy"] = strings.Replace(expCopyReadout, `"arms":[]`, `"outcomeEvents":"0","outcomeEventsWithoutUnit":"0","arms":[]`, 1)
+	noEvent, err := runExperimentsCloud(t, cc, "prod", "--experiment", "pricing-copy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(noEvent, "hint: no_difference control — no goal event was recorded during the test") {
+		t.Errorf("no matching event, no difference:\n%s", noEvent)
+	}
+
+	// A control plane that does not count them: nothing is said, and the
+	// document omits them rather than claiming zero.
+	old, err := runExperimentsCloud(t, newExperimentsCaller(), "prod", "--experiment", "new-checkout", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(old, "outcome_events") {
+		t.Errorf("counts invented for a control plane that sent none:\n%s", old)
+	}
+}

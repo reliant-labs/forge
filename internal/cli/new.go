@@ -296,7 +296,14 @@ checkout stop being the same source; drop the bridge with
 			defer func() { newBesideFlag = "" }()
 			newHarnessExplicit = cmd.Flags().Changed("harness")
 			defer func() { newDryRun, newHarnessExplicit = false, false }()
-			return runNew(cmd.Context(), projectName, projectPath, modulePath, kindFlag, serviceNames, frontendNames, goVersion, inPlace, force, disableFeatures, harness, skipTools, bufPlugins, binaryMode, frontendWorkspaces, linkForgeRequested(linkForge), verbose, verify, newFrontendOptions{output: frontendOutput, routes: frontendRoutes, kind: strings.ToLower(strings.TrimSpace(frontendKind))})
+			err = runNew(cmd.Context(), projectName, projectPath, modulePath, kindFlag, serviceNames, frontendNames, goVersion, inPlace, force, disableFeatures, harness, skipTools, bufPlugins, binaryMode, frontendWorkspaces, linkForgeRequested(linkForge), verbose, verify, newFrontendOptions{output: frontendOutput, routes: frontendRoutes, kind: strings.ToLower(strings.TrimSpace(frontendKind))})
+			if err == nil && frontendWorkspaces {
+				kind := strings.ToLower(strings.TrimSpace(kindFlag))
+				if (kind != "" && kind != config.ProjectKindService) || len(frontendNames) == 0 {
+					fmt.Fprintf(cmd.ErrOrStderr(), "Warning: --frontend-workspaces was not applied: it requires a service project with --frontend <name>. For an existing app, see %s skill load frontend-workspaces.\n", Name())
+				}
+			}
+			return err
 		},
 	}
 

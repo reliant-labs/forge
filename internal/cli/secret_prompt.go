@@ -6,18 +6,22 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"sync"
 	"unicode/utf8"
 
 	"golang.org/x/term"
+
+	"github.com/reliant-labs/forge/internal/cliutil"
 )
 
 // `forge env secret set` reads the value from stdin. Piped, that is silent and
 // right. At a terminal it used to be silent too: the command printed its
 // [render] lines and then sat waiting for input with nothing on screen saying
 // so, which reads as a hang, and whatever was typed was echoed. On a terminal
-// it now says what it is waiting for, and reads with no echo until Ctrl-D, so
-// a multi-line value (a PEM key) can still be typed or pasted.
+// it now says what it is waiting for and reads with no echo. Enter submits
+// single-line input; bracketed pastes retain newlines. Without paste markers,
+// or with --multiline, Ctrl-D submits instead so unmarked pastes stay whole.
 
 // secretTerminal reports whether r is a terminal, and its descriptor. A seam:
 // tests drive the prompt without one.
@@ -30,34 +34,35 @@ var secretTerminal = func(r io.Reader) (int, bool) {
 	return fd, term.IsTerminal(fd)
 }
 
-// readTerminalHidden reads a terminal with echo off until Ctrl-D. A seam, for
-// the same reason.
-var readTerminalHidden = func(fd int, in io.Reader) ([]byte, error) {
+// readTerminalHidden reads a terminal with echo off. multiline requires an
+// explicit Ctrl-D (or Ctrl-Z) to submit. A seam, for the same reason.
+var readTerminalHidden = func(fd int, in io.Reader, multiline bool) ([]byte, error) {
 	state, err := term.MakeRaw(fd)
 	if err != nil {
 		return nil, fmt.Errorf("turn off echo on the terminal: %w", err)
 	}
 	defer func() { _ = term.Restore(fd, state) }()
-	return readHiddenInput(in)
+	return readHiddenInput(in, multiline)
 }
 
 // promptOnTerminal returns stdin unchanged unless it is a terminal. Then it
 // returns a reader that, on its first Read (after the render, when the value
 // is actually wanted), writes the prompt to prompt and reads the value with no
 // echo.
-func promptOnTerminal(stdin io.Reader, prompt io.Writer, key string) io.Reader {
+func promptOnTerminal(stdin io.Reader, prompt io.Writer, key string, multiline bool) io.Reader {
 	fd, ok := secretTerminal(stdin)
 	if !ok {
 		return stdin
 	}
-	return &promptedReader{in: stdin, fd: fd, prompt: prompt, key: key}
+	return &promptedReader{in: stdin, fd: fd, prompt: prompt, key: key, multiline: multiline}
 }
 
 type promptedReader struct {
-	in     io.Reader
-	fd     int
-	prompt io.Writer
-	key    string
+	in        io.Reader
+	fd        int
+	prompt    io.Writer
+	key       string
+	multiline bool
 
 	once sync.Once
 	buf  *bytes.Reader
@@ -66,8 +71,21 @@ type promptedReader struct {
 
 func (p *promptedReader) Read(b []byte) (int, error) {
 	p.once.Do(func() {
-		fmt.Fprintf(p.prompt, "Enter the value for %s, then press Ctrl-D (input hidden): ", p.key)
-		raw, err := readTerminalHidden(p.fd, p.in)
+		// A legacy Windows console prints the escape instead of obeying it.
+		marksPastes := runtime.GOOS != "windows" && cliutil.IsTerminal(p.prompt)
+		if marksPastes {
+			fmt.Fprint(p.prompt, pasteMarkersOn)
+		}
+		multiline := p.multiline || !marksPastes
+		ending := "Enter submits; unmarked multiline pastes require --multiline"
+		if multiline {
+			ending = "Ctrl-D or Ctrl-Z submits; Enter adds a newline"
+		}
+		fmt.Fprintf(p.prompt, "Enter the value for %s (input hidden; %s): ", p.key, ending)
+		raw, err := readTerminalHidden(p.fd, p.in, multiline)
+		if marksPastes {
+			fmt.Fprint(p.prompt, pasteMarkersOff)
+		}
 		// The terminal echoed nothing, not even the Enter: end the line.
 		fmt.Fprintln(p.prompt)
 		p.buf, p.err = bytes.NewReader(raw), err
@@ -82,19 +100,29 @@ func (p *promptedReader) Read(b []byte) (int, error) {
 // a byte rather than a signal, so it is turned back into a refusal here.
 var errSecretInputInterrupted = errors.New("interrupted: nothing was written")
 
+// Bracketed paste: while it is on, the terminal wraps what is pasted in
+// pasteStart and pasteEnd, which tells a pasted newline from a pressed Enter.
+const (
+	pasteMarkersOn  = "\x1b[?2004h"
+	pasteMarkersOff = "\x1b[?2004l"
+	pasteStart      = "\x1b[200~"
+	pasteEnd        = "\x1b[201~"
+)
+
 // readHiddenInput is the line discipline the raw terminal no longer applies:
-// Ctrl-D (or Ctrl-Z) ends the value, Ctrl-C abandons it, Backspace deletes the
-// last character, and Enter (CR, or a pasted CRLF) is a newline. Everything else is the value.
-func readHiddenInput(in io.Reader) ([]byte, error) {
+// Ctrl-D (or Ctrl-Z) ends the value, Ctrl-C abandons it, and Backspace deletes
+// the last character. Enter submits only outside a bracketed paste and outside
+// multiline mode. Read boundaries never distinguish pastes from keystrokes.
+func readHiddenInput(in io.Reader, multiline bool) ([]byte, error) {
 	var (
-		out    []byte
-		one    [1]byte
-		lastCR bool
+		out     []byte
+		buf     [4096]byte
+		pasting bool
+		lastCR  bool
 	)
 	for {
-		n, err := in.Read(one[:])
-		if n == 1 {
-			c := one[0]
+		n, err := in.Read(buf[:])
+		for _, c := range buf[:n] {
 			// A pasted CRLF is one newline, not two.
 			if c == '\n' && lastCR {
 				lastCR = false
@@ -111,10 +139,20 @@ func readHiddenInput(in io.Reader) ([]byte, error) {
 					_, size := utf8.DecodeLastRune(out)
 					out = out[:len(out)-size]
 				}
-			case '\r':
+			case '\r', '\n':
+				if !pasting && !multiline {
+					return out, nil
+				}
 				out = append(out, '\n')
 			default:
 				out = append(out, c)
+				marker := pasteStart
+				if pasting {
+					marker = pasteEnd
+				}
+				if value, ok := bytes.CutSuffix(out, []byte(marker)); ok {
+					out, pasting = value, !pasting
+				}
 			}
 		}
 		if errors.Is(err, io.EOF) {

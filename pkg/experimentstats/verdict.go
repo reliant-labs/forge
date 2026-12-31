@@ -40,6 +40,12 @@ const (
 	// the difference interval includes zero, or the p-value is not below
 	// the comparison's level.
 	ReasonIntervalSpansZero Reason = "interval_spans_zero"
+	// ReasonOutcomeMissingUnit means the test cannot be measured: the
+	// success event was recorded, and no one of those events names the unit
+	// the run assigns by, so none can be tied to an assigned unit. The zero
+	// conversions say nothing about the variants. Send the id on the event
+	// and launch a new run.
+	ReasonOutcomeMissingUnit Reason = "outcome_missing_unit"
 )
 
 const (
@@ -80,6 +86,13 @@ type Input struct {
 	MinSamplePerArm int64
 	// Alpha is the significance level, (0, 0.5]; zero means DefaultAlpha.
 	Alpha float64
+	// OutcomeEvents are the success events recorded in the readout window,
+	// and OutcomeEventsWithoutUnit those of them that name no unit (obsquery's
+	// ExperimentReadout has both). When there are some and every one lacks
+	// the unit, the run is unmeasurable (ReasonOutcomeMissingUnit). Zero
+	// OutcomeEvents, as from a caller that does not count them, changes
+	// nothing.
+	OutcomeEvents, OutcomeEventsWithoutUnit int64
 }
 
 // ArmResult is one arm's rate.
@@ -87,7 +100,7 @@ type ArmResult struct {
 	Variant                      string
 	Assigned, Units, Conversions int64
 	// Rate is Conversions / Units (0 with no units), and RateCI its Wilson
-	// interval at 1-Alpha ([0, 1] with no units).
+	// interval at 1-Alpha ([0, 1] with no units, and in an unmeasurable run).
 	Rate   float64
 	RateCI Interval
 }
@@ -139,7 +152,8 @@ type Result struct {
 	// any treatment is better (Best names it), treatment_worse when every
 	// treatment is worse, and inconclusive otherwise.
 	Verdict Verdict
-	// Reason explains an inconclusive Verdict: the first of below_min_sample,
+	// Reason explains an inconclusive Verdict: outcome_missing_unit for an
+	// unmeasurable run, else the first of below_min_sample,
 	// window_not_complete, interval_spans_zero that any comparison has.
 	Reason Reason
 	// Best is the better treatment with the highest difference-interval
@@ -148,7 +162,9 @@ type Result struct {
 	// Arms are Input's arms in order, then any planned variant missing from
 	// them (zero counts), sorted.
 	Arms []ArmResult
-	// Comparisons are the treatments against the control, in Arms order.
+	// Comparisons are the treatments against the control, in Arms order;
+	// none when the run is unmeasurable (Input.OutcomeEvents), where no
+	// difference can be estimated and every arm's RateCI is [0, 1].
 	Comparisons []Comparison
 	SRM         SRM
 	// Alpha is the run's significance level.
@@ -175,6 +191,9 @@ func Analyze(in Input) (Result, error) {
 	if in.MinSamplePerArm < 1 {
 		return Result{}, invalid("min sample per arm must be at least 1")
 	}
+	if in.OutcomeEventsWithoutUnit < 0 || in.OutcomeEventsWithoutUnit > in.OutcomeEvents {
+		return Result{}, invalid("outcome events without a unit must be 0-%d, the outcome events", in.OutcomeEvents)
+	}
 	arms, err := armsOf(in)
 	if err != nil {
 		return Result{}, err
@@ -194,9 +213,10 @@ func Analyze(in Input) (Result, error) {
 
 	res := Result{Alpha: alpha, SRM: sampleRatio(arms, in.WeightsBP)}
 	z := ZCritical(alpha)
-	var total int64
+	var total, conversions int64
 	for _, a := range arms {
 		total += a.Assigned
+		conversions += a.Conversions
 		r := ArmResult{Variant: a.Variant, Assigned: a.Assigned, Units: a.Units, Conversions: a.Conversions, RateCI: Wilson(a.Conversions, a.Units, z)}
 		if a.Units > 0 {
 			r.Rate = float64(a.Conversions) / float64(a.Units)
@@ -215,6 +235,11 @@ func Analyze(in Input) (Result, error) {
 		res.Comparisons = append(res.Comparisons, compare(c, t, cmpAlpha, cmpZ, in.MinSamplePerArm))
 	}
 
+	// A conversion is proof that events do name units, so it wins over a
+	// count of events read a moment apart from the arms.
+	unmeasurable := total > 0 && conversions == 0 &&
+		in.OutcomeEvents > 0 && in.OutcomeEventsWithoutUnit == in.OutcomeEvents
+
 	switch {
 	case res.SRM.Failed:
 		res.Verdict = VerdictSRMFailed
@@ -226,8 +251,18 @@ func Analyze(in Input) (Result, error) {
 		for i := range res.Comparisons {
 			res.Comparisons[i].Verdict, res.Comparisons[i].Reason = VerdictNoData, ""
 		}
+	case unmeasurable:
+		res.Verdict, res.Reason = VerdictInconclusive, ReasonOutcomeMissingUnit
 	default:
 		res.Verdict, res.Reason, res.Best = overall(res.Comparisons)
+	}
+	if unmeasurable {
+		// The zeros are not measurements: claim no rate and no difference,
+		// so a caller that knows nothing of the reason shows none either.
+		res.Comparisons = nil
+		for i := range res.Arms {
+			res.Arms[i].RateCI = Interval{0, 1}
+		}
 	}
 	return res, nil
 }

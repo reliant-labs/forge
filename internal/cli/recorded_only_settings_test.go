@@ -108,6 +108,39 @@ func TestRecordedOnlyNotes_EachSetting(t *testing.T) {
 	}
 }
 
+// The freeze checks run before the warning and may have asked the control plane
+// already (hostedStore.advertises). Their answer is the same list, so it
+// decides the warning too, without a second question.
+func TestRecordedOnlyNotes_ReadsTheListTheFreezeChecksFetched(t *testing.T) {
+	for _, tc := range recordedSettingCases {
+		for name, c := range map[string]struct {
+			features []string
+			want     []string
+		}{
+			"enforced":      {append(release.BundleDocFeatures(), tc.capability), nil},
+			"only recorded": {release.BundleDocFeatures(), []string{tc.want}},
+		} {
+			t.Run(tc.name+"/"+name, func(t *testing.T) {
+				caller := &capabilityCaller{answer: advertising(c.features...)}
+				store := &hostedStore{client: caller}
+				if _, err := store.advertises(context.Background(), release.CapabilityEnforcesDeployFreeze); err != nil {
+					t.Fatal(err)
+				}
+				if store.controlCaps == nil {
+					t.Fatal("the freeze check left controlCaps empty, so this test proves nothing")
+				}
+				got := recordedOnlyNotes(context.Background(), "prod", envLedger{Bindings: store, Hosted: true, Rendered: policyEntities(tc.enforce)})
+				if !slices.Equal(got, c.want) {
+					t.Errorf("notes = %q, want %q", got, c.want)
+				}
+				if caller.asked != 1 {
+					t.Errorf("GetCapabilities asked %d times, want 1", caller.asked)
+				}
+			})
+		}
+	}
+}
+
 // Several settings share one line, approvals keeps its own, and one the
 // control plane enforces drops out.
 func TestRecordedOnlyNotes_SeveralSettings(t *testing.T) {

@@ -370,6 +370,116 @@ func TestFieldOwnership_ForgeApplyRemovesOwnerlessFieldsOfACustomResource(t *tes
 	}
 }
 
+const gadgetCRD = `apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: gadgets.example.com}
+spec:
+  group: example.com
+  scope: Namespaced
+  names: {kind: Gadget, plural: gadgets, singular: gadget, listKind: GadgetList}
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            properties:
+              size: {type: integer}
+              legacy: {type: object, x-kubernetes-preserve-unknown-fields: true}
+              declared: {type: object, x-kubernetes-preserve-unknown-fields: true}
+              logging:
+                type: object
+                default: {level: {default: warn}}
+                properties:
+                  level:
+                    type: object
+                    default: {default: warn}
+                    additionalProperties: {type: string}
+`
+
+const gadget = `apiVersion: example.com/v1
+kind: Gadget
+metadata: {name: g, namespace: prod}
+spec: {size: 1}
+`
+
+// A default the server gives a whole map (a CustomResourceDefinition's
+// spec.conversion, a custom resource's spec.logging.level) is the server's: a
+// second apply asks for nothing the server refuses and takes nothing back.
+func TestFieldOwnership_ADefaultedMapIsNotTakenBack(t *testing.T) {
+	e := startOwnershipEnvtest(t)
+	e.kubectl(gadgetCRD, "apply", "--server-side", "-f", "-")
+	e.kubectl("", "wait", "--for=condition=Established", "--timeout=60s", "crd/gadgets.example.com")
+	e.kubectl(gadget, "apply", "--server-side", "-f", "-")
+	if e.get("gadget", "g")["spec"].(map[string]any)["logging"] == nil {
+		t.Fatal("setup: the server set no default")
+	}
+	for name, manifests := range map[string]string{"crd": gadgetCRD, "custom resource": gadget} {
+		var out bytes.Buffer
+		if err := convergeFieldOwnership(t.Context(), contextKubectl(e.kctx), ownershipNS, manifests, &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.Len() > 0 {
+			t.Errorf("%s: a converged object was reported:\n%s", name, out.String())
+		}
+	}
+}
+
+const emptyMapsV1 = `apiVersion: example.com/v1
+kind: Gadget
+metadata: {name: g, namespace: prod}
+spec: {size: 1, legacy: {nested: {a: x}}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: deny, namespace: prod, annotations: {example.com/legacy: x}}
+spec: {podSelector: {}, policyTypes: [Ingress]}
+`
+
+const emptyMapsV2 = `apiVersion: example.com/v1
+kind: Gadget
+metadata: {name: g, namespace: prod}
+spec: {size: 1, declared: {}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: deny, namespace: prod}
+spec: {podSelector: {}, policyTypes: [Ingress]}
+`
+
+// An ownerless field that is the last one of its map goes, and so does the
+// map. A map the manifest declares empty stays.
+func TestFieldOwnership_EmptiedMapsGoAndDeclaredEmptyMapsStay(t *testing.T) {
+	e := startOwnershipEnvtest(t)
+	e.kubectl(gadgetCRD, "apply", "--server-side", "-f", "-")
+	e.kubectl("", "wait", "--for=condition=Established", "--timeout=60s", "crd/gadgets.example.com")
+	e.kubectl(emptyMapsV1, "apply", "--server-side", "--field-manager=legacy-applier", "-f", "-")
+	e.forgeApply(emptyMapsV2)
+	e.dropManager("gadget", "g", "legacy-applier")
+	e.dropManager("networkpolicy", "deny", "legacy-applier")
+
+	e.forgeApply(emptyMapsV2)
+
+	spec := e.get("gadget", "g")["spec"].(map[string]any)
+	if left, ok := spec["legacy"]; ok {
+		t.Errorf("the ownerless map survived the apply: %v", left)
+	}
+	if d, ok := spec["declared"].(map[string]any); !ok || len(d) != 0 {
+		t.Errorf("declared = %v, want the declared empty map", spec["declared"])
+	}
+	policy := e.get("networkpolicy", "deny")
+	if a := policy["metadata"].(map[string]any)["annotations"]; a != nil {
+		t.Errorf("the ownerless annotation survived the apply: %v", a)
+	}
+	if sel, ok := policy["spec"].(map[string]any)["podSelector"].(map[string]any); !ok || len(sel) != 0 {
+		t.Errorf("podSelector = %v, want the declared empty selector", policy["spec"])
+	}
+}
+
 // An object annotated forge.dev/field-ownership: shared keeps other writers'
 // fields: forge converges only what it declares.
 func TestFieldOwnership_SharedObjectKeepsOtherWritersFields(t *testing.T) {

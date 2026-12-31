@@ -511,6 +511,30 @@ func deletePath(node any, p fieldpath.Path) any {
 	return l
 }
 
+// deleteEmptiedParents removes the maps that deleting p left empty and nobody
+// owns. An empty parent is not the object without the field: the server refuses
+// a CustomResourceDefinition with spec.conversion {}, and gives a field its
+// default only below a parent that has one of its own or is absent.
+func deleteEmptiedParents(node any, p fieldpath.Path, owned *fieldpath.Set) any {
+	for n := len(p) - 1; n > 0; n-- {
+		parent := p[:n]
+		cur := node
+		for _, pe := range parent {
+			v, _, ok := child(cur, pe)
+			if !ok {
+				return node
+			}
+			cur = v
+		}
+		m, isMap := cur.(map[string]any)
+		if !isMap || len(m) > 0 || parent[n-1].FieldName == nil || owned.Has(parent) {
+			return node
+		}
+		node = deletePath(node, parent)
+	}
+	return node
+}
+
 // jsonEqual compares two decoded JSON values by their encoding, so a
 // json.Number from kubectl's output and an int64 from a fieldpath key agree.
 func jsonEqual(a, b any) bool {
@@ -648,6 +672,7 @@ func trimmedDefaults(ctx context.Context, run kubectlRun, objs []liveObject, pro
 			var trimmed any = body
 			for _, p := range shallowest(ownerless) {
 				trimmed = deletePath(trimmed, p)
+				trimmed = deleteEmptiedParents(trimmed, p, pic.owned)
 			}
 			body = trimmed.(map[string]any)
 		}

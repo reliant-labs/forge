@@ -6697,6 +6697,7 @@ _render_helm_chart = lambda h: HelmChart -> any {
         "namespace_labels": h.namespace_labels if h.namespace_labels else None
         "namespace_annotations": h.namespace_annotations if h.namespace_annotations else None
         "prune": h.prune
+        "concurrent_clusters": True if h.concurrent_clusters else None
         "patches": h.patches if h.patches else None
     }
 }

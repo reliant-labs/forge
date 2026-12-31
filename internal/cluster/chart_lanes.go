@@ -1,11 +1,10 @@
 package cluster
 
-// Charts for different clusters are applied at the same time.
+// Charts for different clusters may opt into application at the same time.
 //
 // A lane is one cluster's charts, applied one after another in the order the
 // env declares them: a chart may need what an earlier one installed there.
-// Charts in different lanes share no API server, so neither can wait for the
-// other's CRDs, webhooks or controllers.
+// Concurrent charts must not depend on another lane's installations.
 //
 // Two kubectl contexts can name one cluster. The UID of its kube-system
 // namespace says so, and when it cannot be read every chart stays in one lane.
@@ -33,6 +32,11 @@ func chartLanes(ctx context.Context, primary string, charts []renderedChart) (la
 	}
 	if len(uids) < 2 {
 		return [][]int{one}, ""
+	}
+	for _, rc := range charts {
+		if !rc.spec.ConcurrentClusters {
+			return [][]int{one}, "cross-cluster concurrency requires every selected chart to opt in"
+		}
 	}
 	laneOf := map[string]int{}
 	for i, rc := range charts {

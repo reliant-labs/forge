@@ -788,6 +788,8 @@ type GRPCRouteEntity struct {
 // not an installer: there is no release, no `helm install`.
 type HelmChartEntity struct {
 	Name string `json:"name"`
+	// ConcurrentClusters opts into concurrent application across clusters.
+	ConcurrentClusters bool `json:"concurrent_clusters,omitempty"`
 	// Chart is the chart name for a repo chart; empty for an OCI chart.
 	Chart string `json:"chart,omitempty"`
 	// Repo is the chart-repo URL; mutually exclusive with OCI.

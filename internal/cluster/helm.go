@@ -73,6 +73,9 @@ import (
 // via the existing pinned-CRD machinery (internal/cli/dev_cluster_ingress.go),
 // keeping this package free of the templates/cache dependency.
 type HelmChartSpec struct {
+	// ConcurrentClusters opts into cross-cluster concurrency only when every
+	// selected chart opts in. False preserves the global declaration order.
+	ConcurrentClusters bool
 	// Name is the platform dep's NAME — the `--target` selector and the
 	// `app.kubernetes.io/name` stamped on every rendered manifest.
 	Name string

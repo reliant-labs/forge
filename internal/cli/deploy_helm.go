@@ -146,6 +146,7 @@ func helmChartSpecsFromEntities(ctx context.Context, charts []HelmChartEntity, d
 			Manifests: extra,
 			Cluster:   c.Cluster,
 
+			ConcurrentClusters:   c.ConcurrentClusters,
 			NamespaceLabels:      c.NamespaceLabels,
 			NamespaceAnnotations: c.NamespaceAnnotations,
 			Owner:                owner,

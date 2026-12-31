@@ -2,9 +2,26 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 )
+
+func TestHelmChartSpecs_ConcurrentClustersOptIn(t *testing.T) {
+	for _, raw := range []string{`{"name":"ordered"}`, `{"name":"ordered","concurrent_clusters":false}`, `{"name":"concurrent","concurrent_clusters":true}`} {
+		var chart HelmChartEntity
+		if err := json.Unmarshal([]byte(raw), &chart); err != nil {
+			t.Fatal(err)
+		}
+		specs, err := helmChartSpecsFromEntities(context.Background(), []HelmChartEntity{chart}, nil, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(specs) != 1 || specs[0].ConcurrentClusters != (chart.Name == "concurrent") {
+			t.Fatalf("%s: opt-in did not reach spec: %+v", raw, specs)
+		}
+	}
+}
 
 // A chart naming a cluster the env does not declare is an ERROR, not a
 // fallback to the primary.

@@ -728,7 +728,8 @@ func renderSelectedCharts(ctx context.Context, specs []HelmChartSpec) ([]rendere
 // where `rc.spec.Namespace` is read, so it is the seam a regression test has
 // to drive.
 //
-// Charts for different clusters are applied at the same time (chart_lanes.go).
+// Charts for different clusters are applied at the same time only when every
+// selected chart explicitly opts in (chart_lanes.go).
 func applyRenderedCharts(ctx context.Context, kctx string, charts []renderedChart, quiet bool) error {
 	// One id for this run's inventory writes (chart_prune.go): how a
 	// concurrent apply's merge tells an entry this run recorded from one it

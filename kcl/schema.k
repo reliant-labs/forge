@@ -6659,10 +6659,10 @@ schema HelmChart:
     default, and every existing declaration) means the env's primary
     cluster, so those renders and applies are unchanged.
 
-    ORDER HOLDS PER CLUSTER. Charts for one cluster are applied one after
-    another in the order the env lists them; charts for different clusters
-    are applied at the same time. A chart must not need something a chart
-    on another cluster installs in the same deploy.
+    ORDER HOLDS across all clusters by default. To apply different clusters
+    at the same time, set concurrent_clusters = True on EVERY selected chart.
+    With that opt-in, order holds per cluster only: charts must not depend
+    on anything another cluster's charts install in the same deploy.
 
     A forge.ClusterTarget is itself the declaration (its `cluster` is the
     kubectl context), so it needs no entry in `Bundle.clusters`. That is how
@@ -6796,6 +6796,8 @@ schema HelmChart:
     # forge.Manifests object instead.
     namespace_labels: {str: str} = {}
     namespace_annotations: {str: str} = {}
+    # All selected charts must opt in; otherwise global declaration order holds.
+    concurrent_clusters: bool = False
     # Whether a re-apply deletes the chart's objects that left the render
     # (PRUNING above). Meaningful for delivery 'bootstrap' only: a bundle
     # chart is pruned by whatever reconciles the bundle.

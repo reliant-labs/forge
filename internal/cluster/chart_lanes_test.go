@@ -75,7 +75,7 @@ func laneCharts(targets ...string) []renderedChart {
 	var charts []renderedChart
 	for _, target := range targets {
 		kctx, name, _ := strings.Cut(target, "/")
-		spec := HelmChartSpec{Name: name, Namespace: name, Owner: chartOwnerFixture, Prune: true}
+		spec := HelmChartSpec{Name: name, Namespace: name, Owner: chartOwnerFixture, Prune: true, ConcurrentClusters: true}
 		if kctx != "hub" {
 			spec.Cluster = kctx
 		}
@@ -186,6 +186,39 @@ func TestApplyRenderedCharts_ClustersAtTheSameTime(t *testing.T) {
 	}
 }
 
+// Existing and partially opted-in declarations retain global order, including
+// a consumer on one cluster following its remote dependency on another.
+func TestApplyRenderedCharts_CrossClusterConcurrencyRequiresEveryChart(t *testing.T) {
+	for _, optIn := range [][]bool{{false, false, false}, {true, false, true}, {false, true, true}, {true, true, false}} {
+		t.Run(fmt.Sprint(optIn), func(t *testing.T) {
+			f := newLaneFixture(t, "uid-hub", "uid-daemon", "")
+			charts := laneCharts("hub/a1", "daemon/b1", "hub/a2")
+			for i := range charts {
+				charts[i].spec.ConcurrentClusters = optIn[i]
+			}
+			printed, err := f.apply(charts)
+			if err != nil {
+				t.Fatalf("applyRenderedCharts: %v\n%s", err, printed)
+			}
+			if got, want := f.applied(""), []string{"a1", "b1", "a2"}; !slices.Equal(got, want) {
+				t.Errorf("applied %v, want %v", got, want)
+			}
+			if strings.Contains(printed, "at the same time") {
+				t.Errorf("charts ran concurrently without unanimous opt-in:\n%s", printed)
+			}
+		})
+	}
+}
+
+func TestChartLanes_DefaultDoesNotProbeClusters(t *testing.T) {
+	charts := laneCharts("hub/a1", "daemon/b1", "hub/a2")
+	charts[1].spec.ConcurrentClusters = false
+	lanes, why := chartLanes(context.Background(), "hub", charts)
+	if len(lanes) != 1 || !slices.Equal(lanes[0], []int{0, 1, 2}) || !strings.Contains(why, "opt in") {
+		t.Fatalf("lanes = %v, reason = %q; want declared order without cluster probes", lanes, why)
+	}
+}
+
 // Two contexts for one cluster, or a cluster that does not say which one it
 // is: every chart goes one after another in the declared order.
 func TestApplyRenderedCharts_OneLaneUnlessTheClustersDiffer(t *testing.T) {
@@ -251,8 +284,8 @@ func TestApplyRenderedCharts_FailureIsAnnouncedBeforeItsTurn(t *testing.T) {
 	const line = `"b1" on "daemon" failed; its output follows below`
 	f := newLaneFixture(t, "uid-hub", "uid-daemon", `
   case $ns in
-  a1) await_line '`+line+`' ;;
-  b1) echo "error: b1 is refused" >&2; exit 1 ;;
+  a1) : > "$LANES/a1-started"; await_line '`+line+`' ;;
+  b1) await a1-started; echo "error: b1 is refused" >&2; exit 1 ;;
   esac`)
 	printed, err := f.apply(laneCharts("hub/a1", "daemon/b1"))
 	if err == nil {

@@ -492,6 +492,15 @@ jobs:
             echo
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Install pinned adopted workspace fixture dependencies
+        # This fixture executes protoc-gen-es and tsc directly, and resolves
+        # the built runtime's package exports. Do not depend on another test
+        # doing an npm install (the npm overlay prepares the runtime lazily).
+        run: |
+          if grep -Fxq 'TestE2ENightlyImportedWorkspaceAdoptedVite' "$SHARD_OUT/shard-tests.txt"; then
+            npm ci --prefix web-runtime --no-audit --no-fund
+          fi
+
       # No hand-written -run. The regex is the shard's planned list,
       # anchored so a name cannot match a longer one.
       #

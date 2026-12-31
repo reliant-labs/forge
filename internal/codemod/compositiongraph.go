@@ -17,6 +17,7 @@ import (
 	"golang.org/x/tools/go/ast/astutil"
 	"golang.org/x/tools/imports"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/codegen"
 )
@@ -238,7 +239,7 @@ func runCompositionGraph(dir string, opts Options) (Report, error) {
 	for _, rel := range writes {
 		dst := filepath.Join(dir, filepath.FromSlash(rel))
 		if p.files[rel] == nil {
-			if err := os.WriteFile(dst, p.writes[rel], 0o644); err != nil {
+			if err := atomicfile.WriteFile(dst, p.writes[rel], 0o644); err != nil {
 				return Report{}, err
 			}
 			continue

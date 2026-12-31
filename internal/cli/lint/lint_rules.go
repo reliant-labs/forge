@@ -132,6 +132,8 @@ func gradableRules() []string {
 		RuleChangesSourceConflict,
 		// auth scaffold
 		ruleOpenSignup, ruleIdentityMethods, ruleUnprovenSignup, ruleUnprovenSignupDefault, ruleAuthRequiredNoSignIn,
+		// a delivery_policy block forge does not record
+		rulePolicyBlockNotRecorded,
 		// secrets
 		secrets.RuleClusterKind, secrets.RuleESPolicy, secrets.RuleKeyCoverage, secrets.RuleUnreferenced,
 		secrets.RuleImmutablePin, secrets.RuleOutOfBandReason, secrets.RuleWildcardRead, secrets.RuleEscrow,

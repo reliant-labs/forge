@@ -335,6 +335,11 @@ func generateFrontendFiles(root, modulePath, projectName, frontendName string, a
 		if opts.Workspaces && file.Rel == "pnpm-workspace.yaml.tmpl" {
 			continue
 		}
+		// Dockerfile-specific ignores override the context's .dockerignore.
+		// Only workspace images use the root-context ignore file.
+		if !opts.Workspaces && file.Rel == "Dockerfile.dockerignore" {
+			continue
+		}
 		// The runtime ships the dev-log receiver once the floor admits it.
 		if data.DevLogFromRuntime && file.Rel == inlinedDevLogPlugin {
 			continue

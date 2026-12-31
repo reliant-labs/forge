@@ -283,7 +283,9 @@ The --json document (fields are stable under the schema name):
   warnings      source files the op index could not read or parse (their
                 ops are missing)
   statements    the compiled query, with --explain
-  suggested     next commands: the busiest changed rpc's traces, the ops view
+  suggested     next commands: whether a removed rpc is still called
+                (removed-rpcs, a verdict), the busiest changed rpc's traces,
+                the ops view
 
 ` + obsBlastRadiusSchema.Help(),
 		Args: cobra.RangeArgs(0, 1),
@@ -632,6 +634,13 @@ func (doc *obsBlastRadiusDoc) finish(env string) {
 	}
 	doc.Summary = s
 	doc.Suggested = blastRadiusSuggestions(env, doc.Ops)
+	if env != "" && slices.ContainsFunc(doc.Ops, func(op obsBROpDoc) bool { return op.Removed && op.Kind == opindex.KindRPC }) {
+		argv := []string{"forge", "obs", "removed-rpcs", env, "--base", doc.BaseRef}
+		if doc.HeadSHA != "" {
+			argv = append(argv, "--head", doc.HeadRef)
+		}
+		doc.Suggested = obsout.Suggest(append([]string{obsout.Command(argv...)}, doc.Suggested...)...)
+	}
 }
 
 // blastRadiusSuggestions are the traces of the busiest changed rpc and the

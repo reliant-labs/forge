@@ -21,7 +21,9 @@ func (c errCaller) Call(context.Context, string, any, any) error { return c.err 
 // obsParityVerbs is every `forge obs` verb that prints a --json document, with
 // the arguments it needs to get past argument validation. blast-radius is not
 // here: its telemetry only weighs the answer, so every telemetry class below
-// exits 0 for it; obs_blast_radius_test.go holds its own parity tests.
+// exits 0 for it; obs_blast_radius_test.go holds its own parity tests. Nor is
+// removed-rpcs: it answers every telemetry class with a cannot_tell document
+// and exit 2; obs_removed_rpcs_test.go holds those.
 var obsParityVerbs = []struct {
 	name string
 	args []string

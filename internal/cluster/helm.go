@@ -59,6 +59,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -293,19 +294,60 @@ func helmTemplate(ctx context.Context, spec HelmChartSpec) (string, error) {
 	// The chart ref is the positional argument; append last.
 	args = append(args, chartRef)
 
-	var lastErr error
-	var lastStderr string
-	for attempt := 1; attempt <= helmTemplateAttempts; attempt++ {
-		cmd := exec.CommandContext(ctx, "helm", args...)
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout = &stdout
-		cmd.Stderr = &stderr
-		err := cmd.Run()
-		if err == nil {
-			return stripHelmOCIStatus(stdout.String()), nil
+	out, stderr, err := runHelmTemplate(ctx, spec, args, helmTemplateAttempts)
+	if err != nil {
+		return "", fmt.Errorf("helm template %s (%s@%s): %w\n%s",
+			spec.Name, chartRef, spec.Version, err, stderr)
+	}
+	return out, nil
+}
+
+// runHelmTemplate runs helm with args and returns the rendered stream, or
+// what helm said when it failed. attempts bounds the runs of a chart fetch
+// that dies in transfer.
+//
+// A MISSING INDEX OF SOME OTHER REPOSITORY. For `--repo <url>`, helm finds the
+// chart at that URL and then still looks through the cached index of every
+// repository in this machine's list, for credentials that go with it. One
+// entry whose index is not cached (a cleared cache, a runner that restores
+// only the config) fails the chart, whichever repository it belongs to. Such
+// a run is repeated once without the list. Only then: a chart whose archive
+// needs credentials from the list renders with it.
+//
+// Helm before 3.10 reports that state as a failed download, which it cannot be
+// told apart from, so it stays an error there.
+func runHelmTemplate(ctx context.Context, spec HelmChartSpec, args []string, attempts int) (out, stderr string, err error) {
+	var env []string // nil: this process's own
+	withList := ""   // what helm said when it ran with the list
+	var repoConfigDir string
+	defer func() {
+		if repoConfigDir != "" {
+			_ = os.RemoveAll(repoConfigDir)
 		}
-		lastErr, lastStderr = err, stderr.String()
-		if !transientChartFetchFailure(lastStderr) || attempt == helmTemplateAttempts {
+	}()
+	for attempt := 1; ; attempt++ {
+		cmd := exec.CommandContext(ctx, "helm", args...)
+		cmd.Env = env
+		var stdout, errOut bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &errOut
+		err = cmd.Run()
+		if err == nil {
+			return stripHelmOCIStatus(stdout.String()), "", nil
+		}
+		stderr = errOut.String()
+		if env == nil && spec.OCI == "" && strings.Contains(stderr, missingRepoIndexSignature) {
+			dir, terr := os.MkdirTemp("", "forge-helm-")
+			if terr != nil {
+				return "", stderr, err
+			}
+			repoConfigDir = dir
+			// Helm reads a list that does not exist as an empty one.
+			env = append(os.Environ(), "HELM_REPOSITORY_CONFIG="+filepath.Join(dir, "repositories.yaml"))
+			withList = stderr
+			attempt--
+			continue
+		}
+		if !transientChartFetchFailure(stderr) || attempt >= attempts {
 			break
 		}
 		// The chart is REMOTE, so rendering it is a network operation, and a
@@ -314,16 +356,25 @@ func helmTemplate(ctx context.Context, spec HelmChartSpec) (string, error) {
 		// one attempt in three and succeeded on the next — without a retry that
 		// makes an unrelated deploy fail at random.
 		fmt.Printf("  helm %s: chart fetch failed mid-transfer (%s) — retrying (%d/%d)\n",
-			spec.Name, firstLine(lastStderr), attempt, helmTemplateAttempts)
+			spec.Name, firstLine(stderr), attempt, attempts)
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return "", stderr, ctx.Err()
 		case <-time.After(helmTemplateRetryDelay):
 		}
 	}
-	return "", fmt.Errorf("helm template %s (%s@%s): %w\n%s",
-		spec.Name, chartRef, spec.Version, lastErr, lastStderr)
+	if withList != "" {
+		stderr = strings.TrimSpace(withList) + "\n" +
+			"Without this machine's helm repository list it failed too:\n" + strings.TrimSpace(stderr) + "\n" +
+			"For the first error, run `helm repo update`. If it still names an index file, `helm repo remove <name>` takes that " +
+			"entry off the list; this changes only this machine's list, not the repository.\n"
+	}
+	return "", stderr, err
 }
+
+// missingRepoIndexSignature is helm's error (3.10 and later) for a listed
+// repository without a cached index.
+const missingRepoIndexSignature = "no cached repo found"
 
 // helmTemplateAttempts / helmTemplateRetryDelay bound the retry for a chart
 // pull that failed in TRANSFER. Vars so tests can shorten them.
@@ -887,15 +938,12 @@ func helmTemplateIncludeCRDs(ctx context.Context, spec HelmChartSpec) (string, e
 	}
 	args = append(args, chartRef)
 
-	cmd := exec.CommandContext(ctx, "helm", args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	out, stderr, err := runHelmTemplate(ctx, spec, args, 1)
+	if err != nil {
 		return "", fmt.Errorf("helm template --include-crds %s (%s@%s): %w\n%s",
-			spec.Name, chartRef, spec.Version, err, stderr.String())
+			spec.Name, chartRef, spec.Version, err, stderr)
 	}
-	return stripHelmOCIStatus(stdout.String()), nil
+	return out, nil
 }
 
 // stampAppLabel stamps the chart's NAME onto every document in a

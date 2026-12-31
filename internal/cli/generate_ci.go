@@ -93,11 +93,12 @@ func generateCIWorkflows(root string, cfg *config.ProjectConfig, _ *generator.Fi
 
 // ciInputs gathers what only a live project's KCL can answer: the frontends,
 // which envs are hosted (release.yml + forge-deploy are scaffolded for
-// those, and deploy.yml leaves them to it), and which of those build a Go
-// binary to profile (pgo-refresh.yml pulls one of them).
+// those, and deploy.yml leaves them to it), which of those build a Go binary
+// to profile (pgo-refresh.yml pulls one of them), and which serve the
+// project's rpcs (proto-breaking.yml asks one of them).
 func ciInputs(root string, cfg *config.ProjectConfig) generator.CIInputs {
 	topo := discoverCIHostedEnvs(root)
-	return generator.CIInputs{Frontends: ciFrontends(root, cfg), HostedEnvs: topo.Hosted, MixedEnvs: topo.Mixed, PGOEnvs: topo.PGO}
+	return generator.CIInputs{Frontends: ciFrontends(root, cfg), HostedEnvs: topo.Hosted, MixedEnvs: topo.Mixed, PGOEnvs: topo.PGO, RPCEnvs: topo.RPC}
 }
 
 // ciFrontends is the frontend list CI drives a Node toolchain for:

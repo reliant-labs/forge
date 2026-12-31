@@ -258,7 +258,9 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	// reason: ahead of both promotion paths and of any plan shown as
 	// approvable. The writing backend judges again under its lock; this is
 	// the refusal before anything is built or confirmed (floor.go).
-	floorVerdict, floorTarget, err := checkDeployFloors(ctx, progressWriter(opts.JSON), projectDir, env, version, ledger, opts.Git, opts.RaiseFloorReason)
+	floorCtx, floorSpan := startUpSpan(ctx, "rollback-floors")
+	floorVerdict, floorTarget, err := checkDeployFloors(floorCtx, progressWriter(opts.JSON), projectDir, env, version, ledger, opts.Git, opts.RaiseFloorReason)
+	floorSpan.end(err)
 	if err != nil {
 		return err
 	}
@@ -289,10 +291,13 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	if err != nil {
 		return err
 	}
-	pgoNote := checkReleasePGO(ctx, projectDir, env, version, ledger.Releases)
+	pgoCtx, pgoSpan := startUpSpan(ctx, "pgo-check")
+	pgoNote := checkReleasePGO(pgoCtx, projectDir, env, version, ledger.Releases)
+	pgoSpan.end(nil)
 	if pgoNote != "" {
 		fmt.Fprintf(progressWriter(opts.JSON), "[deploy] WARNING: %s\n", pgoNote)
 	}
+	recordedNote := warnRecordedOnly(ctx, progressWriter(opts.JSON), env, ledger)
 	gates = append(gates, policy.Gates...)
 	opts.policyGates = policy.Gates
 	opts.freezeCheck = policy.FreezeCheck
@@ -302,11 +307,15 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	// A read, so it runs for --plan / --plan-only too: a release whose hosted
 	// images cannot run on the platform's nodes is refused before any plan
 	// is shown as approvable.
-	if err := checkReleaseHostedPlatforms(ctx, progressWriter(opts.JSON), projectDir, env, version, ledger.Releases); err != nil {
+	platformCtx, platformSpan := startUpSpan(ctx, "hosted-platforms")
+	err = checkReleaseHostedPlatforms(platformCtx, progressWriter(opts.JSON), projectDir, env, version, ledger.Releases)
+	platformSpan.end(err)
+	if err != nil {
 		return err
 	}
 
-	plan, err := computePromotePlan(ctx, promotePlanOptions{
+	planCtx, planSpan := startUpSpan(ctx, "change-set")
+	plan, err := computePromotePlan(planCtx, promotePlanOptions{
 		Env:        env,
 		Version:    version,
 		ProjectDir: projectDir,
@@ -319,6 +328,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 		Scope:  opts.Targets,
 		Ledger: ledger,
 	})
+	planSpan.end(err)
 	if err != nil {
 		return err
 	}
@@ -334,13 +344,16 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	plan.DryRun = opts.DryRun
 	plan.SourceNote = source.Note
 	plan.PGONote = pgoNote
+	plan.DeliveryPolicyNote = recordedNote
 	// The §8.6 plan rides the document, so --json carries the digest a
 	// two-stage pipeline passes to --approve and the codes it passes to
 	// --acknowledge-destructive.
 	plan.DeployPlan = opts.DeployPlan
 	plan.Capacity = opts.Capacity
 	plan.Floor = floorVerdict
-	plan.Vulnerabilities = hostedVulnPlan(ctx, ledger, plan.Target.Release)
+	vulnCtx, vulnSpan := startUpSpan(ctx, "vulnerabilities")
+	plan.Vulnerabilities = hostedVulnPlan(vulnCtx, ledger, plan.Target.Release)
+	vulnSpan.end(nil)
 	plan.Evals = policy.Evals
 	guard := guardFor(plan, opts.ExpectCurrent, opts.Supersede)
 	guard.Target, guard.RaiseFloorReason = floorTarget, opts.RaiseFloorReason
@@ -598,7 +611,9 @@ func preflightFollow(ctx context.Context, env, version, projectDir string, ledge
 	}
 	// What the env's control plane will converge of this deploy. See
 	// deploy_promote_unpublished.go.
-	converges, err := hostedConvergencePreflight(ctx, env, ledger, follow)
+	convergeCtx, convergeSpan := startUpSpan(ctx, "convergence")
+	converges, err := hostedConvergencePreflight(convergeCtx, env, ledger, follow)
+	convergeSpan.end(err)
 	plan.Converges = converges
 	if err != nil {
 		return err

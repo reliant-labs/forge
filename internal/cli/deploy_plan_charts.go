@@ -36,7 +36,9 @@ var observeDeployCharts = func(ctx context.Context, projectDir, env string, targ
 	// What the apply's owned-object prune would delete (owned_prune.go): the
 	// env's own objects, not a chart's, but an effect of the same apply that no
 	// bundle diff shows, so it rides the same section of the plan.
-	pruned := observeOwnedPrune(ctx, projectDir, env, project, targets, entities)
+	pruneCtx, pruneSpan := startUpSpan(ctx, "owned-prune")
+	pruned := observeOwnedPrune(pruneCtx, projectDir, env, project, targets, entities)
+	pruneSpan.end(nil)
 	if entities == nil || len(selectedHelmChartEntities(entities.HelmCharts, targets)) == 0 {
 		return pruned
 	}
@@ -89,7 +91,9 @@ func observeOwnedPrune(ctx context.Context, projectDir, env, project string, tar
 	if owner == "" || len(targets) > 0 || entities == nil {
 		return release.ChartPlan{}
 	}
-	desired, err := renderedObjectsByCluster(ctx, projectDir, env, entities)
+	renderCtx, renderSpan := startUpSpan(ctx, "render")
+	desired, err := renderedObjectsByCluster(renderCtx, projectDir, env, entities)
+	renderSpan.end(err)
 	if err != nil {
 		return release.ChartPlan{PruneUnplanned: err.Error()}
 	}

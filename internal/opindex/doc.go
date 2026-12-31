@@ -88,6 +88,16 @@
 // [Mapping.Truncated] says when the range held more. [MergeBase] resolves a
 // branch's fork point, the usual base.
 //
+// # RPCs a diff removes
+//
+// [DiffRPCs] is the static half of `forge obs removed-rpcs`. It compares the
+// rpcs two trees declare, never the commits between them, because a gate may
+// not miss one: a commit walk stops at release.MaxRangeCommits, reports an rpc
+// the branch itself added and dropped, and does not see an rpc renamed by its
+// `service` or `package` line, whose own lines did not change. Each side is
+// indexed with [Build], a revision from a scratch copy of its proto/ and
+// internal/handlers/.
+//
 // # Limitations
 //
 //   - The ops and call graphs are those of the working tree [Build] read. A

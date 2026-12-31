@@ -32,10 +32,9 @@ func TestImportedWorkspacePipelineRequiresOwnedSeam(t *testing.T) {
 	}
 }
 
-func TestImportedWorkspacePipelineStillRefusesExistingUnprovenSeam(t *testing.T) {
+func TestImportedWorkspacePipelineRefusesScaffoldedFrontend(t *testing.T) {
 	resetCleanupRunState(t)
 	dir, cfg, _ := importedHooksFixture(t)
-	cfg.Frontends[0].Adopted = true
 	ws := cfg.WithFrontendWorkspaces(true)
 	seam := filepath.Join(dir, "frontends/web/src/lib/connect.ts")
 	const content = "// owned, but existence alone does not establish compatibility\n"

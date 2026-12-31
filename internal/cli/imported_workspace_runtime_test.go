@@ -12,9 +12,8 @@ import (
 )
 
 // TestImportedWorkspaceRuntime exercises the real Buf descriptor and TS
-// generators and generated hooks against the checkout's runtime. The workspace
-// guard remains in force, so the positive case tests the lower-level emitter;
-// separate tests exercise the hooks pipeline's rejection.
+// generators and generated hooks against the checkout's runtime. It drives the
+// hooks pipeline twice and compiles the emitted production modules.
 // Run npm ci in web-runtime before running this integration test; its pinned
 // protoc-gen-es and Vitest make the fixture independent of another checkout.
 func TestImportedWorkspaceRuntime(t *testing.T) {
@@ -62,22 +61,13 @@ service FooService { rpc GetThing(GetThingRequest) returns (GetThingResponse); }
 	if err != nil {
 		t.Fatal(err)
 	}
-	imported, err := extractImportedServices(dir, "other")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fe := config.FrontendConfig{Name: "web", Type: "vite-spa"}.WithDir("frontends/web")
+	imp := config.ImportedHooks{ProtoRoot: "other", GenDir: "other", Services: []string{"other.v1.FooService"}}
+	fe := config.FrontendConfig{Name: "web", Type: "vite-spa", Adopted: true, ImportedHooks: []config.ImportedHooks{imp}}.WithDir("frontends/web")
 	cfg := (&config.ProjectConfig{Name: "myapp", Frontends: []config.FrontendConfig{fe}}).WithFrontendWorkspaces(true)
-	// Real workspace project hooks, with the project API module mapped to the
-	// generated own descriptor in the Vitest config below.
+	// Establish shared project hooks before capturing the owned barrel.
 	if err := generateFrontendHooks(&cfg, own, dir, nil); err != nil {
 		t.Fatal(err)
 	}
-	tmpl, err := parseHooksTemplate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	imp := config.ImportedHooks{ProtoRoot: "other", GenDir: "other", Services: []string{"other.v1.FooService"}}
 	local := "frontends/web/src/hooks/other"
 	starter := filepath.Join(dir, local, "foo-service-hooks.test.tsx")
 	writeHookFixture(t, starter, "// app-owned starter; never replace\n")
@@ -90,9 +80,25 @@ service FooService { rpc GetThing(GetThingRequest) returns (GetThingResponse); }
 	if err != nil {
 		t.Fatal(err)
 	}
+	var generatedBefore string
 	for i := 0; i < 2; i++ {
-		if _, err := writeImportedHookFiles(tmpl, fe, imp, imported, dir, local, nil); err != nil {
+		if err := stepFrontendHooks(&pipelineContext{Cfg: &cfg, Services: own, ProjectDir: dir, Strict: true}); err != nil {
 			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "frontends/web/src/hooks/index.ts")); !os.IsNotExist(err) {
+			t.Fatalf("unexpected local barrel: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "packages/hooks/src/generated/other")); !os.IsNotExist(err) {
+			t.Fatalf("imported hooks entered shared package: %v", err)
+		}
+		generated, err := os.ReadFile(filepath.Join(dir, local, "foo-service-hooks_gen.ts"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			generatedBefore = string(generated)
+		} else if string(generated) != generatedBefore {
+			t.Fatal("generated hooks changed on second run")
 		}
 		for p, want := range map[string]string{starter: "// app-owned starter; never replace\n", seam: runtimeFixtureConnect, testSeam: "// app-owned test seam\n", barrel: string(barrelBefore)} {
 			got, err := os.ReadFile(p)
@@ -118,6 +124,18 @@ export default defineConfig({resolve:{alias:{
 	if err := os.Symlink(filepath.Join(runtimeDir, "node_modules"), filepath.Join(dir, "node_modules")); err != nil {
 		t.Fatal(err)
 	}
+	writeHookFixture(t, filepath.Join(dir, "tsconfig.json"), `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","strict":true,"skipLibCheck":true,"jsx":"react-jsx","baseUrl":".","paths":{"@/*":["frontends/web/src/*"],"@myapp/api/*":["frontends/web/src/gen/own/*"],"@reliantlabs/forge-web-runtime/service-hooks":["RUNTIME/src/service-hooks.ts"],"@reliantlabs/forge-web-runtime/transport-scope":["RUNTIME/src/transport-scope.tsx"]}},"include":["frontends/web/src/lib/connect.ts","frontends/web/src/hooks/other/*_gen.ts","packages/hooks/src/**/*.ts"]}`)
+	tsconfig := filepath.Join(dir, "tsconfig.json")
+	configBytes, err := os.ReadFile(tsconfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeHookFixture(t, tsconfig, strings.ReplaceAll(string(configBytes), "RUNTIME", filepath.ToSlash(runtimeDir)))
+	tsc := exec.Command(filepath.Join(runtimeDir, "node_modules/.bin/tsc"), "--noEmit", "-p", tsconfig)
+	tsc.Dir = dir
+	if b, err := tsc.CombinedOutput(); err != nil {
+		t.Fatalf("production hook typecheck: %v\n%s", err, b)
+	}
 	cmd := exec.Command(vitest, "run", "fixture.test.tsx")
 	cmd.Dir = dir
 	if b, err := cmd.CombinedOutput(); err != nil {
@@ -125,23 +143,23 @@ export default defineConfig({resolve:{alias:{
 	}
 }
 
-const runtimeFixtureConnect = `import { createClient } from "@connectrpc/connect";
-import { create } from "@bufbuild/protobuf";
+const runtimeFixtureConnect = `import { createClient, type Client, type Transport } from "@connectrpc/connect";
+import { create, type DescService, type MessageInitShape } from "@bufbuild/protobuf";
 export const calls: string[] = [];
-function transport(expected: string, name: string) {
+function transport(expected: string, name: string): Transport {
  return {
-  async unary(method: any, signal: any, timeout: any, header: any, message: any) {
+  async unary(method) {
    const fqn = method.parent.typeName; calls.push(fqn);
    if (fqn !== expected) throw new Error("wrong transport: " + fqn);
-   return {stream:false, service:method.parent, method, header:new Headers(), trailer:new Headers(), message:create(method.output,{name})};
+   return {stream:false, service:method.parent, method, header:new Headers(), trailer:new Headers(), message:create(method.output,{name} as unknown as MessageInitShape<typeof method.output>)};
   },
   async stream() { throw new Error("unexpected stream"); }
- } as any;
+ };
 }
 const project = transport("app.v1.FooService", "project");
 const imported = transport("other.v1.FooService", "imported");
-export function projectClient(service: any): any { return connectClient(service); }
-export function connectClient(service: any): any {
+export function projectClient<S extends DescService>(service: S): Client<S> { return connectClient(service); }
+export function connectClient<S extends DescService>(service: S): Client<S> {
  if (service.typeName === "app.v1.FooService") return createClient(service, project);
  if (service.typeName === "other.v1.FooService") return createClient(service, imported);
  throw new Error("unknown service: " + service.typeName);

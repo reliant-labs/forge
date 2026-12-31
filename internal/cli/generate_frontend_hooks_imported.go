@@ -71,31 +71,32 @@ func generateImportedFrontendHooks(cfg *config.ProjectConfig, projectDir string,
 		return nil
 	}
 	if cfg.IsFrontendWorkspacesEnabled() {
-		// Do not scaffold a project-origin fallback for an imported service.
-		// Existence is only a prerequisite, not proof of a compatible export
-		// or correct routing: the workspace guard remains in force below.
+		// Preflight every frontend before emitting anything. A declared import is
+		// an app-owned routing contract, never permission to invent an origin.
 		for _, fe := range cfg.Frontends {
-			if !fe.Adopted || len(fe.ImportedHooks) == 0 || !isHookFrontendType(fe.Type) {
+			if len(fe.ImportedHooks) == 0 {
 				continue
 			}
 			feDir, ok := fe.Dir(projectDir)
 			if !ok || skipExcludedDir(projectDir, filepath.Join(feDir, "src", "hooks")) {
 				continue
 			}
-			seam := filepath.Join(projectDir, feDir, "src", "lib", "connect.ts")
+			if !fe.Adopted || !strings.EqualFold(fe.Type, "vite-spa") {
+				return fmt.Errorf("package.json forge.imported_hooks is not supported with frontend workspaces for frontend %s: only adopted Vite frontends are supported", fe.Name)
+			}
+			seamRel := filepath.Join(feDir, "src", "lib", "connect.ts")
+			seam := filepath.Join(projectDir, seamRel)
 			info, err := os.Stat(seam)
 			if err != nil {
 				if !os.IsNotExist(err) {
-					return fmt.Errorf("frontend %s: inspect owned connect seam %s: %w", fe.Name, seam, err)
+					return fmt.Errorf("frontend %s: inspect owned connect seam %s: %w", fe.Name, filepath.ToSlash(seamRel), err)
 				}
-				return fmt.Errorf("frontend %s: imported_hooks requires an existing owned %s exporting connectClient and routing each imported service to its own origin; forge will not invent an origin (workspace support is not yet enabled)", fe.Name, filepath.ToSlash(filepath.Join(feDir, "src", "lib", "connect.ts")))
+				return fmt.Errorf("frontend %s: imported_hooks requires an existing owned %s exporting connectClient and routing each imported service to its own origin; forge will not invent an origin", fe.Name, filepath.ToSlash(filepath.Join(feDir, "src", "lib", "connect.ts")))
 			}
 			if !info.Mode().IsRegular() {
-				return fmt.Errorf("frontend %s: owned connect seam %s must be a regular file exporting connectClient; forge will not invent an origin", fe.Name, seam)
+				return fmt.Errorf("frontend %s: owned connect seam %s must be a regular file exporting connectClient; forge will not invent an origin", fe.Name, filepath.ToSlash(seamRel))
 			}
 		}
-		return fmt.Errorf("package.json forge.imported_hooks is not supported with frontend workspaces " +
-			"(the shared packages/hooks package): remove imported_hooks, or turn the workspaces layout off")
 	}
 	tmpl, err := parseHooksTemplate()
 	if err != nil {
@@ -130,12 +131,15 @@ func generateImportedFrontendHooks(cfg *config.ProjectConfig, projectDir string,
 			if skipExcludedDir(projectDir, subRel) {
 				continue
 			}
-			n, err := writeImportedHookFiles(tmpl, fe, imp, services, projectDir, subRel, cs)
+			n, err := writeImportedHookFiles(tmpl, fe, imp, services, projectDir, subRel, cs, !cfg.IsFrontendWorkspacesEnabled())
 			if err != nil {
 				return err
 			}
 			fmt.Printf("  ✅ Generated %d imported hook file(s) for frontend %s (%s → %s/)\n",
 				n, fe.Name, imp.ProtoRoot, filepath.ToSlash(subRel))
+			if cfg.IsFrontendWorkspacesEnabled() && n > 0 {
+				fmt.Printf("  ℹ️  frontend %s: imported starter tests are not scaffolded in adopted workspaces; write app-owned tests using your own transport and test utilities\n", fe.Name)
+			}
 		}
 	}
 	return nil
@@ -144,7 +148,7 @@ func generateImportedFrontendHooks(cfg *config.ProjectConfig, projectDir string,
 // writeImportedHookFiles renders and writes the hooks of every allowlisted
 // service of one imported module into subRel (project-relative), returning
 // how many files it wrote.
-func writeImportedHookFiles(tmpl *template.Template, fe config.FrontendConfig, imp config.ImportedHooks, services []codegen.ServiceDef, projectDir, subRel string, cs *checksums.FileChecksums) (int, error) {
+func writeImportedHookFiles(tmpl *template.Template, fe config.FrontendConfig, imp config.ImportedHooks, services []codegen.ServiceDef, projectDir, subRel string, cs *checksums.FileChecksums, starterTests bool) (int, error) {
 	subDir := filepath.Join(projectDir, subRel)
 	n := 0
 	for _, svc := range services {
@@ -171,7 +175,7 @@ func writeImportedHookFiles(tmpl *template.Template, fe config.FrontendConfig, i
 		if _, err := checksums.WriteGeneratedFile(projectDir, outRel, buf.Bytes(), cs, true); err != nil {
 			return n, fmt.Errorf("write hooks file %s: %w", outRel, err)
 		}
-		if isWebFrontendType(fe.Type) {
+		if starterTests && isWebFrontendType(fe.Type) {
 			if err := writeHookStarterTest(subDir, fileName, svc, data); err != nil {
 				return n, fmt.Errorf("write hook starter test for %s: %w", qualifiedServiceName(svc), err)
 			}

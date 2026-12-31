@@ -137,6 +137,11 @@ func TestConfigProtoPackage_MovesTheLegacyLayout(t *testing.T) {
 		t.Errorf("buf.yaml's ignore of the config tree not moved:\n%s", buf)
 	}
 
+	for _, removed := range []string{"gen/config/v1/config.pb.go", "web/src/gen/config/v1/config_pb.ts"} {
+		if !strings.Contains(strings.Join(dry.Rewrites, "\n"), removed+": stale generated output") {
+			t.Errorf("the dry run does not name %s, which goes:\n%s", removed, strings.Join(dry.Rewrites, "\n"))
+		}
+	}
 	for _, gone := range []string{"proto/config", "gen/config", "web/src/gen/config"} {
 		if _, err := os.Stat(filepath.Join(dir, gone)); !os.IsNotExist(err) {
 			t.Errorf("%s still exists after the move", gone)

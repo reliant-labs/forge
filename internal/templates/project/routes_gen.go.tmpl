@@ -47,19 +47,31 @@
 package app
 
 import (
+{{- if .Audiences}}
 	"fmt"
+{{- end}}
+{{- if or .Services .Audiences}}
 	"log/slog"
+{{- end}}
+{{- if .Audiences}}
 	"strings"
+{{- end}}
 {{- else}}
 // The Mount<Svc> methods are the same per-service mounts, for a route set of
 // your own (serverkit.RoutesFunc).{{if not .Mixed}} Inventory is data only, for introspection.{{end}}
 package app
 
 import (
+{{- if .Audiences}}
 	"fmt"
+{{- end}}
+{{- if or .Services .Audiences}}
 	"log/slog"
 	"net/http"
+{{- end}}
+{{- if .Audiences}}
 	"strings"
+{{- end}}
 
 	"connectrpc.com/connect"
 {{- end}}

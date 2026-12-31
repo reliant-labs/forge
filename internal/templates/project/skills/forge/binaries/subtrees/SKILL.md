@@ -49,7 +49,10 @@ one root's: `generate` reads serve.go itself — `cfg` from `config.LoadReach`,
 tree — so an `observability` block or a `PROMETHEUS_ENABLED` of your own is
 in `ROOTS`, `Roots()` and `LoadReach` with nothing declared. A database field
 counts only for a root that opens the database. A config handed whole to
-another package is the whole of it: pass the fields instead.
+another package is the whole of it: pass the fields instead
+(`config.Validate(cfg)` reads nothing: the load already ran it). A branch on
+the root's name (`if root.Name == "canary" { …; return … }`) is read for that
+root only, and what follows its return for the others only.
 
 A group command (`server` above `server api`) takes its help from a comment
 of its own in `internal/app`, by the root doc's rule — first paragraph the

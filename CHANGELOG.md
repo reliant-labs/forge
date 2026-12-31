@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.64.0] - 2026-12-31
+
+### Added
+
+- **fix:** narrow-deps --dry-run lists what it would narrow and writes nothing ([#4168](https://github.com/reliant-labs/forge/pull/4168))
+- **lint:** forge lint warns when a frontend serving fixtures can still reach a live service ([#4169](https://github.com/reliant-labs/forge/pull/4169))
+- **alerting:** how long each rule evaluation runs, and how late it starts, are metrics ([#4182](https://github.com/reliant-labs/forge/pull/4182))
+- **deploy:** env deploy and env status --wait stop waiting for a stopped app, and exit 2 naming it ([#4180](https://github.com/reliant-labs/forge/pull/4180))
+- **deploy:** a deploy that leaves a stopped app behind prints the command that starts it ([#4187](https://github.com/reliant-labs/forge/pull/4187))
+
+### Changed
+
+- quarantine flaky TestHostedSecretBeforeFirstDeploy (internal/cli) ([#4162](https://github.com/reliant-labs/forge/pull/4162))
+- **cli:** the schema tests search a package's source once, not once per type ([#4185](https://github.com/reliant-labs/forge/pull/4185))
+
+### Fixed
+
+- **devidp:** a second sign-up or magic-link request for a new address no longer fails or breaks the first link ([#4157](https://github.com/reliant-labs/forge/pull/4157))
+- **scaffold:** a new web frontend's mock user comes from the runtime's fixedSession ([#4158](https://github.com/reliant-labs/forge/pull/4158))
+- **generate:** an internal package's test harness fills its required dependencies ([#4165](https://github.com/reliant-labs/forge/pull/4165))
+- **lint:** the SEO audit judges a static host's redirect file as a redirect, not a page ([#4164](https://github.com/reliant-labs/forge/pull/4164))
+- **release:** the image workflows check the whole tree out, so go.mod is there ([#4170](https://github.com/reliant-labs/forge/pull/4170))
+- **bundle:** a manifests group can ship a lone ConfigMap into a namespace where forge runs nothing ([#4163](https://github.com/reliant-labs/forge/pull/4163))
+- **fix:** cmd-server-config lists a serve.go whose serverkitConfig reads the command's configs ([#4167](https://github.com/reliant-labs/forge/pull/4167))
+- **lint:** the optional-deps guard sees checks made by callers and the constructor ([#4175](https://github.com/reliant-labs/forge/pull/4175))
+- **composition:** an adopted root's route sets compile beside the legacy mount surface ([#4176](https://github.com/reliant-labs/forge/pull/4176))
+- **lint:** the optional-deps guard is not put off by another struct's field of the same name ([#4177](https://github.com/reliant-labs/forge/pull/4177))
+- **deploy:** a rollback past vuln_gate no longer prints that the gate blocks it ([#4178](https://github.com/reliant-labs/forge/pull/4178))
+- **lint:** component-drift no longer reports root-bound, build-only or derived-schema workloads as orphans ([#4166](https://github.com/reliant-labs/forge/pull/4166))
+- **ci:** the full shards hang detector is 90m and the OpenBao smoke has no fixed docker-run budget ([#4183](https://github.com/reliant-labs/forge/pull/4183))
+
 ## [v1.63.0] - 2026-12-30
 
 ### Added
@@ -11415,7 +11446,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.63.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.64.0...HEAD
+[v1.64.0]: https://github.com/reliant-labs/forge/compare/v1.63.0...v1.64.0
 [v1.63.0]: https://github.com/reliant-labs/forge/compare/v1.62.1...v1.63.0
 [v1.62.1]: https://github.com/reliant-labs/forge/compare/v1.62.0...v1.62.1
 [v1.62.0]: https://github.com/reliant-labs/forge/compare/v1.61.4...v1.62.0

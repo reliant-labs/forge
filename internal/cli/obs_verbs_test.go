@@ -784,3 +784,121 @@ func TestObsTraceIsHonestAboutATruncatedRead(t *testing.T) {
 		t.Errorf("uncounted truncated read:\n%s", text)
 	}
 }
+
+// forensicsTraceBackend answers Trace with an RPC that failed because a
+// component call three levels down did: the call recorded its arguments (an
+// email in an ID field among them), a slow sibling recorded its own, and the
+// failing statement and the RPC recorded none.
+type forensicsTraceBackend struct {
+	obsbackend.Backend
+	start time.Time
+}
+
+func (b forensicsTraceBackend) Info() obsbackend.Info {
+	return obsbackend.Info{Env: "dev", Backend: obsbackend.BackendLocal}
+}
+
+func (b forensicsTraceBackend) Trace(_ context.Context, req obsbackend.TraceRequest) (obsbackend.TraceResult, error) {
+	at := func(ms int) time.Time { return b.start.Add(time.Duration(ms) * time.Millisecond) }
+	code := func(op string) map[string]string {
+		return map[string]string{"forge.op": op, "code.function.name": "example.com/shop/internal/checkout.Service.Charge", "code.file.path": "internal/checkout/service.go"}
+	}
+	return obsbackend.TraceResult{TraceID: req.TraceID, Spans: []obsbackend.Span{
+		{SpanID: "r", Name: "shop.v1.Orders/Pay", Kind: "server", Service: "api", Start: at(0), DurationNs: 900 * 1e6, StatusCode: "error"},
+		{SpanID: "s", ParentID: "r", Name: "stock.Reserve", Kind: "internal", Service: "api", Start: at(1), DurationNs: 700 * 1e6, StatusCode: "unset",
+			Events: []obsbackend.SpanEvent{{Name: "forge.forensics", Attributes: map[string]string{"forensics.reason": "slow", "forensics.arg.skuIDs": "[count=240]"}}}},
+		{SpanID: "c", ParentID: "r", Name: "checkout.Charge", Kind: "internal", Service: "api", Start: at(702), DurationNs: 190 * 1e6, StatusCode: "error",
+			Attributes: code("checkout.Charge"), Events: []obsbackend.SpanEvent{
+				{Name: "exception", Attributes: map[string]string{"exception.type": "*pgconn.PgError", "exception.message": "db down"}},
+				{Name: "forge.forensics", Attributes: map[string]string{"forensics.reason": "error", "forensics.truncated": "true",
+					"forensics.arg.orderID": "ord_1042", "forensics.arg.req.customer_id": "jane@example.com", "forensics.arg.req.note": "[len=42]", "forensics.arg.req.amount": "1999"}},
+			}},
+		{SpanID: "q", ParentID: "c", Name: "UPDATE orders", Kind: "client", Service: "api", Start: at(703), DurationNs: 180 * 1e6, StatusCode: "error"},
+	}}, nil
+}
+
+// A failed or slow call shows the arguments forge recorded for it, under its
+// span and in the document: in errors[] too, which a reader that bounds
+// nesting still reaches. A span with no such event shows nothing new, and an
+// email an ID field carried never comes out.
+func TestObsTraceShowsTheRecordedArguments(t *testing.T) {
+	run := func(args ...string) string {
+		var out, errb bytes.Buffer
+		old := obsDepsOverride
+		t.Cleanup(func() { obsDepsOverride = old })
+		obsDepsOverride = &obsDeps{
+			Facts:   func(context.Context, io.Writer, string) (obsbackend.Facts, error) { return devFacts(), nil },
+			Local:   func(string) obsbackend.Backend { return forensicsTraceBackend{start: obsNow.Add(-10 * time.Minute)} },
+			Now:     func() time.Time { return obsNow },
+			Release: func(context.Context, string, time.Time) (*liveRelease, error) { return nil, nil },
+		}
+		cmd := newTestRootCmd(t)
+		cmd.SetOut(&out)
+		cmd.SetErr(&errb)
+		cmd.SetArgs(append([]string{"obs", "trace", "0af7651916cd43dd8448eb211c80319c", "dev"}, args...))
+		if err := cmd.ExecuteContext(context.Background()); err != nil {
+			t.Fatalf("%v\n%s", err, errb.String())
+		}
+		if strings.Contains(out.String(), "jane@") {
+			t.Errorf("%v printed the email an ID field held:\n%s", args, out.String())
+		}
+		return out.String()
+	}
+
+	text := run()
+	for _, want := range []string{
+		"ERROR *pgconn.PgError: db down\n     ↳ arguments (error): orderID=ord_1042 req.amount=1999 req.customer_id=[len=16] req.note=[len=42] … (more were not recorded)\n",
+		"↳ arguments (slow): skuIDs=[count=240]\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("text output lacks %q:\n%s", want, text)
+		}
+	}
+	if n := strings.Count(text, "arguments ("); n != 2 {
+		t.Errorf("%d argument lines, want one per event:\n%s", n, text)
+	}
+
+	doc := decode(t, run("--json"))
+	errs := map[string]map[string]any{}
+	for _, e := range doc["errors"].([]any) {
+		errs[e.(map[string]any)["span_id"].(string)] = e.(map[string]any)
+	}
+	failed := errs["c"]
+	if failed["function"] != "example.com/shop/internal/checkout.Service.Charge" || failed["file"] != "internal/checkout/service.go" {
+		t.Errorf("errors[] does not say where the operation lives: %v", failed)
+	}
+	f, _ := failed["forensics"].(map[string]any)
+	args, _ := f["arguments"].(map[string]any)
+	if f["reason"] != "error" || f["truncated"] != true || len(args) != 4 || args["orderID"] != "ord_1042" || args["req.customer_id"] != "[len=16]" || args["req.note"] != "[len=42]" {
+		t.Errorf("errors[].forensics = %v", f)
+	}
+	for _, id := range []string{"r", "q"} {
+		for _, k := range []string{"forensics", "function", "file"} {
+			if v, ok := errs[id][k]; ok {
+				t.Errorf("span %s recorded no %s, got %v", id, k, v)
+			}
+		}
+	}
+	root := doc["tree"].([]any)[0].(map[string]any)
+	nodes := map[string]map[string]any{"r": root}
+	for _, c := range root["children"].([]any) {
+		nodes[c.(map[string]any)["span_id"].(string)] = c.(map[string]any)
+	}
+	slow, _ := nodes["s"]["forensics"].(map[string]any)
+	if slow["reason"] != "slow" || slow["truncated"] != nil || slow["arguments"].(map[string]any)["skuIDs"] != "[count=240]" {
+		t.Errorf("a slow call's tree node = %v", nodes["s"])
+	}
+	if tf, _ := nodes["c"]["forensics"].(map[string]any); tf["reason"] != "error" || nodes["r"]["forensics"] != nil {
+		t.Errorf("tree forensics: failed %v, rpc %v", tf, nodes["r"]["forensics"])
+	}
+
+	// The schema names every new field, so --fields can select them.
+	for _, field := range []string{"errors.function", "errors.file", "errors.forensics", "errors.forensics.reason", "errors.forensics.arguments", "errors.forensics.truncated",
+		"tree.forensics", "tree.forensics.reason", "tree.forensics.arguments", "tree.forensics.truncated"} {
+		run("--json", "--fields", field)
+	}
+	only := decode(t, run("--json", "--fields", "errors.forensics.arguments"))
+	if got, _ := json.Marshal(only["errors"]); !strings.Contains(string(got), `"orderID":"ord_1042"`) || only["tree"] != nil {
+		t.Errorf("--fields errors.forensics.arguments = %v", only)
+	}
+}

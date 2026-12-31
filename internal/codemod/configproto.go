@@ -272,7 +272,13 @@ func runConfigProtoPackage(dir string, opts Options) (Report, error) {
 		return rep, err
 	}
 	for _, d := range stale {
-		rep.Rewrites = append(rep.Rewrites, d+"/: stale generated output of the old package removed (forge generate writes gen/"+layout.BufDir()+")")
+		names, err := staleFiles(dir, d)
+		if err != nil {
+			return rep, err
+		}
+		for _, rel := range names {
+			rep.Rewrites = append(rep.Rewrites, rel+": stale generated output of the old package removed (forge generate writes gen/"+layout.BufDir()+")")
+		}
 	}
 
 	if write {
@@ -439,6 +445,22 @@ func staleConfigGenDirs(dir string) ([]string, error) {
 		return filepath.SkipDir
 	})
 	sort.Strings(out)
+	return out, err
+}
+
+// staleFiles names the files under d, relative to dir, so the report lists each
+// one that goes: the marker allGenerated reads does not say a file is unedited,
+// and buf's output carries no forge:hash to ask.
+func staleFiles(dir, d string) ([]string, error) {
+	var out []string
+	err := filepath.WalkDir(filepath.Join(dir, filepath.FromSlash(d)), func(p string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		out = append(out, filepath.ToSlash(rel))
+		return err
+	})
 	return out, err
 }
 

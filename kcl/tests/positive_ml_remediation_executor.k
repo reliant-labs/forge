@@ -7,11 +7,11 @@ ml-remediation-executor, so the control plane still reads one policy), and a
 two-replica Deployment that mounts it, stamps its digest, projects a token
 for the control plane and runs non-root on a read-only root. Nothing in
 recommend may write anything but Events and the Lease. executor = False,
-mode "off", and the implied default render no executor here: under a
-control plane the implied executor (executor = True) cannot name the org
-the token exchange needs, so only a declared RemediationExecutor with
-org_id renders (negative_ml_remediation_executor_without_org.k refuses one
-without it).
+mode "off", and the default (executor = True, which names no image) render
+no executor; the default alone is listed for forge's warning, with the org_id
+the control plane's token exchange needs
+(negative_ml_remediation_executor_without_org.k refuses an executor without
+it).
 """
 
 import crypto
@@ -62,4 +62,5 @@ assert_env = _env["FORGE_CONTROL_PLANE_URL"] == "https://cp.example.com" and _en
 assert_token = [v for v in _pod.volumes if v.name == "token"][0].projected.sources[0].serviceAccountToken.audience == "https://cp.example.com"
 assert_hardened = _pod.securityContext.runAsNonRoot and _c0.securityContext.readOnlyRootFilesystem and not _c0.securityContext.allowPrivilegeEscalation
 assert_opt_out_and_off = len(_on("gke_acme_b")) == 0 and len(_on("gke_acme_c")) == 0
-assert_implied_default_under_control_plane_renders_none = len(_on("gke_acme_d")) == 0
+assert_default_renders_none = len(_on("gke_acme_d")) == 0
+assert_default_is_listed = [[e.cluster, e.mode, e.needs_org_id] for e in _out.ml_remediation_no_executor] == [["gke_acme_d", "recommend", True]]

@@ -324,6 +324,10 @@ type KCLEntities struct {
 	// forge.NodeAgents that change nothing, read for the render's warning
 	// (noopNodeAgentWarnings). Nil when there is none.
 	NoopNodeAgents []string `json:"-"`
+	// MLRemediationNoExecutor is output.ml_remediation_no_executor: the
+	// remediation policies whose executor names no image, read for the
+	// render's warning (componentImageWarnings). Nil when there is none.
+	MLRemediationNoExecutor []MLRemediationNoExecutorOutput `json:"-"`
 	// KubernetesInventories is output.kubernetes_inventories: each agent
 	// cluster's Kubernetes inventory, read for the render's warnings
 	// (kubernetesInventoryWarnings). Nil when none applies.
@@ -2288,6 +2292,10 @@ type kclRenderRaw struct {
 	// there) and the NodeAgent overrides nothing. forge env render warns for
 	// each. Absent when there is none.
 	NoopNodeAgents []string `json:"noop_node_agents,omitempty"`
+	// MLRemediationNoExecutor is each remediation policy that leaves its
+	// executor on and names no image for it, so none renders. forge env
+	// render and env deploy warn for each. Absent when there is none.
+	MLRemediationNoExecutor []MLRemediationNoExecutorOutput `json:"ml_remediation_no_executor,omitempty"`
 	// KubernetesInventories is each agent cluster's Kubernetes inventory
 	// record. forge env render warns for what it declares that ships
 	// nothing. Absent when none applies.
@@ -2808,6 +2816,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	out.UncollectedTelemetry = raw.UncollectedTelemetry
 	out.NodeAgents = raw.NodeAgents
 	out.NoopNodeAgents = raw.NoopNodeAgents
+	out.MLRemediationNoExecutor = raw.MLRemediationNoExecutor
 	out.KubernetesInventories = raw.KubernetesInventories
 	for _, c := range raw.BundledCharts {
 		out.ClusterWork = append(out.ClusterWork, "HelmChart/"+c.Name)

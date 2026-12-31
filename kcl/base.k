@@ -121,19 +121,19 @@ OTEL_COLLECTOR_IMAGE: str = "ghcr.io/open-telemetry/opentelemetry-collector-rele
 # attested by forge's release (.github/workflows/release-ml-remediator.yml)
 # and pinned here by digest, `ghcr.io/reliant-labs/forge-ml-remediator:<v>@sha256:<d>`.
 # The release's bump PR writes it (docs/releasing.md, "The ML remediation
-# executor image"). EMPTY until the first release publishes the image: a
-# forge.Remediation then renders its executor only where
-# RemediationExecutor.image names one, never a reference that cannot pull.
-ML_REMEDIATOR_IMAGE: str = ""
+# executor image"). Nothing falls back to it: an env runs an executor only
+# where RemediationExecutor.image names an image, this one included
+# (`image = forge.ML_REMEDIATOR_IMAGE`), so pinning a new image starts no
+# executor anywhere.
+ML_REMEDIATOR_IMAGE: str = "ghcr.io/reliant-labs/forge-ml-remediator:v1.65.0@sha256:5b8362715d4434566e0e91deb7668dcee134d8b7341f193997be40226938d791"
 
 # The forge query component (cmd/forge-query): forge's own image, built,
 # signed and attested by forge's release
 # (.github/workflows/release-query-image.yml) and pinned here by digest,
 # `ghcr.io/reliant-labs/forge-query:<v>@sha256:<d>`. The release's bump PR
-# writes it (docs/releasing.md, "The forge-query image"). EMPTY until the
-# first release publishes the image: an env that declares the component then
-# has to name an image itself, never a reference that cannot pull.
-FORGE_QUERY_IMAGE: str = ""
+# writes it (docs/releasing.md, "The forge-query image"). A QueryComponent that
+# names no image runs this one, except beside a control_plane.
+FORGE_QUERY_IMAGE: str = "ghcr.io/reliant-labs/forge-query:v1.65.0@sha256:109b9a4318b3c37eb10d0d0eaf815746ffa9f808d1a84be95da7fa1dc49ee37b"
 
 # The restore drill (cmd/forge-dbdrill): forge's own image, published as the
 # one above is (.github/workflows/release-dbdrill-image.yml; docs/releasing.md,

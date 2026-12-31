@@ -481,17 +481,16 @@ of vX.Y.Z`, which writes the digest into `kcl/base.k`; release N+1 ships
   executor's
   control-plane RPCs are additive within major 1, so an executor one release
   older than the CLI that rendered it is supported.
-- **Before the first release** `ML_REMEDIATOR_IMAGE` is empty, and a
-  `forge.Remediation` renders its executor only where
-  `forge.RemediationExecutor.image` names an image (a mirror, or one built
-  with `scripts/build-ml-remediator-image.sh --load <ref>`). An empty pin
-  renders nothing rather than a reference that cannot pull. The first pin
-  request turns the executor on by default for every env that declares the
-  block in a mode other than `off` and no `control_plane`. An env with a
-  `control_plane` renders it only when declared as
-  `forge.RemediationExecutor {org_id = "..."}`: the control plane's token
-  exchange needs the org, and a declared executor without it is refused at
-  render.
+- **A pin starts no executor.** A `forge.Remediation` renders its executor
+  only where `forge.RemediationExecutor.image` names an image:
+  `forge.ML_REMEDIATOR_IMAGE` for the pinned one, a mirror, or one built with
+  `scripts/build-ml-remediator-image.sh --load <ref>`. That holds in every
+  mode, with or without a `control_plane`; `forge env render` and `forge env
+deploy` warn for a policy that names none, with the line to add. An env that
+  names `forge.ML_REMEDIATOR_IMAGE` moves to the new image when it upgrades
+  forge. An env with a `control_plane` also declares `org_id`: the control
+  plane's token exchange needs the org, and an executor without it is refused
+  at render.
 - **Local check:** `task image:ml-remediator:check` builds the image for this
   machine's architecture and runs it. It pushes nothing.
 
@@ -504,7 +503,10 @@ verified and pinned exactly as the executor's image above is, by
 `scripts/release-component-image.sh` with `COMPONENT=forge-query`: the pin is
 `FORGE_QUERY_IMAGE` in `kcl/base.k`, the pin pull request
 `fix(deploy): pin the forge-query image of vX.Y.Z`, and the attached file
-`forge-query.digest`. Backfill or retry:
+`forge-query.digest`. A `forge.QueryComponent` that names no `image` runs the
+pinned one, except beside a `control_plane`, where the render asks for the
+image by name. So a pin changes no env that rendered before it. Backfill or
+retry:
 `gh workflow run release-query-image.yml -f version=vX.Y.Z`. Local check:
 `task image:query:check`.
 

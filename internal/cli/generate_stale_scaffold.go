@@ -86,7 +86,7 @@ func detectStaleScaffoldTests(projectDir string) []staleScaffoldFinding {
 		if err != nil {
 			return nil // unreadable subtree → skip, never fail
 		}
-		if !d.IsDir() && codegen.IsScaffoldTestFile(d.Name()) {
+		if !d.IsDir() && (codegen.IsScaffoldTestFile(d.Name()) || codegen.IsWriteTwiceTestFile(d.Name())) {
 			scaffoldFiles = append(scaffoldFiles, path)
 		}
 		return nil

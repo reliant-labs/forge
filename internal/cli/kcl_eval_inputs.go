@@ -12,16 +12,11 @@ package cli
 // evaluation runs and nothing is shared. A refusal says why, in the words the
 // deploy prints at its end.
 //
-// A PATH KNOWN ONLY IN PART. file.read("alerts/" + name + ".sql") covers
-// everything below alerts/. name could also climb out of it with "..", so the
-// set covers what every ".." string in the reachable files leads to from
-// there, files that do not exist yet included. A ".." put together from
-// literal pieces ("." + "./x") is a refusal.
-//
-// WHAT IS LEFT OPEN. A ".." that arrives as data (a decoded YAML or JSON
-// file, a -D option), or that a program assembles from variables, is not
-// seen. A stale result would need that, and a change to exactly the file it
-// leads to, during one command.
+// A PATH KNOWN ONLY IN PART. An unknown suffix is a refusal: it could
+// contain traversal supplied by an option, decoded data or computed values.
+// Only fully known file.glob patterns use prefix coverage. The set also
+// covers what every ".." string in reachable files leads to from that prefix;
+// traversal assembled from literal pieces is a refusal.
 
 import (
 	"context"
@@ -348,6 +343,10 @@ func (w *kclFactsWalker) call(n map[string]any) {
 	}
 	r := kclPathRead{}
 	r.path, r.exact = w.text(args[0], &r.names, 0)
+	if !r.exact {
+		w.refuse("it reads a file at a path only the evaluation knows")
+		return
+	}
 	if names[1] == "glob" {
 		if i := strings.IndexAny(r.path, kclGlobMeta); i >= 0 {
 			r.path = r.path[:i]

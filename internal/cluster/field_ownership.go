@@ -47,8 +47,9 @@ package cluster
 // a server-side dry-run apply of the live object under a probe manager owns
 // exactly its fields. Neither needs a schema in forge.
 //
-// The cost on a converged cluster is three reads per apply stream (one get,
-// one dry-run apply, one dry-run replace) and no writes.
+// The cost on a converged cluster is three reads of each object (a get, a
+// dry-run apply, a dry-run replace) and no writes. A large stream's objects are
+// read in batches side by side (readBatches).
 //
 // THE ESCAPE HATCH. An object annotated `forge.dev/field-ownership: shared`
 // is left as server-side apply leaves it: forge converges only the fields it
@@ -63,6 +64,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -90,6 +92,11 @@ const (
 	ownershipClaimAttempts = 3
 	// maxReportedPaths bounds the per-object list of fields printed.
 	maxReportedPaths = 8
+	// kubectl reads the objects of one call one after another, so a large
+	// stream is read in calls of ownershipBatch objects, ownershipReaders of
+	// them at a time.
+	ownershipBatch   = 25
+	ownershipReaders = 6
 )
 
 // takenOverManager reports whether a managedFields entry belongs to an
@@ -129,6 +136,24 @@ func contextKubectl(kctx string) kubectlRun {
 		err := cmd.Run()
 		return out.Bytes(), errb.Bytes(), err
 	}
+}
+
+// readBatches calls read for every ownershipBatch items, up to
+// ownershipReaders at once, and returns the results in the items' order.
+func readBatches[T, R any](items []T, read func([]T) R) []R {
+	batches := slices.Collect(slices.Chunk(items, ownershipBatch))
+	out := make([]R, len(batches))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, ownershipReaders)
+	for i, b := range batches {
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			out[i] = read(b)
+		})
+	}
+	wg.Wait()
+	return out
 }
 
 // objectKey identifies an object across the declared stream and the cluster:
@@ -511,6 +536,30 @@ func deletePath(node any, p fieldpath.Path) any {
 	return l
 }
 
+// deleteEmptiedParents removes the maps that deleting p left empty and nobody
+// owns. An empty parent is not the object without the field: the server refuses
+// a CustomResourceDefinition with spec.conversion {}, and gives a field its
+// default only below a parent that has one of its own or is absent.
+func deleteEmptiedParents(node any, p fieldpath.Path, owned *fieldpath.Set) any {
+	for n := len(p) - 1; n > 0; n-- {
+		parent := p[:n]
+		cur := node
+		for _, pe := range parent {
+			v, _, ok := child(cur, pe)
+			if !ok {
+				return node
+			}
+			cur = v
+		}
+		m, isMap := cur.(map[string]any)
+		if !isMap || len(m) > 0 || parent[n-1].FieldName == nil || owned.Has(parent) {
+			return node
+		}
+		node = deletePath(node, parent)
+	}
+	return node
+}
+
 // jsonEqual compares two decoded JSON values by their encoding, so a
 // json.Number from kubectl's output and an int64 from a fieldpath key agree.
 func jsonEqual(a, b any) bool {
@@ -543,22 +592,22 @@ func probeBody(raw map[string]any) map[string]any {
 }
 
 // probeSets returns each object's full field set, read by a dry-run apply of
-// the live objects under ownershipProbeManager. One batched call; when the
-// batch fails (kubectl prints nothing for any object of a -o json batch that
-// failed anywhere), each object is probed alone so one bad object costs only
+// the live objects under ownershipProbeManager, in batches; when a batch fails
+// (kubectl prints nothing for any object of a -o json batch that failed
+// anywhere), each of its objects is probed alone so one bad object costs only
 // its own answer.
 func probeSets(ctx context.Context, run kubectlRun, objs []liveObject) map[objectKey]*fieldpath.Set {
 	out := map[objectKey]*fieldpath.Set{}
-	if len(objs) == 0 {
-		return out
-	}
 	args := []string{"apply", "--server-side", "--dry-run=server", "--force-conflicts",
 		"--field-manager=" + ownershipProbeManager, "--show-managed-fields", "-o", "json", "-f", "-"}
+	var mu sync.Mutex
 	collect := func(b []byte) {
 		results, err := decodeObjects(b)
 		if err != nil {
 			return
 		}
+		mu.Lock()
+		defer mu.Unlock()
 		for _, r := range results {
 			o, err := decodeLiveObject(r)
 			if err != nil {
@@ -581,27 +630,27 @@ func probeSets(ctx context.Context, run kubectlRun, objs []liveObject) map[objec
 		b, _ := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "List", "items": items})
 		return b
 	}
-	if stdout, _, err := run(ctx, args, list(objs)); err == nil {
+	var failed []liveObject
+	for _, batch := range readBatches(objs, func(batch []liveObject) []liveObject {
+		stdout, _, err := run(ctx, args, list(batch))
+		if err != nil {
+			return batch
+		}
 		collect(stdout)
-		return out
+		return nil
+	}) {
+		failed = append(failed, batch...)
 	}
-	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 8)
-	for _, o := range objs {
-		wg.Add(1)
+	for _, o := range failed {
 		sem <- struct{}{}
-		go func(o liveObject) {
-			defer wg.Done()
+		wg.Go(func() {
 			defer func() { <-sem }()
-			stdout, _, err := run(ctx, args, list([]liveObject{o}))
-			if err != nil {
-				return
+			if stdout, _, err := run(ctx, args, list([]liveObject{o})); err == nil {
+				collect(stdout)
 			}
-			mu.Lock()
-			collect(stdout)
-			mu.Unlock()
-		}(o)
+		})
 	}
 	wg.Wait()
 	return out
@@ -648,6 +697,7 @@ func trimmedDefaults(ctx context.Context, run kubectlRun, objs []liveObject, pro
 			var trimmed any = body
 			for _, p := range shallowest(ownerless) {
 				trimmed = deletePath(trimmed, p)
+				trimmed = deleteEmptiedParents(trimmed, p, pic.owned)
 			}
 			body = trimmed.(map[string]any)
 		}
@@ -662,21 +712,35 @@ func trimmedDefaults(ctx context.Context, run kubectlRun, objs []liveObject, pro
 		}
 		items = append(items, body)
 	}
-	if len(items) == 0 {
-		return answers
+	type reply struct {
+		results []map[string]any
+		refusal string
 	}
-	list, err := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "List", "items": items})
-	if err != nil {
-		return answers
+	var results []map[string]any
+	var refusals []string
+	for _, r := range readBatches(items, func(batch []any) reply {
+		list, err := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "List", "items": batch})
+		if err != nil {
+			return reply{}
+		}
+		stdout, stderr, err := run(ctx, []string{"replace", "--dry-run=server", "-o", "json", "-f", "-"}, list)
+		var r reply
+		if err != nil {
+			r.refusal = strings.TrimSpace(string(stderr))
+		}
+		if results, derr := decodeObjects(stdout); derr == nil {
+			r.results = results
+		}
+		return r
+	}) {
+		results = append(results, r.results...)
+		if r.refusal != "" {
+			refusals = append(refusals, r.refusal)
+		}
 	}
-	stdout, stderr, rerr := run(ctx, []string{"replace", "--dry-run=server", "-o", "json", "-f", "-"}, list)
-	if rerr != nil && out != nil {
+	if len(refusals) > 0 && out != nil {
 		fmt.Fprintf(out, "[deploy]   field ownership: the server refused a dry-run replace, so the ownerless fields of the objects it names stay as they are: %s\n",
-			strings.TrimSpace(string(stderr)))
-	}
-	results, err := decodeObjects(stdout)
-	if err != nil {
-		return answers
+			strings.Join(slices.Compact(refusals), "\n"))
 	}
 	for _, r := range results {
 		apiVersion, _ := r["apiVersion"].(string)
@@ -722,17 +786,30 @@ func readLive(ctx context.Context, run kubectlRun, namespace string, docs []stri
 	if strings.TrimSpace(namespace) != "" {
 		args = append(args, "-n", namespace)
 	}
-	stdout, stderr, err := run(ctx, args, []byte(strings.Join(docs, docDelimiter)))
-	if err != nil {
-		for _, line := range strings.Split(strings.TrimSpace(string(stderr)), "\n") {
-			if line = strings.TrimSpace(line); line != "" && !benignGetError(line) {
-				return nil, fmt.Errorf("kubectl get: %w: %s", err, strings.TrimSpace(string(stderr)))
+	type reply struct {
+		raws []map[string]any
+		err  error
+	}
+	var raws []map[string]any
+	for _, r := range readBatches(docs, func(batch []string) reply {
+		stdout, stderr, err := run(ctx, args, []byte(strings.Join(batch, docDelimiter)))
+		if err != nil {
+			for _, line := range strings.Split(strings.TrimSpace(string(stderr)), "\n") {
+				if line = strings.TrimSpace(line); line != "" && !benignGetError(line) {
+					return reply{err: fmt.Errorf("kubectl get: %w: %s", err, strings.TrimSpace(string(stderr)))}
+				}
 			}
 		}
-	}
-	raws, derr := decodeObjects(stdout)
-	if derr != nil {
-		return nil, fmt.Errorf("kubectl get: decode: %w", derr)
+		raws, err := decodeObjects(stdout)
+		if err != nil {
+			return reply{err: fmt.Errorf("kubectl get: decode: %w", err)}
+		}
+		return reply{raws: raws}
+	}) {
+		if r.err != nil {
+			return nil, r.err
+		}
+		raws = append(raws, r.raws...)
 	}
 	objs := make([]liveObject, 0, len(raws))
 	for _, r := range raws {
@@ -864,6 +941,15 @@ func (j ownerlessJudge) judge(ctx context.Context, objs []liveObject) (map[objec
 		}
 	}
 	probes := probeSets(ctx, j.run, check)
+	var unread []string
+	for _, o := range check {
+		if probes[o.key] == nil {
+			unread = append(unread, o.key.String())
+		}
+	}
+	if len(unread) > 0 && j.out != nil {
+		fmt.Fprintf(j.out, "[deploy]   field ownership: the dry-run read of %s failed, so their ownerless fields were not checked and stay as they are\n", strings.Join(unread, ", "))
+	}
 	trimmed := trimmedDefaults(ctx, j.run, check, probes, j.declared, j.out)
 	for key, t := range trimmed {
 		putBackStringData(t, key, j.declared[key])

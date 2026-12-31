@@ -39,7 +39,13 @@ const GraphRuleOptionalComponent = "forge-graph-optional-component"
 // c's own package. A bare marker (no reason) does not count; forge lint's
 // go-markers lane reports it.
 func componentOptional(projectDir string, c *BuildComponent) bool {
-	m, ok := FindOptionalComponentMarker(filepath.Join(projectDir, filepath.FromSlash(c.compRoleRoot), filepath.FromSlash(c.compImportLeaf)))
+	return OptionalComponentPackage(filepath.Join(projectDir, filepath.FromSlash(c.compRoleRoot), filepath.FromSlash(c.compImportLeaf)))
+}
+
+// OptionalComponentPackage reports whether the package at dir carries
+// `//forge:optional-component: <why>`.
+func OptionalComponentPackage(dir string) bool {
+	m, ok := FindOptionalComponentMarker(dir)
 	return ok && strings.TrimSpace(m.Reason) != ""
 }
 

@@ -224,6 +224,47 @@ output = {api = swl.api, alert = alerts.alert("a"), schema_sql = paths.schema_sq
 	}
 }
 
+// Traversal can arrive as data rather than a source literal. On mode must
+// evaluate again instead of returning output keyed only by the known prefix.
+func TestKCLEvalCache_TraversalSuffixNeverReturnsStaleOutput(t *testing.T) {
+	testkit.Slow(t, "evaluates real KCL with option and decoded traversal suffixes")
+	resetDevStackGlobals(t)
+	kclplugin.Register()
+	t.Setenv(kclEvalCacheEnv, kclEvalOn)
+	for name, expr := range map[string]string{
+		"option":  `option("p")`,
+		"decoded": `json.decode(file.read("paths.json"))["p"]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := kclInputsProject(t)
+			writeKCLFiles(t, app, map[string]string{
+				"deploy/kcl/prod/main.k": "import file\nimport json\noutput = file.read(\"alerts/\" + " + expr + ")\n",
+				"paths.json":             `{"p":"../other.sql"}`,
+			})
+			ctx := withKCLEvalCache(t.Context())
+			started := countKCLEvals(t)
+			var previous string
+			for _, content := range []string{"select 1", "select 2"} {
+				writeKCLFiles(t, app, map[string]string{"other.sql": content})
+				out, err := evalProd(ctx, app, "p=../other.sql")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(out, content) || out == previous {
+					t.Fatalf("evaluation = %q, want fresh content %q", out, content)
+				}
+				previous = out
+			}
+			if n := started.Load(); n != 2 {
+				t.Errorf("started %d children, want 2", n)
+			}
+			if s := kclEvalCacheFrom(ctx).summary(); !strings.Contains(s, "only the evaluation knows") {
+				t.Errorf("summary = %q, want unknown-path refusal", s)
+			}
+		})
+	}
+}
+
 // A dry run evaluates the declaration nine times for two distinct inputs, and
 // only reads: a call that is not listed here is a change to what it promises.
 func TestDeployDryRun_KCLEvaluationsAndCalls(t *testing.T) {

@@ -470,6 +470,14 @@ services:
           db.savedsearches.updateOne({team: T, name: s.name}, {$$set: {select: s.select, where: s.where, whereLanguage: s.whereLanguage, orderBy: s.orderBy, source: ObjectId(ids[s.source]), tags: s.tags}}, {upsert: true});
         });
         FORGE_BIND
+        # The image's OpAMP supervisor gives the collector its default 3s to
+        # start and connect back. On a loaded machine the collector takes
+        # longer, every start fails the same way ("collector's OpAMP client
+        # never connected to the Supervisor") and 4317/4318 never open. Give
+        # it a minute. The container keeps its layer across restarts, so add
+        # the line once.
+        grep -q bootstrap_timeout /etc/otel/supervisor.yaml.tmpl ||
+          sed -i 's/^agent:$$/agent:\n  bootstrap_timeout: 60s/' /etc/otel/supervisor.yaml.tmpl
         (
           until curl -fs http://localhost:8000/health >/dev/null 2>&1; do sleep 3; done
           last=

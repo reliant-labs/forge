@@ -308,6 +308,14 @@ var shippedRules = []rolloutGroup{
 // newRules holds the rules introduced with explicit grace, each row keyed to
 // the release that really ships it.
 var newRules = []rolloutGroup{
+	// A delivery_policy block with only default values, which forge does not
+	// record (lint_policy_block.go). The lane is advisory (its findings are
+	// warnings at any pin); the row is what lets lint.rules raise it.
+	{
+		IntroducedIn: nextRelease,
+		Grace:        &rolloutGrace{Reason: "A block that only spells out the defaults was never reported; warn for a release so each project can state a value of its own or drop the block"},
+		Rules:        []string{rulePolicyBlockNotRecorded},
+	},
 	// (forge.v1.admin_field).row_subject (forge skill load api-admin): a
 	// row list naming a subject no admin action declares, on a field that
 	// is not a repeated message, or on a request field.

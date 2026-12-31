@@ -42,7 +42,9 @@ gate that blocks nothing is refused.
   has no `delivery_policy`), and Reliant Cloud judges its `vuln_gate` and
   `provenance_sbom` as `audit`. So a `delivery_policy` that only spells out their
   `enforce` refuses nothing there. A policy with any non-default value records
-  them too, at `enforce` unless declared otherwise.
+  them too, at `enforce` unless declared otherwise. `forge env render`,
+  `forge env deploy` and `forge lint` (`forge-delivery-policy-not-recorded`) warn
+  about a block that is not recorded.
 - A release cut by a forge older than v1.10.0 is never refused for lacking an SBOM.
 
 **Warn first.** Both are graded through the lint rollout rows `vuln-gate` and

@@ -30,7 +30,7 @@ func writeKCLFiles(t *testing.T, dir string, files map[string]string) {
 }
 
 // kclInputsProject is a project the text rules give up on: it imports another
-// forge project, reads files by literal, constant and computed path, and has
+// forge project, reads files by literal, constant and glob pattern, and has
 // a field named key_file.
 func kclInputsProject(t *testing.T) string {
 	t.Helper()
@@ -53,10 +53,10 @@ schema Key:
 _modpath = file.modpath()
 version = file.read("go.mod")
 stacks = fp.dev_stacks()
-envs = [e for e in ["prod"] if file.exists(_modpath + "/" + e)]
+envs = file.glob(_modpath + "/*")
 site = "../site/web"
 `,
-		"app/deploy/kcl/lib/alerts.k": "import file\n\nalert = lambda name: str -> str {\n    file.read(\"alerts/\" + name + \".sql\")\n}\n",
+		"app/deploy/kcl/lib/alerts.k": "import file\n\n_alerts = file.glob(\"alerts/*\")\nalert = lambda name: str -> str {\n    file.read(\"alerts/a.sql\")\n}\n",
 		"app/deploy/kcl/lib/paths.k":  "import file\n\nSQL: str = \"sql/schema.sql\"\nschema_sql = file.read(SQL)\nmaybe = file.exists(\"sql/absent.sql\")\n",
 		"app/deploy/kcl/dev/main.k":   "import file\nhome = file.read_env(\"HOME\")\n",
 		"app/alerts/a.sql":            "select 1",
@@ -87,7 +87,7 @@ func TestKCLEnvFingerprint_EveryInputChangesTheKey(t *testing.T) {
 		t.Fatalf("unchanged inputs gave another key (%v)", err)
 	}
 	// What only dev reads is not an input of prod... but everything below
-	// deploy/kcl is, through file.modpath() + "/" + e.
+	// deploy/kcl is, through file.glob(file.modpath() + "/*").
 	writeKCLFiles(t, app, map[string]string{"docs/notes.md": "x", "sql/other.sql": "x"})
 	if again, err := kclProdFingerprint(t, app); err != nil || again != fp {
 		t.Fatalf("files prod does not read gave another key (%v)", err)
@@ -131,8 +131,8 @@ func TestKCLEnvFingerprint_EveryInputChangesTheKey(t *testing.T) {
 // directory.
 func TestKCLEnvFingerprint_ClimbFromTheMiddleOfAName(t *testing.T) {
 	for name, body := range map[string]string{
-		"slash first":          "_n = \"/../x.sql\"\ns = lambda n: str -> str { file.read(\"alerts/pre\" + n) }\n",
-		"name first":           "_n = \"a/../x.sql\"\ns = lambda n: str -> str { file.read(\"alerts/pre\" + n) }\n",
+		"slash first":          "s = file.glob(\"alerts/pre*/../x.sql\")\n",
+		"name first":           "s = file.glob(\"alerts/pre*a/../x.sql\")\n",
 		"pattern":              "s = file.glob(\"alerts/a*/../x.sql\")\n",
 		"pattern after the ..": "s = file.glob(\"alerts/a*/../x*\")\n",
 	} {
@@ -152,6 +152,27 @@ func TestKCLEnvFingerprint_ClimbFromTheMiddleOfAName(t *testing.T) {
 				t.Errorf("a new alerts/x.sql kept the key (%v)", err)
 			}
 		})
+	}
+}
+
+func TestKCLEnvFingerprint_UnknownSuffixRefused(t *testing.T) {
+	for _, fn := range kclPathFuncs {
+		for _, expr := range []string{
+			`"alerts/" + option("p")`,
+			`"alerts/${option('p')}"`,
+			`"alerts/pre" + option("p")`,
+			`"alerts/" + json.decode(file.read("paths.json"))["p"]`,
+		} {
+			t.Run(fn+"/"+expr, func(t *testing.T) {
+				app := kclInputsProject(t)
+				writeKCLFiles(t, app, map[string]string{
+					"deploy/kcl/prod/main.k": "import file\nimport json\nx = file." + fn + "(" + expr + ")\n",
+				})
+				if _, err := kclProdFingerprint(t, app); err == nil || !strings.Contains(err.Error(), "only the evaluation knows") {
+					t.Fatalf("refusal = %v, want an unknown-path refusal", err)
+				}
+			})
+		}
 	}
 }
 
@@ -176,11 +197,11 @@ func TestKCLEnvFingerprint_Refusals(t *testing.T) {
 		"option path":      {main, "import file\nx = file.read(option(\"p\"))\n", "only the evaluation knows"},
 		"absolute path":    {main, "import file\nx = file.read(\"/etc/hostname\")\n", "absolute"},
 		"climbing path":    {main, "import file\nx = file.read(\"../a\")\n", `".."`},
-		"assembled climb":  {main, "import file\n_n = \".\" + \"./x\"\nx = lambda n: str -> str { file.read(\"alerts/\" + n) }\n", "put together"},
-		"interpolated":     {main, "import file\n_n = \"a/.${'.'}/x\"\nx = lambda n: str -> str { file.read(\"alerts/\" + n) }\n", "put together"},
-		"repeated dots":    {main, "import file\n_n = \".\" * 2\nx = lambda n: str -> str { file.read(\"alerts/\" + n) }\n", "put together"},
-		"bare climb":       {main, "import file\n_n = \"..\"\nx = lambda n: str -> str { file.read(\"alerts/\" + n) }\n", "nothing after it"},
-		"climb out":        {main, "import file\n_n = \"../../../x\"\nx = lambda n: str -> str { file.read(\"alerts/\" + n) }\n", "out of the project"},
+		"assembled climb":  {main, "import file\n_n = \".\" + \"./x\"\nx = file.glob(\"alerts/*\")\n", "put together"},
+		"interpolated":     {main, "import file\n_n = \"a/.${'.'}/x\"\nx = file.glob(\"alerts/*\")\n", "put together"},
+		"repeated dots":    {main, "import file\n_n = \".\" * 2\nx = file.glob(\"alerts/*\")\n", "put together"},
+		"bare climb":       {main, "import file\n_n = \"..\"\nx = file.glob(\"alerts/*\")\n", "nothing after it"},
+		"climb out":        {main, "import file\n_n = \"../../../x\"\nx = file.glob(\"alerts/*\")\n", "out of the project"},
 		"rebound constant": {main, "import file\n_p = \"a\"\nx = lambda _p: str -> str { file.read(_p) }\n", "not constant"},
 		"schema default":   {main, "import file\nschema S:\n    p: str = \"a\"\n    x: str = file.read(p)\n", "only the evaluation knows"},
 		"does not parse":   {main, "x = = 1\n", "does not parse"},

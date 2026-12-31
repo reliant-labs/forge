@@ -6,7 +6,9 @@
     "function": "Service.Refund",
     "procedure": "/services.refunds.v1.RefundsService/Refund"
   },
-  "failure": {},
+  "failure": {
+    "match": "none"
+  },
   "inputs": [
     {
       "name": "customer_id",

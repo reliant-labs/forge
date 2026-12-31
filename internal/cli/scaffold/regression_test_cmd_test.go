@@ -65,7 +65,7 @@ func TestRegressionTestCommand(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		t.Fatalf("--json printed no document: %v\n%s", err, out)
 	}
-	if !doc.OK || doc.File != file || doc.Target.Procedure != place || len(doc.Inputs) == 0 || doc.Inputs[0].Recorded != "nothing" {
+	if !doc.OK || doc.File != file || doc.Target.Procedure != place || doc.Failure.Match != "none" || len(doc.Inputs) == 0 || doc.Inputs[0].Recorded != "nothing" {
 		t.Errorf("document = %+v", doc)
 	}
 	if err := os.WriteFile(file, []byte("package orders_test // mine\n"), 0o644); err != nil {
@@ -80,7 +80,8 @@ func TestRegressionTestCommand(t *testing.T) {
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
-	if out, err = run(place); err != nil || !strings.Contains(out, "go test ./internal/handlers/orders -run TestRegression_7f3a91c2") {
+	if out, err = run(place); err != nil || !strings.Contains(out, "go test ./internal/handlers/orders -run TestRegression_7f3a91c2") ||
+		!strings.Contains(out, "no match possible") || !strings.Contains(out, `means "not reproduced", not "fixed"`) {
 		t.Errorf("text output (err %v):\n%s", err, out)
 	}
 }

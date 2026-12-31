@@ -18,6 +18,8 @@ import (
 //
 //	server fault: origin=- type=- sqlstate=-
 //
+// no match possible: production recorded none of this, so compare the error itself with the issue's.
+//
 // Values with a comment are made up. To reproduce the failure, set up what
 // telemetry does not hold:
 //
@@ -25,8 +27,10 @@ import (
 //   - what is in the inputs marked below: production did not record it
 //   - the rows and the dependencies' answers the call met
 //
-// The test passes once the call answers with a result or a user error. Then
-// assert the right answer, or a fix that swallows the error passes too.
+// Until the test has failed that way, a pass means the failure was not
+// reproduced, not that it is fixed. After the fix it passes once the call
+// answers with a result or a user error: then assert the right answer, or a fix
+// that swallows the error passes too.
 func TestRegression_8b04d1f3(t *testing.T) {
 	t.Parallel()
 

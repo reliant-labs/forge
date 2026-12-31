@@ -352,6 +352,21 @@ func TestSanitizer(t *testing.T) {
 	}
 }
 
+// Only a recorded function with a telling error is a strong match.
+func TestFailureMatch(t *testing.T) {
+	for want, facts := range map[string][]Failure{
+		MatchStrong: {{Origin: "a.F", Type: "*net.DNSError"}, {Origin: "a.F", SQLState: "23505"}, {Origin: "a.F", Type: "runtime.errorString"}},
+		MatchWeak:   {{Type: "*errors.errorString"}, {Origin: "a.F", Type: "*errors.errorString"}, {Origin: "a.F"}, {Type: "*net.DNSError"}, {SQLState: "23505"}},
+		MatchNone:   {{}},
+	} {
+		for _, f := range facts {
+			if got := f.match(); got != want {
+				t.Errorf("%+v is a %s match, want %s", f, got, want)
+			}
+		}
+	}
+}
+
 // The deepest failure is tested; one of another branch of the trace is not.
 func TestLocate(t *testing.T) {
 	charge, audit := module+"/internal/charge.Service.Charge", module+"/internal/audit.Service.Write"

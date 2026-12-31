@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgerrcode"
@@ -69,7 +70,21 @@ func failureOf(g goDecls, module string, issue obsbackend.GetIssueResult, c call
 			f.Origin = stackOrigin(g, module, stack)
 		}
 	}
+	f.Match = f.match()
 	return f
+}
+
+// genericTypes are the types most errors have, whatever went wrong.
+var genericTypes = []string{"", "*errors.errorString", "*connect.Error"}
+
+func (f Failure) match() string {
+	switch {
+	case f.Origin == "" && f.Type == "" && f.SQLState == "":
+		return MatchNone
+	case f.Origin != "" && (f.SQLState != "" || !slices.Contains(genericTypes, f.Type)):
+		return MatchStrong
+	}
+	return MatchWeak
 }
 
 // stackOrigin is the innermost function of module in a Go stack; of a panic's

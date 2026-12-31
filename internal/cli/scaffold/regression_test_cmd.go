@@ -57,6 +57,11 @@ dependencies, so run it, and add what it lists until it fails the way
 production did. An rpc handler's failure or a panic may have been recorded
 without its arguments: the test then says so.
 
+Until the test has failed that way, a pass means "not reproduced", not "fixed".
+How much a failure with the recorded facts proves is failure.match: strong when
+the function and a telling error type or SQLSTATE were recorded, weak when less
+was, none when nothing was.
+
 Go handlers (unary rpcs) and components only. An existing file is never
 overwritten.
 
@@ -66,8 +71,8 @@ Examples:
 
 JSON schema forge.scaffold.regression-test/v1: ok, exit_code and error; file
 (the test it wrote), issue_id, target{kind,package,function,procedure},
-failure{origin,type,sqlstate}, inputs[]{name,value,recorded} with recorded one
-of value, placeholder, shape or nothing,
+failure{origin,type,sqlstate,match}, inputs[]{name,value,recorded} with recorded
+one of value, placeholder, shape or nothing,
 failed_dependencies[]{field,method,class} and
 unfilled_deps[]{field,type}, the Deps fields to supply.`,
 		Args: cobra.ExactArgs(2),
@@ -138,6 +143,8 @@ func reportRegressionTest(cmd *cobra.Command, doc regressionTestDoc) {
 			fmt.Fprintf(out, "     %s\n", d)
 		}
 	}
+	fmt.Fprintf(out, "   recorded failure: %s\n", doc.Failure.Meaning())
 	base := strings.TrimSuffix(strings.TrimPrefix(path.Base(doc.File), "regression_"), "_test.go")
 	fmt.Fprintf(out, "   Run it: go test ./%s -run TestRegression_%s\n", path.Dir(doc.File), base)
+	fmt.Fprintln(out, "   A pass before it has failed with the recorded failure means \"not reproduced\", not \"fixed\".")
 }

@@ -76,6 +76,8 @@ var testTmpl = template.Must(template.New("").Parse(`
 //
 //	server fault: origin={{or .Spec.Failure.Origin "-"}} type={{or .Spec.Failure.Type "-"}} sqlstate={{or .Spec.Failure.SQLState "-"}}
 //
+// {{.Spec.Failure.Meaning}}.
+//
 // Values with a comment are made up. To reproduce the failure, set up what
 // telemetry does not hold:
 //
@@ -83,8 +85,10 @@ var testTmpl = template.Must(template.New("").Parse(`
 //   - {{.}}
 {{- end}}
 //
-// The test passes once the call answers with a result or a user error. Then
-// assert the right answer, or a fix that swallows the error passes too.
+// Until the test has failed that way, a pass means the failure was not
+// reproduced, not that it is fixed. After the fix it passes once the call
+// answers with a result or a user error: then assert the right answer, or a fix
+// that swallows the error passes too.
 func {{.Func}}(t *«testing|testing».T) {
 	t.Parallel()
 

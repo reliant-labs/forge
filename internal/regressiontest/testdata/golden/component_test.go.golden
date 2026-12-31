@@ -21,6 +21,8 @@ import (
 //
 //	server fault: origin=example.com/shop/internal/charge.(*service).Charge type=runtime.errorString sqlstate=-
 //
+// strong match: a failure with this line has the recorded function and error.
+//
 // Values with a comment are made up. To reproduce the failure, set up what
 // telemetry does not hold:
 //
@@ -28,8 +30,10 @@ import (
 //   - more inputs: the call had more than were recorded
 //   - the rows and the dependencies' answers the call met
 //
-// The test passes once the call answers with a result or a user error. Then
-// assert the right answer, or a fix that swallows the error passes too.
+// Until the test has failed that way, a pass means the failure was not
+// reproduced, not that it is fixed. After the fix it passes once the call
+// answers with a result or a user error: then assert the right answer, or a fix
+// that swallows the error passes too.
 func TestRegression_c0ffee00(t *testing.T) {
 	t.Parallel()
 

@@ -24,7 +24,9 @@ production text. It is a skeleton: telemetry holds no rows, no text and no
 dependency answers, so add what the test lists until it fails with the
 `server fault: origin=… type=… sqlstate=…` in its comment. A different failure is
 not the bug reproduced, and `not set up yet: …` is no failure of the code at all:
-it names the dependency to supply, with its type. After the fix, assert the right
+it names the dependency to supply, with its type. A pass before any fix means
+"not reproduced", not "fixed", and a match the test calls weak needs the error
+itself compared with the issue's. After the fix, assert the right
 answer instead.
 
 ## Diagnostic Logging

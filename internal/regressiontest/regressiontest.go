@@ -64,6 +64,30 @@ type Failure struct {
 	Origin   string `json:"origin,omitempty"`
 	Type     string `json:"type,omitempty"`
 	SQLState string `json:"sqlstate,omitempty"`
+	// Match is how much a test that fails with these same facts proves.
+	Match string `json:"match"`
+}
+
+// How much a failure with the recorded facts proves.
+const (
+	// MatchStrong: the function it came from was recorded, and a SQLSTATE or
+	// a type that says more than "an error".
+	MatchStrong = "strong"
+	// MatchWeak: less was recorded, and another failure can have the same.
+	MatchWeak = "weak"
+	// MatchNone: nothing was recorded to compare a failure with.
+	MatchNone = "none"
+)
+
+// Meaning is Match in a sentence.
+func (f Failure) Meaning() string {
+	switch f.Match {
+	case MatchStrong:
+		return "strong match: a failure with this line has the recorded function and error"
+	case MatchWeak:
+		return "weak match: another failure can print this line too, so compare the error itself with the issue's"
+	}
+	return "no match possible: production recorded none of this, so compare the error itself with the issue's"
 }
 
 // How much of an input was recorded.

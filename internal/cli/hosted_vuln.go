@@ -77,6 +77,9 @@ type hostedVulnFeatures struct {
 	// records the calling org's SBOM of a static site's published files.
 	// Gates making one at a cut (planHostedSiteSBOM).
 	PublishedSiteSBOM bool
+	// advertised is the same answer's bundle_document_features, which also
+	// name what the control plane enforces (recorded_only_settings.go).
+	advertised []string
 }
 
 // acceptsUploads reports whether RecordReleaseSBOM is live. "vuln-findings"
@@ -91,7 +94,8 @@ func (f hostedVulnFeatures) acceptsUploads() bool { return f.SBOMUpload || f.Fin
 // is returned: not knowing is not "none".
 func readHostedVulnFeatures(ctx context.Context, client cloudCaller) (hostedVulnFeatures, error) {
 	var caps struct {
-		Features []string `json:"vulnerabilityFeatures"`
+		Features   []string `json:"vulnerabilityFeatures"`
+		Advertised []string `json:"bundleDocumentFeatures"`
 	}
 	if err := client.Call(ctx, procDeployCapabilities, map[string]any{}, &caps); err != nil {
 		if hostedUnimplemented(err) {
@@ -99,7 +103,7 @@ func readHostedVulnFeatures(ctx context.Context, client cloudCaller) (hostedVuln
 		}
 		return hostedVulnFeatures{}, err
 	}
-	out := hostedVulnFeatures{Features: caps.Features}
+	out := hostedVulnFeatures{Features: caps.Features, advertised: caps.Advertised}
 	for _, f := range caps.Features {
 		out.SBOMUpload = out.SBOMUpload || f == hostedVulnFeatureSBOMUpload
 		out.Findings = out.Findings || f == hostedVulnFeatureFindings

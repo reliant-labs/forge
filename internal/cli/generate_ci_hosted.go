@@ -32,6 +32,10 @@ type ciHostedTopology struct {
 	// --env <env>` writes a profile for (ciEnvBuildsPGOBinary): the envs
 	// pgo-refresh.yml may pull (generator.CIInputs.PGOEnvs).
 	PGO []string
+	// RPC is the subset of Hosted that runs a service which could serve the
+	// project's rpcs (ciEnvServesRPCs): the envs proto-breaking.yml may ask
+	// (generator.CIInputs.RPCEnvs).
+	RPC []string
 	// Unrendered are the envs that failed to render, in ListEnvs' order.
 	// Discovery cannot classify them, so they are in neither list above —
 	// which a caller must not report as "not hosted".
@@ -71,6 +75,9 @@ func discoverCIHostedEnvs(projectDir string) ciHostedTopology {
 		}
 		if ciEnvBuildsPGOBinary(projectDir, entities) {
 			out.PGO = append(out.PGO, env)
+		}
+		if ciEnvServesRPCs(projectDir, entities) {
+			out.RPC = append(out.RPC, env)
 		}
 	}
 	ciHostedCache[projectDir] = out

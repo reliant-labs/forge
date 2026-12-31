@@ -190,6 +190,7 @@ A generic linter cannot tell that a read-only field is never written, that a lis
 - [Data-integrity rules](benefits.md#lint-rules-data-integrity)
 - [Static-export breakage caught early](benefits.md#static-export-lint)
 - [Breaking API changes gated](benefits.md#proto-breaking-gate)
+- [Safe RPC removal](benefits.md#removed-rpcs-gate)
 - [Stale codegen can't merge](benefits.md#generated-drift)
 - [Skipped lint lanes fail the gate](benefits.md#lint-skip-is-failure)
 - [New rules warn before gating](benefits.md#lint-rollout-grace)

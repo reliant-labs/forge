@@ -283,7 +283,15 @@ join_passes() {
   for key in "${!joined[@]}"; do left+=("${key%% *} ${joined[$key]} ${key#* }"); done
   tagged=("${left[@]}")
 }
-((quick || ${#tagged[@]} < 2)) || join_passes
+# Whether passes can be joined is asked beside the untagged passes, which do not
+# depend on it: over internal/cli the answer took 59 to 209 s, and no linter ran
+# meanwhile. No answer leaves every pass as it was.
+join_pid="" join_out=""
+if ((!quick && ${#tagged[@]} > 1)); then
+  join_out=$(mktemp "${TMPDIR:-/tmp}/ci-golangci-join.XXXXXX") || exit 2
+  (join_passes && printf '%s\n' "${tagged[@]}") >"$join_out" &
+  join_pid=$!
+fi
 rc=0
 if ((${#root[@]})); then
   echo "── golangci-lint (root, .golangci.yml)"
@@ -292,6 +300,10 @@ fi
 if ((${#lib[@]})); then
   echo "── golangci-lint (pkg/, pkg/.golangci.yml)"
   (cd pkg && run_pass "${lib[@]}") || rc=1
+fi
+if [[ -n $join_pid ]]; then
+  if wait "$join_pid"; then mapfile -t tagged <"$join_out"; fi
+  rm -f "$join_out"
 fi
 for t in "${tagged[@]}"; do
   read -ra p <<<"$t"

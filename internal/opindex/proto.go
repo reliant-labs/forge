@@ -22,6 +22,8 @@ type protoFile struct {
 type protoRPC struct {
 	Service, Name, In, Out string
 	Line, End              int
+	// Deprecated: `option deprecated = true` on the rpc or on its service.
+	Deprecated bool
 }
 
 // protoSpan is one message declaration (nested ones included, by simple name).
@@ -45,10 +47,11 @@ func (p protoFile) service(r protoRPC) string {
 }
 
 var (
-	reProtoPackage  = regexp.MustCompile(`^package\s+([\w.]+)\s*;`)
-	reProtoRPCStart = regexp.MustCompile(`^rpc\s+(\w+)\b`)
-	reProtoBlock    = regexp.MustCompile(`^(message|service|enum|oneof|extend)\s+([\w.]+)`)
-	reProtoRPCTypes = regexp.MustCompile(`\(\s*(?:stream\s+)?([\w.]+)\s*\)\s*returns\s*\(\s*(?:stream\s+)?([\w.]+)\s*\)`)
+	reProtoPackage    = regexp.MustCompile(`^package\s+([\w.]+)\s*;`)
+	reProtoRPCStart   = regexp.MustCompile(`^rpc\s+(\w+)\b`)
+	reProtoBlock      = regexp.MustCompile(`^(message|service|enum|oneof|extend)\s+([\w.]+)`)
+	reProtoRPCTypes   = regexp.MustCompile(`\(\s*(?:stream\s+)?([\w.]+)\s*\)\s*returns\s*\(\s*(?:stream\s+)?([\w.]+)\s*\)`)
+	reProtoDeprecated = regexp.MustCompile(`\boption\s+deprecated\s*=\s*true\s*;`)
 )
 
 func parseProto(src []byte) protoFile {
@@ -63,6 +66,8 @@ func parseProto(src []byte) protoFile {
 		rpc      *protoRPC
 		rpcText  strings.Builder
 		rpcDepth int
+		// deprecated are the services with `option deprecated = true`.
+		deprecated = map[string]bool{}
 	)
 	top := func() block {
 		if len(stack) == 0 {
@@ -110,10 +115,14 @@ func parseProto(src []byte) protoFile {
 				if m := reProtoRPCTypes.FindStringSubmatch(rpcText.String()); m != nil {
 					rpc.In, rpc.Out = m[1], m[2]
 				}
+				rpc.Deprecated = reProtoDeprecated.MatchString(rpcText.String())
 				pf.RPCs = append(pf.RPCs, *rpc)
 				rpc = nil
 			}
 			continue
+		}
+		if b := top(); b.kind == "service" && reProtoDeprecated.MatchString(t) {
+			deprecated[b.name] = true
 		}
 		decl := block{line: n}
 		if m := reProtoBlock.FindStringSubmatch(t); m != nil {
@@ -135,6 +144,9 @@ func parseProto(src []byte) protoFile {
 				}
 			}
 		}
+	}
+	for i := range pf.RPCs {
+		pf.RPCs[i].Deprecated = pf.RPCs[i].Deprecated || deprecated[pf.RPCs[i].Service]
 	}
 	return pf
 }

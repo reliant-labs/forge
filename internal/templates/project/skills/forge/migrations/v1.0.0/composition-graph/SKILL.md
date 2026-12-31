@@ -46,7 +46,9 @@ type PublicAPI struct {
 - `internal/app/graph_compose.go` (yours, reconciled like compose.go): one
   constructor method per node the adopted roots reach, and nothing else;
 - `internal/app/graph_gen.go` and `routes_gen.go`: the graph of exactly that
-  reach — no default `Server` root, since the legacy server is still the server;
+  reach — no default `Server` root, since the legacy server is still the server,
+  and no `routes_gen.go` at all while no adopted root serves anything (and none
+  of your internal/app code names a route set);
 - `cmd/<bin>/cmd/roots_gen.go`: one command per adopted root, once the command
   tree declares `runRoot` (generate says what to add) and `root.go` adds
   `rootCommands(deps)`.

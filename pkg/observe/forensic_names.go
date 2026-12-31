@@ -112,6 +112,14 @@ func ForensicIDValueName(name string) bool {
 	return idShapedName(name) && !ForensicSecretName(name)
 }
 
+// ForensicIDShapedName reports whether name is ID-shaped under the current
+// rule or any earlier one, secret or not. Only such a name ever had a string's
+// own value recorded: under every other name a stored string is a shape
+// ("[len=42]") or an enum value's name.
+func ForensicIDShapedName(name string) bool {
+	return idShapedName(name) || legacyIDShapedName(name)
+}
+
 // ForensicIDName reports whether a parameter or proto field named name holds
 // an identifier whose value forensics may record: id / ids, a `_id` / `_ids`
 // suffix, or an `ID` / `Id` / `IDs` / `Ids` suffix — unless the name also

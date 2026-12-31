@@ -11,7 +11,9 @@
 //	  (ForensicSecretNumberName; `max_tokens` is a quantity and keeps its value)
 //	time.Time, time.Duration                      "[type=Time]", "[type=Duration]" — never the value
 //	proto Timestamp, Duration                     "[type=Timestamp]", "[type=Duration]"
-//	string named like an ID (ForensicIDValueName) the value, at most MaxForensicValue bytes
+//	string named like an ID (ForensicIDValueName) the value, at most MaxForensicValue bytes;
+//	  a value that looks like personal data or a credential (LooksLikePII: an
+//	  email in customer_id)                       "[len=42]", its length (ForensicIDValue)
 //	any other string, []byte                      "[len=42]" — the length only
 //	slice, array, map, variadic                   "[count=3]" — the element count only
 //	pointer to a proto message (a gen/ import)    walked here, under the same rules
@@ -76,6 +78,11 @@ const (
 	MaxForensicAttrs = 32
 	// MaxForensicValue is the most bytes of one recorded ID string.
 	MaxForensicValue = 128
+	// forensicScanBytes is how much of an ID string is checked for personal
+	// data. The value is cut at MaxForensicValue, so this covers any address
+	// that starts in what is kept (64 bytes of local part, 255 of domain),
+	// without a megabyte "ID" costing the failing call a scan of all of it.
+	forensicScanBytes = 512
 	// ForensicMaxDepth is how many levels of nested proto message are
 	// walked; a deeper message records "[message]".
 	ForensicMaxDepth = 3
@@ -285,12 +292,32 @@ func (r *ForensicRecorder) Float(name string, v float64) { r.add(forensicKey(nam
 func (r *ForensicRecorder) Bool(name string, v bool) { r.add(forensicKey(name).Bool(v)) }
 
 // ID records an ID-shaped string parameter's value, bounded to
-// MaxForensicValue bytes.
-func (r *ForensicRecorder) ID(name, v string) { r.add(forensicKey(name).String(boundValue(v))) }
+// MaxForensicValue bytes, or its length only when the value looks like
+// personal data or a credential (ForensicIDValue).
+func (r *ForensicRecorder) ID(name, v string) { r.add(forensicKey(name).String(ForensicIDValue(v))) }
+
+// ForensicIDValue is what forensics keeps of a string whose NAME says it is
+// an ID: the value, at most MaxForensicValue bytes, or "[len=N]" when
+// LooksLikePII says the value is something else (customer_id =
+// "jane@example.com"). UUIDs, ULIDs, prefixed IDs (user_2bQx81), numbers and
+// slugs keep their value.
+//
+// An unbroken run of 40 or more characters (a SHA-1 or SHA-256, a long
+// prefixed ID) is LooksLikePII too and records its length: nothing tells a
+// digest from an access token of the same alphabet, and a lost ID costs a
+// lookup while a recorded token has to be revoked.
+func ForensicIDValue(v string) string {
+	if LooksLikePII(v[:min(len(v), forensicScanBytes)]) {
+		return forensicLen(len(v))
+	}
+	return boundValue(v)
+}
+
+func forensicLen(n int) string { return fmt.Sprintf("[len=%d]", n) }
 
 // Len records only the length of a string or []byte parameter: "[len=n]".
 func (r *ForensicRecorder) Len(name string, n int) {
-	r.add(forensicKey(name).String(fmt.Sprintf("[len=%d]", n)))
+	r.add(forensicKey(name).String(forensicLen(n)))
 }
 
 // Count records only the element count of a slice, array or map parameter:

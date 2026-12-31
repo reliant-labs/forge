@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -20,8 +19,10 @@ func TestImportedWorkspaceRuntime(t *testing.T) {
 	if testing.Short() || os.Getenv("FORGE_TEST_IMPORTED_WORKSPACE_RUNTIME") != "1" {
 		t.Skip("opt in with FORGE_TEST_IMPORTED_WORKSPACE_RUNTIME=1 after provisioning web-runtime dependencies and buf")
 	}
-	_, file, _, _ := runtime.Caller(0)
-	runtimeDir := filepath.Join(filepath.Dir(file), "../../web-runtime")
+	runtimeDir, err := filepath.Abs("../../web-runtime")
+	if err != nil {
+		t.Fatal(err)
+	}
 	plugin := filepath.Join(runtimeDir, "node_modules/.bin/protoc-gen-es")
 	vitest := filepath.Join(runtimeDir, "node_modules/.bin/vitest")
 	if _, err := os.Stat(plugin); err != nil {

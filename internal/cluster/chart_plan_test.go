@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/phasehook"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -183,5 +184,25 @@ func TestChartChangedFields_QuantitiesCompareByAmount(t *testing.T) {
 	}
 	if got := chartChangedFields(env("1k"), env("1000")); len(got) != 1 {
 		t.Errorf("an env value is text, never a quantity: %v", got)
+	}
+}
+
+// Each chart is timed on its own, in the order the env declares them, named by
+// the span's target: a span's name is sent in the deploy trace.
+func TestPlanCharts_TimesEachChart(t *testing.T) {
+	var rec phasehook.Recorder
+	// With no context to read from, no helm or kubectl runs.
+	out := PlanCharts(phasehook.With(context.Background(), rec.Start), "", []HelmChartSpec{{Name: "cert-manager"}, {Name: "envoy-gateway"}})
+	if len(out.Unplanned) != 2 || out.Unplanned[0].Chart != "cert-manager" || out.Unplanned[1].Chart != "envoy-gateway" {
+		t.Fatalf("Unplanned = %+v, want both charts in order", out.Unplanned)
+	}
+	spans := rec.Spans()
+	if len(spans) != 2 {
+		t.Fatalf("spans = %+v, want one per chart", spans)
+	}
+	for i, chart := range []string{"cert-manager", "envoy-gateway"} {
+		if s := spans[i]; s.Name != "chart" || s.TargetOf != chart || !s.Ended || s.Err != nil {
+			t.Errorf("span %d = %+v, want chart %s, ended ok", i, s, chart)
+		}
 	}
 }

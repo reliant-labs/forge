@@ -1147,15 +1147,7 @@ func stubHostedBundleRegistry(t *testing.T, fake *fakeDeployService) {
 	// Digests remembered for a different fake control plane/registry are not
 	// records in this one. In particular, an inadmissible render records no
 	// bundle, so it must not inherit an earlier fixture's (env, release).
-	recordedBundleMu.Lock()
-	previousDigests := recordedBundleDigests
-	recordedBundleDigests = map[string]string{}
-	recordedBundleMu.Unlock()
-	t.Cleanup(func() {
-		recordedBundleMu.Lock()
-		recordedBundleDigests = previousDigests
-		recordedBundleMu.Unlock()
-	})
+	isolateRecordedBundles(t)
 	registry := memory.New()
 	prev := bundlePushTarget
 	bundlePushTarget = func(context.Context, string, string, string) (bundle.Pusher, error) {

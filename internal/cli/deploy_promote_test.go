@@ -44,6 +44,7 @@ func declaredLedger(t *testing.T, projectDir, env string) envLedger {
 // env "prod" promoted along `promoted` in order.
 func hostedPromoteFixture(t *testing.T, promoted ...string) (*fakeDeployService, *hostedStore) {
 	t.Helper()
+	isolateRecordedBundles(t)
 	fake := newFakeDeployService(map[string]string{"prod": "env-prod-uuid"})
 	store, _ := newHostedTestStore(t, fake)
 	ctx := context.Background()

@@ -72,13 +72,7 @@ func (pr *cgProc) problem(f *cgFile, pos token.Pos, format string, a ...any) {
 // Components method each names.
 func (p *cgPlan) readProc(f *cgFile, fd *ast.FuncDecl, use string, aliases map[string]string) *cgProc {
 	pr := &cgProc{use: use, file: f, pos: fd.Pos()}
-	var specs []ast.Expr
-	ast.Inspect(fd.Body, func(n ast.Node) bool {
-		if c, ok := n.(*ast.CallExpr); ok && isSelector(c.Fun, "Serve") && len(c.Args) > 0 {
-			specs = append(specs, c.Args[len(c.Args)-1])
-		}
-		return true
-	})
+	specs := serveSpecs(fd)
 	if len(specs) > 1 {
 		pr.problem(f, fd.Pos(), "`%s %s` calls Serve %d times, so the codemod cannot tell which spec its process runs with", p.bin, use, len(specs))
 		return pr
@@ -138,10 +132,11 @@ func soleReturn(body *ast.BlockStmt) ast.Expr {
 	for i, st := range body.List {
 		switch s := st.(type) {
 		case *ast.AssignStmt:
-			for _, l := range s.Lhs {
-				if !isIdent(l, "_") {
-					return nil
-				}
+			if len(s.Lhs) != 1 || !isIdent(s.Lhs[0], "_") {
+				return nil
+			}
+			if _, name := s.Rhs[0].(*ast.Ident); !name {
+				return nil // it runs code
 			}
 		case *ast.ReturnStmt:
 			if i == len(body.List)-1 && len(s.Results) == 1 {
@@ -283,11 +278,18 @@ func (p *cgPlan) supervised(e ast.Expr, aliases map[string]string) ([]string, bo
 		return nil, true
 	}
 	var body *ast.BlockStmt
+	bag := "" // the *Components the list's accessors are called on
 	if fl, ok := e.(*ast.FuncLit); ok {
 		body = fl.Body
+		if ps := fl.Type.Params.List; len(ps) == 1 && len(ps[0].Names) == 1 {
+			bag = ps[0].Names[0].Name
+		}
 	} else if m := componentsMethod(e, aliases); m != "" {
 		if _, fd := p.findFunc(m, true); fd != nil && recvType(fd) == "Components" {
 			body = fd.Body
+			if names := fd.Recv.List[0].Names; len(names) == 1 {
+				bag = names[0].Name
+			}
 		}
 	}
 	ret := soleReturn(body)
@@ -308,7 +310,7 @@ func (p *cgPlan) supervised(e ast.Expr, aliases map[string]string) ([]string, bo
 			return nil, false
 		}
 		method := ""
-		if sel, ok := c.Fun.(*ast.SelectorExpr); ok && len(c.Args) == 0 {
+		if sel, ok := c.Fun.(*ast.SelectorExpr); ok && len(c.Args) == 0 && isIdent(sel.X, bag) {
 			method = sel.Sel.Name
 		} else if id, ok := c.Fun.(*ast.Ident); ok {
 			method = aliases[id.Name]
@@ -328,28 +330,14 @@ func (p *cgPlan) accessorField(method string) string {
 	if method == "" {
 		return ""
 	}
-	_, fd := p.findFunc(method, true)
-	if fd == nil || recvType(fd) != "Components" {
+	f, fd := p.findFunc(method, true)
+	if fd == nil || !stockLifecycle(f, fd) {
 		return ""
 	}
-	recv := ""
-	if names := fd.Recv.List[0].Names; len(names) == 1 {
-		recv = names[0].Name
-	}
-	switch {
-	case isWrapWorker(fd):
-		return compSelector(soleReturn(fd.Body).(*ast.CallExpr).Args[1], recv)
-	case isOperatorEntry(fd):
-		cl, ok := soleReturn(fd.Body).(*ast.CompositeLit)
-		if !ok {
-			return ""
-		}
-		for _, el := range cl.Elts {
-			if kv, ok := el.(*ast.KeyValueExpr); ok && isIdent(kv.Key, "SetupWithManager") {
-				if sel, ok := kv.Value.(*ast.SelectorExpr); ok {
-					return compSelector(sel.X, recv)
-				}
-			}
+	for _, prefix := range []string{"Worker", "Operator"} {
+		// The stock accessor's body reads the field of its own name.
+		if field, ok := strings.CutPrefix(method, prefix); ok {
+			return field
 		}
 	}
 	return ""
@@ -936,6 +924,7 @@ func (p *cgPlan) mixedMethods(legacy *cgFile, nodes []*cgNode) (kept []*cgNode, 
 	if mixed == nil {
 		return nodes, nil, nil
 	}
+	p.blockSideEffects(mixed)
 	same := map[*cgNode]bool{}
 	for _, d := range mixed.ast.Decls {
 		if isImports(d) || blankVar(d) {

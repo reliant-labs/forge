@@ -138,7 +138,7 @@ func TestHostedToolsListAndAnnotations(t *testing.T) {
 			t.Errorf("%s: a hosted tool has no repo, so no dir input", info.Name)
 		}
 	}
-	for _, name := range []string{"obs_init", "release_record"} {
+	for _, name := range []string{"obs_maintenance_declare", "obs_init", "release_record"} {
 		if a := got[name].Annotations; a.ReadOnlyHint || a.DestructiveHint == nil || *a.DestructiveHint {
 			t.Errorf("%s annotations = %+v, want mutating and non-destructive", name, a)
 		}

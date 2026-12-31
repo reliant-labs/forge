@@ -267,6 +267,164 @@ func TestGolangciChangedPlan(t *testing.T) {
 	}
 }
 
+// TestGolangciChangedJoinsTaggedPasses runs the script over a throwaway module
+// whose package t has files behind two tag sets. It is linted once under both
+// when that finds the same as a pass per set, and once per set when it would
+// not: a set that does not type-check alone (an e2e file using what only an
+// integration file declares), two that do not together, a file the joined
+// build lacks, or a dependency the joined build compiles from other files (an
+// ignored error of the e2e build is no error in the joined one, or a private
+// constant changes an exported constant's value), unless they differ in an
+// unexported true/false variable alone. --quick keeps the separate passes.
+func TestGolangciChangedJoinsTaggedPasses(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs scripts/ci-golangci-changed.sh with real git, go list and go vet over throwaway modules; runs in task test")
+	}
+	requireBash4(t)
+	const joined, e2e, integration = "--build-tags=e2e,integration ./t", "--build-tags=e2e ./t", "--build-tags=integration ./t"
+	const callsDep = "//go:build e2e\n\npackage t\n\nimport \"example.com/m/dep\"\n\nfunc init() { dep.Do() }\n"
+	for name, tc := range map[string]struct {
+		files map[string]string
+		quick bool
+		want  []string
+		dep   map[string]string // package dep, unchanged since the base
+	}{
+		"each set stands alone": {map[string]string{
+			"e_test.go": "//go:build e2e\n\npackage t\n\nvar _ = F\n",
+			"i_test.go": "//go:build integration\n\npackage t\n\nvar _ = F\n",
+			"d_test.go": "//go:build !e2e && !integration\n\npackage t\n",
+		}, false, []string{joined}, nil},
+		"--quick": {map[string]string{
+			"e_test.go": "//go:build e2e\n\npackage t\n",
+			"i_test.go": "//go:build integration\n\npackage t\n",
+		}, true, []string{e2e, integration}, nil},
+		"a set needs the other": {map[string]string{
+			"e_test.go": "//go:build e2e\n\npackage t\n\nvar _ = helper\n",
+			"i_test.go": "//go:build integration\n\npackage t\n\nfunc helper() {}\n",
+		}, false, []string{e2e, integration}, nil},
+		"both declare a name": {map[string]string{
+			"e_test.go": "//go:build e2e\n\npackage t\n\nfunc helper() {}\n",
+			"i_test.go": "//go:build integration\n\npackage t\n\nfunc helper() {}\n",
+		}, false, []string{e2e, integration}, nil},
+		"a file the other set drops": {map[string]string{
+			"e_test.go": "//go:build e2e\n\npackage t\n",
+			"i_test.go": "//go:build integration\n\npackage t\n",
+			"d_test.go": "//go:build !integration\n\npackage t\n",
+		}, false, []string{e2e, integration}, nil},
+		"a file only one set alone builds": {map[string]string{
+			"e_test.go": "//go:build e2e\n\npackage t\n",
+			"i_test.go": "//go:build integration && !e2e\n\npackage t\n",
+		}, false, []string{e2e, integration}, nil},
+		"a dependency returns an error in one build only": {map[string]string{
+			"e_test.go": callsDep,
+			"i_test.go": "//go:build integration\n\npackage t\n",
+		}, false, []string{e2e, integration}, map[string]string{
+			"default.go":     "//go:build !integration\n\npackage dep\n\nfunc Do() error { return nil }\n",
+			"integration.go": "//go:build integration\n\npackage dep\n\nfunc Do() {}\n",
+		}},
+		"a dependency gains a file": {map[string]string{
+			"e_test.go": callsDep,
+			"i_test.go": "//go:build integration\n\npackage t\n",
+		}, false, []string{e2e, integration}, map[string]string{
+			"dep.go":         "package dep\n\nfunc Do() {}\n",
+			"integration.go": "//go:build integration\n\npackage dep\n\nfunc More() {}\n",
+		}},
+		"a dependency differs in an exported constant": {map[string]string{
+			"e_test.go": callsDep,
+			"i_test.go": "//go:build integration\n\npackage t\n",
+		}, false, []string{e2e, integration}, map[string]string{
+			"dep.go":         "package dep\n\nfunc Do() {}\n",
+			"default.go":     "//go:build !integration\n\npackage dep\n\nconst Lane = false\n",
+			"integration.go": "//go:build integration\n\npackage dep\n\nconst Lane = true\n",
+		}},
+		"a dependency differs in an unexported flag": {map[string]string{
+			"e_test.go": callsDep,
+			"i_test.go": "//go:build integration\n\npackage t\n",
+		}, false, []string{e2e, integration}, map[string]string{
+			"dep.go":         "package dep\n\nfunc Do() { _ = lane }\n",
+			"default.go":     "//go:build !integration\n\npackage dep\n\n// lane says which.\nconst lane = false\n",
+			"integration.go": "//go:build integration\n\npackage dep\n\nconst lane = true\n",
+		}},
+		"a dependency differs in an unexported variable": {map[string]string{
+			"e_test.go": callsDep,
+			"i_test.go": "//go:build integration\n\npackage t\n",
+		}, false, []string{joined}, map[string]string{
+			"dep.go":         "package dep\n\nfunc Do() { _ = lane }\n",
+			"default.go":     "//go:build !integration\n\npackage dep\n\n// lane says which.\nvar lane = false\n",
+			"integration.go": "//go:build integration\n\npackage dep\n\nvar lane = true\n",
+		}},
+		"a dependency re-exports a private flag": {map[string]string{
+			"e_test.go": "//go:build e2e\n\npackage t\n\nimport \"example.com/m/dep\"\n\nfunc f() int { return 1 }\nfunc init() { v := f(); if !dep.Enabled { v = f() }; println(v) }\n",
+			"i_test.go": "//go:build integration\n\npackage t\n",
+		}, false, []string{e2e, integration}, map[string]string{
+			"dep.go":         "package dep\n\nconst Enabled = lane\n",
+			"default.go":     "//go:build !integration\n\npackage dep\n\nconst lane = false\n",
+			"integration.go": "//go:build integration\n\npackage dep\n\nconst lane = true\n",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, bin := t.TempDir(), t.TempDir()
+			calls := filepath.Join(bin, "calls")
+			write := func(p, body string, mode os.FileMode) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(body), mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run := func(args ...string) string {
+				t.Helper()
+				cmd := exec.Command(args[0], args[1:]...)
+				cmd.Dir = dir
+				cmd.Env = goexec.WithTrimpath(append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t",
+					"GIT_COMMITTER_EMAIL=t@t", "GOFLAGS=-mod=mod", "GOWORK=off", "PATH="+bin+":"+os.Getenv("PATH")))
+				out, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("%v: %v\n%s", args, err, out)
+				}
+				return strings.TrimSpace(string(out))
+			}
+			write(filepath.Join(dir, "go.mod"), "module example.com/m\n\ngo 1.22\n", 0o644)
+			write(filepath.Join(dir, "ci-golangci-changed.sh"), readText(t, golangciChangedScript), 0o755)
+			write(filepath.Join(dir, "scripts", "golangci-tag-passes.sh"), readText(t, golangciTagPasses), 0o755)
+			write(filepath.Join(dir, ".github", "actions", "install-release-tool", "action.yml"), readText(t, filepath.Join(installReleaseToolDir, "action.yml")), 0o644)
+			write(filepath.Join(bin, "golangci-lint"), "#!/bin/sh\n"+
+				"[ \"$1\" = version ] && { echo 'golangci-lint has version "+strings.TrimPrefix(templates.GolangciLintVersion, "v")+" built with go1.27.0'; exit 0; }\n"+
+				"[ \"$1\" = linters ] && { printf '%s\\n' 'Enabled by your configuration linters:' 'revive: x' ''; exit 0; }\n"+
+				"echo \"$*\" >>"+calls+"\n", 0o755)
+			for rel, body := range tc.dep {
+				write(filepath.Join(dir, "dep", rel), body, 0o644)
+			}
+			run("git", "init", "-q", "-b", "main")
+			run("git", "add", "-A")
+			run("git", "commit", "-qm", "base")
+			base := run("git", "rev-parse", "HEAD")
+			write(filepath.Join(dir, "t", "t.go"), "package t\n\nfunc F() {}\n", 0o644)
+			for rel, body := range tc.files {
+				write(filepath.Join(dir, "t", rel), body, 0o644)
+			}
+			run("git", "add", "-A")
+			run("git", "commit", "-qm", "change")
+			args := []string{"bash", "ci-golangci-changed.sh"}
+			if tc.quick {
+				args = append(args, "--quick")
+			}
+			out := run(append(args, base)...)
+			var got []string
+			for _, l := range strings.Split(readText(t, calls), "\n") {
+				if _, pass, ok := strings.Cut(l, "--build-tags="); ok {
+					got = append(got, "--build-tags="+pass)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("tagged passes %q, want %q\n%s", got, tc.want, out)
+			}
+		})
+	}
+}
+
 // TestGolangciTagPasses runs scripts/golangci-tag-passes.sh over a throwaway
 // repo: a project tag gets a pass, under every tag it shares a //go:build line
 // with (a && b, b && c: one pass under a,b,c); a toolchain tag, a negated tag

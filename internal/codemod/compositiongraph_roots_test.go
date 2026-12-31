@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/codegen"
 )
 
@@ -31,6 +32,16 @@ func writeApp(t *testing.T, dir, rel, src string) {
 	if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// writeGenerated writes src as forge's own render of rel, stamped.
+func writeGenerated(t *testing.T, dir, rel, src string) {
+	t.Helper()
+	stamped, ok := checksums.Stamp(rel, []byte(src))
+	if !ok {
+		t.Fatalf("%s cannot be stamped", rel)
+	}
+	writeApp(t, dir, rel, string(stamped))
 }
 
 // convert runs the codemod and fails if it refused.
@@ -246,6 +257,7 @@ func addAdmin(t *testing.T, dir string) {
 	const mounts = "internal/app/mounts_services_gen.go"
 	editFile(t, dir, mounts, "func (o MountOptions) MountAll(", "func (o MountOptions) MountAdmin(c *Components, mux *http.ServeMux, cfg *config.Config, logger *slog.Logger, opts ...connect.HandlerOption) []string {\n\tc.Admin.Register(mux, opts...)\n\treturn []string{adminv1connect.AdminServiceName}\n}\n\nfunc (c *Components) MountAdmin(mux *http.ServeMux, cfg *config.Config, logger *slog.Logger, opts ...connect.HandlerOption) []string {\n\treturn MountOptions{}.MountAdmin(c, mux, cfg, logger, opts...)\n}\n\nfunc (o MountOptions) MountAll(")
 	editFile(t, dir, mounts, "\treturn mounted\n", "\tmounted = append(mounted, o.MountAdmin(c, mux, cfg, logger, opts...)...)\n\treturn mounted\n")
+	writeGenerated(t, dir, mounts, snapshot(t, dir)[mounts])
 	editFile(t, dir, "internal/app/compose.go", "\tTicker *ticker.Worker\n", "\tTicker *ticker.Worker\n\tAdmin  *admin.Service\n")
 	desc, err := json.Marshal(codegen.ForgeDescriptor{Services: []codegen.ServiceDef{
 		{Name: "TasksService", Package: "services.tasks.v1", PkgName: "tasksv1"},
@@ -289,7 +301,7 @@ func TestCompositionGraph_OperatorServicesStayOffTheServer(t *testing.T) {
 			t.Fatal(err)
 		}
 		writeApp(t, dir, "cmd/app/cmd/services/admin.go", strings.NewReplacer("Tasks", "Admin", "tasks", "admin").Replace(string(src)))
-		writeApp(t, dir, "cmd/app/cmd/services/admin_mount_gen.go", "package services\n\nvar mountAdmin app.MountFunc = (*app.Components).MountAdmin\n")
+		writeGenerated(t, dir, "cmd/app/cmd/services/admin_mount_gen.go", "package services\n\nvar mountAdmin app.MountFunc = (*app.Components).MountAdmin\n")
 		refused(t, dir, "`app admin` serves Admin, whose proto declares audience \"operator\"", "*OperatorRoutes")
 	})
 }

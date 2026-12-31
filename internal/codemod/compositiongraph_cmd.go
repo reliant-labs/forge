@@ -50,6 +50,9 @@ func (p *cgPlan) planServe(f *cgFile) {
 	ts, _ := lookupType(f.ast, "ServeSpec")
 	if st, ok := ts.Type.(*ast.StructType); ok {
 		for _, fld := range st.Fields.List {
+			if len(fld.Names) == 0 {
+				p.block(f, fld.Pos(), "ServeSpec embeds %s, and serve.go is re-scaffolded as runRoot: declare a root per process that sets it, and make what it switched a provider only the right roots reach", exprString(f, fld.Type))
+			}
 			for _, n := range fld.Names {
 				if !stockServeSpec[n.Name] {
 					p.block(f, n.Pos(), "ServeSpec.%s is process composition the graph expresses as REACH: a root that does not reach the component it guards never builds it. Declare a root per process that sets it (`//forge:root <name> command=<cmd>`), and make what it switched a provider only the right roots reach — migrations/v1.0.0/composition-graph, \"ServeSpec knobs\"", n.Name)
@@ -61,6 +64,7 @@ func (p *cgPlan) planServe(f *cgFile) {
 	if p.planOwnRunRoot(f, retiring) {
 		return
 	}
+	p.blockSideEffects(f)
 	for _, d := range f.ast.Decls {
 		if isImports(d) || blankVar(d) || retiring[declName(d)] {
 			continue
@@ -92,8 +96,15 @@ func (p *cgPlan) planServer(f *cgFile) {
 		}
 		if declName(d) != "newServerCmd" {
 			p.block(f, d.Pos(), "%s: server.go is retired (the `server` command is generated per root), so this needs a file of its own first", declName(d))
+			continue
+		}
+		if fd, ok := d.(*ast.FuncDecl); ok {
+			if !isForm(cobraShell(f, fd), stockServerCmd) {
+				p.block(f, d.Pos(), "newServerCmd is not the command forge scaffolded (a flag, setup, other help text), and server.go is retired: move what you added into runRoot or a provider, and restore the rest")
+			}
 		}
 	}
+	p.blockSideEffects(f)
 	if _, fd := p.funcIn(p.tree, "newServerCmd"); fd != nil && fd.Body != nil {
 		p.server = p.readProc(f, fd, "server", nil)
 	}
@@ -110,8 +121,8 @@ func isSelector(e ast.Expr, name string) bool {
 	return false
 }
 
-// planGroup retires cmd/<bin>/cmd/<group>: every subcommand there must be
-// forge's (a cobra command whose RunE hands Serve a typed spec).
+// planGroup retires cmd/<bin>/cmd/<group>: every file there must hold only
+// what forge scaffolded or generated.
 func (p *cgPlan) planGroup(group string) {
 	dir := p.tree + "/" + group
 	entries, err := os.ReadDir(filepath.Join(p.dir, filepath.FromSlash(dir)))
@@ -124,16 +135,18 @@ func (p *cgPlan) planGroup(group string) {
 			continue
 		}
 		rel := dir + "/" + e.Name()
-		if f := p.files[rel]; f != nil {
-			p.checkGroupFile(f, aliases)
+		f := p.files[rel]
+		if f == nil {
+			p.removeGenerated(rel)
+			continue
 		}
+		p.checkGroupFile(f, group, aliases)
 		p.remove(rel, false)
 	}
 }
 
-var groupCobraKeys = map[string]bool{"Use": true, "Short": true, "Long": true, "Args": true, "Aliases": true, "Example": true, "Hidden": true, "RunE": true}
-
-func (p *cgPlan) checkGroupFile(f *cgFile, aliases map[string]string) {
+func (p *cgPlan) checkGroupFile(f *cgFile, group string, aliases map[string]string) {
+	p.blockSideEffects(f)
 	for _, d := range f.ast.Decls {
 		if isImports(d) || blankVar(d) {
 			continue
@@ -143,96 +156,13 @@ func (p *cgPlan) checkGroupFile(f *cgFile, aliases map[string]string) {
 			p.block(f, d.Pos(), "%s: the per-component subcommands are retired, so this needs a home outside %s first", declName(d), path.Dir(f.rel))
 			continue
 		}
-		use, ok := p.stockGroupCmd(f, fd)
+		use, ok := stockGroupCmd(f, fd, group)
 		if !ok {
-			p.block(f, fd.Pos(), "%s customizes a per-component subcommand (flags, setup, a different spec), which the graph retires: a process is a root — declare `//forge:root <name>` and move what this command adds into runRoot or a provider", fd.Name.Name)
+			p.block(f, fd.Pos(), "%s is not the per-component subcommand forge scaffolded, and the graph retires %s: if it runs a process with Serve, declare `//forge:root <name>` and move what this command adds into runRoot or a provider; if it does not, move it out of %s and return it from userCommands", fd.Name.Name, path.Dir(f.rel), path.Dir(f.rel))
 			continue
 		}
-		if use != "" {
-			p.procs = append(p.procs, p.readProc(f, fd, use, aliases))
-		}
+		p.procs = append(p.procs, p.readProc(f, fd, use, aliases))
 	}
-}
-
-// stockGroupCmd reports whether fd is forge's subcommand shape — `c :=
-// &cobra.Command{…RunE: deps.Cmd = c; return cmd.Serve(…)}`,
-// `config.RegisterFlags(c)`, `return c` — and returns its Use.
-func (p *cgPlan) stockGroupCmd(f *cgFile, fd *ast.FuncDecl) (string, bool) {
-	if fd.Body == nil {
-		return "", false
-	}
-	use := ""
-	for _, st := range fd.Body.List {
-		switch s := st.(type) {
-		case *ast.AssignStmt:
-			if len(s.Rhs) != 1 {
-				return "", false
-			}
-			u, ok := s.Rhs[0].(*ast.UnaryExpr)
-			if !ok {
-				return "", false
-			}
-			cl, ok := u.X.(*ast.CompositeLit)
-			if !ok || !isSelector(cl.Type, "Command") {
-				return "", false
-			}
-			for _, el := range cl.Elts {
-				kv, ok := el.(*ast.KeyValueExpr)
-				if !ok {
-					return "", false
-				}
-				key := exprString(f, kv.Key)
-				if !groupCobraKeys[key] {
-					return "", false
-				}
-				switch key {
-				case "Use":
-					if lit, ok := kv.Value.(*ast.BasicLit); ok {
-						use, _ = strconv.Unquote(lit.Value)
-						use = strings.Fields(use + " ")[0]
-					}
-				case "RunE":
-					fl, ok := kv.Value.(*ast.FuncLit)
-					if !ok || !servesOnly(fl) {
-						return "", false
-					}
-				}
-			}
-		case *ast.ExprStmt:
-			c, ok := s.X.(*ast.CallExpr)
-			if !ok || !isSelector(c.Fun, "RegisterFlags") {
-				return "", false
-			}
-		case *ast.ReturnStmt:
-		default:
-			return "", false
-		}
-	}
-	return use, true
-}
-
-// servesOnly reports whether a RunE body only sets deps.Cmd and returns a
-// Serve call.
-func servesOnly(fl *ast.FuncLit) bool {
-	for _, st := range fl.Body.List {
-		switch s := st.(type) {
-		case *ast.AssignStmt:
-			if len(s.Lhs) != 1 || !isSelector(s.Lhs[0], "Cmd") {
-				return false
-			}
-		case *ast.ReturnStmt:
-			if len(s.Results) != 1 {
-				return false
-			}
-			c, ok := s.Results[0].(*ast.CallExpr)
-			if !ok || !isSelector(c.Fun, "Serve") {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return true
 }
 
 type splice struct {
@@ -320,6 +250,9 @@ func (p *cgPlan) planRoot(f *cgFile) {
 			case *ast.BlockStmt:
 				for _, st := range x.List {
 					if r, ok := st.(*ast.RangeStmt); ok && group != "" && isIdent(r.X, group) {
+						if !isForm(code(f, r), "for _, "+anyIdent+" := range "+group+" { "+anyIdent+".AddCommand("+anyIdent+"(deps)) }") {
+							p.block(f, r.Pos(), "this loop does more than add each group command, and it goes with them: move what it adds to the commands that stay")
+						}
 						cutLine(r)
 					}
 					if sawRoots && addsServer(st) {
@@ -386,6 +319,11 @@ func (p *cgPlan) planMain(f *cgFile) {
 	ast.Inspect(f.ast, func(n ast.Node) bool {
 		c, ok := n.(*ast.CallExpr)
 		if ok && isSelector(c.Fun, "Execute") && len(c.Args) > 0 {
+			for _, a := range c.Args {
+				if !p.isGroupCtor(f.ast, a) {
+					p.block(f, a.Pos(), "main.go hands cmd.Execute %s, which is no per-component subcommand, and Execute takes no commands once converted: return it from userCommands", firstLine(exprString(f, a)))
+				}
+			}
 			edits = append(edits, splice{f.fset.Position(c.Lparen).Offset + 1, f.fset.Position(c.Rparen).Offset, ""})
 		}
 		return true
@@ -443,7 +381,7 @@ func nameIf(im *ast.ImportSpec) string {
 func (p *cgPlan) planLegacyGenerated() {
 	for _, rel := range []string{"internal/app/mounts_services_gen.go"} {
 		if _, err := os.Stat(filepath.Join(p.dir, filepath.FromSlash(rel))); err == nil {
-			p.remove(rel, false)
+			p.removeGenerated(rel)
 		}
 	}
 }

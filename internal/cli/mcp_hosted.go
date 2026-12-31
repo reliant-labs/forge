@@ -79,8 +79,8 @@ type AccountToolInfo struct {
 	Name        string
 	Title       string
 	Description string
-	// Mutating tools change state (obs_init, release_record): clients ask
-	// before calling them.
+	// Mutating tools change state (obs_maintenance_declare, obs_init,
+	// release_record): clients ask before calling them.
 	Mutating bool
 	// NeedsTarget is false for the catalog tools (skill_*, benefits,
 	// explain_error), which read nothing of the account and never reach
@@ -134,6 +134,10 @@ var hostedToolInfos = []AccountToolInfo{
 		Description: "What changed in the environment, newest first: releases promoted or rolled back, deploys that failed, and the activity feed. The `forge obs changes <env> --json` document."},
 	{Name: "obs_digest", Title: "Health digest", NeedsTarget: true,
 		Description: "How the env did over a window (default 24h): healthy, regressed or not_enough_signal, the issues first seen and regressed in it, firing alerts, workloads needing a look and the release in force's check (`forge obs digest <env> --json`). exit_code 0 healthy, 1 regressed (see reasons, suggested), 2 not enough signal."},
+	{Name: "obs_maintenance_list", Title: "Planned maintenance", NeedsTarget: true,
+		Description: "The planned maintenance that covers the env, earliest first: windows not yet ended, and with since those that ended in it. Server errors seen only inside a window open no issue (`forge obs maintenance list <env> --json`)."},
+	{Name: "obs_maintenance_declare", Title: "Declare maintenance", Mutating: true, NeedsTarget: true,
+		Description: "Declare planned maintenance on one env, at most 24 hours: server errors seen only inside it open or reopen no issue. It silences no alert, publishes nothing, and cannot be changed or withdrawn, so confirm its times first; calling it again adds a second window (`forge obs maintenance declare <env> --from --to --reason --json`)."},
 	{Name: "releases_list", Title: "Release timeline", NeedsTarget: true,
 		Description: "The environment's release timeline, newest first: promotions (BEHIND marks a rollback), failed and timed-out deploys, who and via what, and gates. Health verdicts are read for the newest 5 promotions by default (each promotion's health_lookup says so); use health=false for inexpensive polling. The `forge env releases list <env> --json` document."},
 	{Name: "release_show", Title: "One release", NeedsTarget: true,
@@ -161,7 +165,8 @@ func HostedInstructions() string { return hostedInstructions }
 
 const hostedInstructions = "This is Reliant Cloud, the hosted forge MCP server (github.com/reliant-labs/forge), signed in to the user's Reliant account — not " +
 	"Atlassian Forge and not Foundry's forge. These tools read and act on what lives in the account: monitoring " +
-	"(obs_status, obs_issues, obs_issue, obs_logs, obs_traces, obs_ops, obs_check, obs_changes, obs_digest), releases (releases_list, " +
+	"(obs_status, obs_issues, obs_issue, obs_logs, obs_traces, obs_ops, obs_check, obs_changes, obs_digest, " +
+	"obs_maintenance_list, obs_maintenance_declare), releases (releases_list, " +
 	"release_show, release_record) and environments (envs_list, obs_init). Each takes `project` (the forge project " +
 	"name, as in the console's https://app.reliantlabs.io/forge/p/<project>) and usually `env`; start with " +
 	"envs_list or obs_status. Every result is the CLI's --json document plus console_url, the page that shows it. " +
@@ -380,6 +385,22 @@ type hostedObsDigestInput struct {
 	Limit int    `json:"limit,omitempty" jsonschema:"most issues to read (default 25)"`
 }
 
+type hostedObsMaintenanceListInput struct {
+	hostedTarget
+	Since string `json:"since,omitempty" jsonschema:"also list windows that ended this long ago or less: 24h, 7d (default: only those that have not ended)"`
+}
+
+// hostedObsMaintenanceDeclareInput has no all_envs: a window over every
+// environment of the organization reaches past the project and env Authorize
+// was asked about, and a connector may be limited to some projects. The CLI
+// has --all-envs.
+type hostedObsMaintenanceDeclareInput struct {
+	hostedTarget
+	From   string `json:"from" jsonschema:"when it starts: RFC 3339, or now"`
+	To     string `json:"to" jsonschema:"when it ends: RFC 3339, at most 24 hours after from"`
+	Reason string `json:"reason" jsonschema:"what is planned, for whoever triages the issues"`
+}
+
 type hostedReleasesListInput struct {
 	hostedTarget
 	Since string `json:"since,omitempty" jsonschema:"window start: a duration ago (7d, 36h) or a time (default 7d)"`
@@ -433,6 +454,9 @@ func (h *hostedTools) register(srv *mcp.Server, info AccountToolInfo) {
 	mutating := &mcp.ToolAnnotations{Title: info.Title, DestructiveHint: ptr(false), IdempotentHint: true, OpenWorldHint: ptr(true)}
 	tool := &mcp.Tool{Name: info.Name, Title: info.Title, Description: info.Description, Annotations: readOnly}
 	if info.Mutating {
+		// A second declaration is a second window; the other writes find
+		// what they already wrote.
+		mutating.IdempotentHint = info.Name != "obs_maintenance_declare"
 		tool.Annotations = mutating
 	}
 	if h.registerObs(srv, tool, info) {
@@ -618,10 +642,31 @@ func (h *hostedTools) registerObs(srv *mcp.Server, tool *mcp.Tool, info AccountT
 			}
 			return obs(newObsDigestCmdWith, args, func(c hostedCall) string { return c.console.Home(c.target.Env) })(ctx, req, in.hostedTarget)
 		})
+	case "obs_maintenance_list":
+		mcp.AddTool(srv, tool, func(ctx context.Context, req *mcp.CallToolRequest, in hostedObsMaintenanceListInput) (*mcp.CallToolResult, any, error) {
+			return h.obsMaintenance(ctx, req, info, in.hostedTarget, newObsMaintenanceListCmdWith, flagArg(nil, "--since", in.Since)), nil, nil
+		})
+	case "obs_maintenance_declare":
+		mcp.AddTool(srv, tool, func(ctx context.Context, req *mcp.CallToolRequest, in hostedObsMaintenanceDeclareInput) (*mcp.CallToolResult, any, error) {
+			args := flagArg(flagArg(flagArg(nil, "--from", in.From), "--to", in.To), "--reason", in.Reason)
+			return h.obsMaintenance(ctx, req, info, in.hostedTarget, newObsMaintenanceDeclareCmdWith, args), nil, nil
+		})
 	default:
 		return false
 	}
 	return true
+}
+
+// obsMaintenance runs one `obs maintenance` verb on t. Its link is the env's
+// errors page: a window decides which errors open an issue.
+func (h *hostedTools) obsMaintenance(ctx context.Context, req *mcp.CallToolRequest, info AccountToolInfo, t hostedTarget,
+	build func(obsDepsFunc) *cobra.Command, args []string,
+) *mcp.CallToolResult {
+	c, err := h.open(ctx, req, info, t.Project, t.Env)
+	if err != nil {
+		return hostedRefused(err)
+	}
+	return h.runObsCloud(ctx, c, build, append([]string{t.Env}, args...), c.console.View("errors", c.target.Env))
 }
 
 // ── the signed-in call ───────────────────────────────────────────────────
@@ -796,10 +841,16 @@ func (noCheckout) Commits(context.Context, string, string, int) ([]release.Commi
 
 // runObs runs one obs verb with c's deps, as `--json --backend cloud`.
 func (h *hostedTools) runObs(ctx context.Context, c hostedCall, build func(obsDepsFunc) *cobra.Command, args []string, link string) *mcp.CallToolResult {
+	return h.runObsCloud(ctx, c, build, append(args, "--backend", obsbackend.BackendCloud), link)
+}
+
+// runObsCloud is runObs for a verb only the cloud backend has, which so takes
+// no --backend.
+func (h *hostedTools) runObsCloud(ctx context.Context, c hostedCall, build func(obsDepsFunc) *cobra.Command, args []string, link string) *mcp.CallToolResult {
 	var stdout, stderr bytes.Buffer
 	d := h.obsDeps(c, &stdout, &stderr)
 	cmd := build(func(*cobra.Command) obsDeps { return d })
-	return h.exec(ctx, cmd, append(args, "--json", "--backend", obsbackend.BackendCloud), &stdout, &stderr, link)
+	return h.exec(ctx, cmd, append(args, "--json"), &stdout, &stderr, link)
 }
 
 // runCmd runs a leaf verb that takes its deps at construction, as --json.

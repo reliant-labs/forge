@@ -115,6 +115,14 @@ and **nothing is written**. A conversion that compiles but changes what a
 process serves — collapsing two deployment groups into one `server`, say — is
 worse than none. Clear each item, then run it again.
 
+It deletes only what forge scaffolded or generated, compared token by token
+(comments and layout aside): a command, function or generated file you wrote or
+edited is listed instead. Through v1.63.0 it deleted a hand-written command in
+those three directories without saying so, when the command returned its
+`&cobra.Command{…}` directly or added only `Args`, `Aliases`, `Example`,
+`Hidden` or other help text. If you converted with one of those versions, check
+`git show --stat --diff-filter=D <the conversion's commit>` for such a file.
+
 ## Step 2 — clearing what it lists
 
 | It lists | What to do |
@@ -130,6 +138,9 @@ worse than none. Clear each item, then run it again.
 | `RunOperators` sets `operatorkit.Options.<X>` | The generated controller manager does not take it from the project: run the operators under a root of their own with a hand-written manager node. |
 | `<X> is retired by the graph` (wire files, tests, `cmd.Serve` callers) | Rewrite over the graph: a test builds the node it tests from its constructor, or a `Graph{…}` and its accessor; a command that called `Serve` with its own spec is a root. |
 | a per-component subcommand with flags or setup | A root (`//forge:root <name> command=<name>`), with the setup in `runRoot` (branch on `root.Name`) or a provider. |
+| a command in one of those directories that runs no process with `Serve` (a tool, a child another command execs) | Move its file into `cmd/<bin>/cmd` and return it from `userCommands` (`commands.go`). |
+| a function of `providers.go` / `lifecycle.go` / `server.go` that is not as forge scaffolded it | Move what you added into a provider, a component or `runRoot`, and restore the rest. |
+| a generated file that is not a forge render | It was edited or disowned: move what you need out of it, and delete it. |
 
 ## Worked example: control-plane's ServeSpec knobs
 

@@ -5316,6 +5316,7 @@ benefits:
       firing instance.
     evidence:
       - command: obs alerts check
+      - command: obs alerts history
       - command: obs alerts run
       - path: pkg/alerting/alertmanager.go
       - skill: observability/alerts

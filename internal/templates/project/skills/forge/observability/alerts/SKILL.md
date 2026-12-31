@@ -1,6 +1,6 @@
 ---
 name: observability/alerts
-description: Alert rules declared in KCL per env — `forge.AlertRule` (Prometheus rule shape, the condition inside a native ClickHouse SQL `expr`), `forge.AlertRoute` (labels to a receiver NAME), `forge.AlertDefault` (tune or disable forge's generated defaults, including the customer-metadata and platform ones), the local loop (`forge env up` evaluates rules continuously and delivers them through a local Alertmanager rendered by the control plane's own renderer; `forge.AlertReceiver`; `.forge/logs/<env>/alerts.log`), what render refuses, and what lands in the release shape for the control plane.
+description: Alert rules declared in KCL per env — `forge.AlertRule` (Prometheus rule shape, the condition inside a native ClickHouse SQL `expr`), `forge.AlertRoute` (labels to a receiver NAME), `forge.AlertDefault` (tune or disable forge's generated defaults, including the customer-metadata and platform ones), the local loop (`forge env up` evaluates rules continuously and delivers them through a local Alertmanager rendered by the control plane's own renderer; `forge.AlertReceiver`; `.forge/logs/<env>/alerts.log`), what render refuses, what lands in the release shape for the control plane, and which alerts fired in the past (`forge obs alerts history`).
 keywords:
   - alerting
   - pagerduty
@@ -8,6 +8,10 @@ keywords:
   - notify me when errors spike
   - on-call alerts
   - opsgenie
+  - alert history
+  - past alerts
+  - which alerts fired
+  - what fired last night
 ---
 
 # Alerts
@@ -179,6 +183,21 @@ Counters are cumulative, so a rule that sums `Value` over a window is wrong; dif
 ```
 
 The rule fields are `pkg/alerting`'s `RuleSpec` JSON, so the same document feeds an evaluator directly. Disabled rules and defaults are not recorded. Routes keep their order. Shapes with no alerts encode as before.
+
+## Which alerts fired
+
+```bash
+forge obs alerts history prod --since 14d              # a summary per rule, then each alert: start, end, duration
+forge obs alerts history prod --rule HighErrors --json # one rule, as forge.obs.alerts_history/v1
+```
+
+`history` reads the control plane's alert history, at most 90 days back; a local env stores none (exit 2). What to know when reading it:
+
+- **A `+` on a duration** (`at_least`): it fired longer, or may have. It began before the range, is still firing, or its start or end is not recorded.
+- **`INCOMPLETE`** (`complete: false`): the control plane returned only its newest entries. The list is complete only after `complete_after`: older alerts of the range may be missing, and a shorter `--since` does not reach further back.
+- **`ALERT RULES NOT EVALUATED`** (`evaluation_outages`): times no other alert could fire, from the `AlertEvaluationFailing` alert. It opens after several minutes and in one env of the organization, so an empty list proves nothing.
+
+What is firing now: `forge obs status <env>`.
 
 ## Platform events and automations
 

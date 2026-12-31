@@ -2,7 +2,9 @@ package obsbackend
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -246,5 +248,60 @@ func TestCloudSessionsRefuseWhatTheyCannotAnswer(t *testing.T) {
 	other := &fakeCaller{errs: map[string]error{procGetSession: &cloud.Error{Code: "unavailable"}}}
 	if _, err := cloudWith(other).GetSession(context.Background(), GetSessionRequest{ID: "s"}); err == nil || strings.Contains(err.Error(), "not found") {
 		t.Errorf("another failure is not 'not found': %v", err)
+	}
+}
+
+// pagedCaller answers ListAlertHistory with one page per call.
+type pagedCaller struct {
+	pages  []string
+	tokens []string
+}
+
+func (p *pagedCaller) Call(_ context.Context, _ string, req, out any) error {
+	body, err := json.Marshal(req)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		PageToken string `json:"pageToken"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil {
+		return err
+	}
+	p.tokens = append(p.tokens, in.PageToken)
+	page := p.pages[min(len(p.tokens), len(p.pages))-1]
+	return json.Unmarshal([]byte(page), out)
+}
+
+func TestCloudAlertHistoryAllPagesAndCuts(t *testing.T) {
+	event := `{"rule":"r","fingerprint":"f","transition":"firing","at":"2026-10-22T10:00:00Z"}`
+	full := strings.TrimSuffix(strings.Repeat(event+",", alertHistoryLimit), ",")
+	for name, tc := range map[string]struct {
+		pages  []string
+		want   int
+		cut    bool
+		tokens []string
+		err    string
+	}{
+		"one short page is all":           {[]string{`{"events":[` + event + `]}`}, 1, false, []string{""}, ""},
+		"none":                            {[]string{`{}`}, 0, false, []string{""}, ""},
+		"a full page without a token":     {[]string{`{"events":[` + full + `]}`}, alertHistoryLimit, true, []string{""}, ""},
+		"a full page and a full last one": {[]string{`{"events":[` + full + `],"nextPageToken":"a"}`, `{"events":[` + full + `]}`}, 2 * alertHistoryLimit, false, []string{"", "a"}, ""},
+		"a token that does not move":      {[]string{`{"nextPageToken":"a"}`}, 0, false, []string{"", "a"}, "same page"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := &pagedCaller{pages: tc.pages}
+			got, err := Cloud{Env: "prod", EnvID: "env-1", OrgID: "org-1", Caller: p}.AlertHistoryAll(context.Background(), time.Unix(1, 0))
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Fatalf("err = %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Transitions) != tc.want || got.Cut != tc.cut || !slices.Equal(p.tokens, tc.tokens) {
+				t.Errorf("%d transitions, cut %v, tokens %q", len(got.Transitions), got.Cut, p.tokens)
+			}
+		})
 	}
 }

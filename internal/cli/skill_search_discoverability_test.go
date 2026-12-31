@@ -24,7 +24,7 @@ var skillSearchInventory = []struct {
 	{"Logs and traces", "observability/query", []string{"logs", "search logs", "tail logs", "production logs", "traces", "distributed tracing", "slow endpoints", "apm"}},
 	{"Metrics", "observability/metrics", []string{"custom metrics", "prometheus metrics"}},
 	{"Continuous profiling", "observability/profiles", []string{"profiling", "cpu profile", "flame graph", "memory leak", "pprof"}},
-	{"Alerts", "observability/alerts", []string{"alerts", "alerting", "pagerduty", "slack alerts", "notify me when errors spike"}},
+	{"Alerts", "observability/alerts", []string{"alerts", "alerting", "pagerduty", "slack alerts", "notify me when errors spike", "alert history", "which alerts fired", "past alerts", "what fired last night"}},
 	{"Uptime checks", "observability/uptime", []string{"uptime", "uptime monitoring", "is my site down", "pingdom", "certificate expiry", "uptime results", "availability", "downtime", "outages", "is my site up", "obs uptime"}},
 	{"Status page", "observability/status-page", []string{"status page", "statuspage"}},
 	{"Cron heartbeats", "observability/heartbeats", []string{"cron monitoring", "heartbeat", "dead man's switch", "missed scheduled job"}},

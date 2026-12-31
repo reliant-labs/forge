@@ -185,6 +185,7 @@ func TestHostedObsToolsRunTheirVerbOverTheControlPlane(t *testing.T) {
 		{"obs_check", map[string]any{"release": "v2", "window": "10m"}},
 		{"obs_check", map[string]any{"promotion": "p1"}},
 		{"obs_changes", map[string]any{"since": "2h", "limit": 3}},
+		{"obs_alerts_history", map[string]any{"since": "14d", "rule": "HighErrors", "limit": 5}},
 		{"obs_digest", map[string]any{"since": "24h", "limit": 5}},
 		{"obs_maintenance_list", map[string]any{"since": "7d"}},
 		{"obs_maintenance_declare", map[string]any{"from": "now", "to": time.Now().Add(time.Hour).Format(time.RFC3339), "reason": "drill"}},

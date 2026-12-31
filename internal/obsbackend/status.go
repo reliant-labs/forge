@@ -71,6 +71,13 @@ type AlertTransition struct {
 	At          time.Time         `json:"at"`
 }
 
+// AlertHistoryResult is an env's alert transitions since a time, newest first.
+type AlertHistoryResult struct {
+	Transitions []AlertTransition
+	// Cut says older transitions of the range may be missing.
+	Cut bool
+}
+
 // Telemetry-token delivery states that leave a working token in place (or
 // need none). The others are the control plane's DeliveryState names, lower
 // case and unprefixed: pending, failing, expired, unbound, disabled.

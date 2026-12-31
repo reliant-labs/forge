@@ -309,6 +309,7 @@ forge ml remediation plan	cmd	allow-version-skew:bool context:string json:bool p
 forge obs	group	allow-version-skew:bool control-plane:string project-dir/C:string project:string
 forge obs alerts	group	allow-version-skew:bool control-plane:string project-dir/C:string project:string
 forge obs alerts check	cmd	allow-version-skew:bool control-plane:string env:string json:bool max-rows:int project-dir/C:string project:string rule:string sql:bool timeout:duration
+forge obs alerts history	cmd	allow-version-skew:bool backend:string control-plane:string fields:string from:string json:bool limit:int project-dir/C:string project:string rule:string since:duration to:string
 forge obs alerts run	cmd	alertmanager:string allow-version-skew:bool control-plane:string env:string listen:string max-rows:int project-dir/C:string project:string timeout:duration
 forge obs blast-radius	cmd	all-instances:bool allow-version-skew:bool backend:string base:string control-plane:string explain:bool fields:string filter:stringArray from:string head:string instance:string json:bool limit:int print-sql:bool project-dir/C:string project:string service:stringArray since:duration to:string user:string
 forge obs changes	cmd	allow-version-skew:bool backend:string control-plane:string fields:string from:string json:bool limit:int project-dir/C:string project:string since:duration to:string

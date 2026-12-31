@@ -20,6 +20,8 @@ forge events tail --type alert.* --env prod         # follow, one line per event
 forge events show <id>                              # envelope + typed payload
 ```
 
+For alerts with their start, end and duration, and a summary per rule: `forge obs alerts history <env>` (`observability/alerts`).
+
 ## Reading
 
 | Verb | What it does |

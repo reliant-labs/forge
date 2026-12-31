@@ -132,6 +132,8 @@ var hostedToolInfos = []AccountToolInfo{
 		Description: "Judge the env's current (or named) promotion by its before and after windows (`forge obs check <env> --json`). exit_code 0 good, 1 regressed (see findings, suggested), 2 not proven good, 8 not enough data yet: check later."},
 	{Name: "obs_changes", Title: "What changed", NeedsTarget: true,
 		Description: "What changed in the environment, newest first: releases promoted or rolled back, deploys that failed, and the activity feed. The `forge obs changes <env> --json` document."},
+	{Name: "obs_alerts_history", Title: "Which alerts fired", NeedsTarget: true,
+		Description: "Every alert that fired in the environment over a range (default 7d, at most 90d): start, end, duration and labels, a summary per rule, and the times its alert rules could not be evaluated. complete false: older alerts may be missing before complete_after. The `forge obs alerts history <env> --json` document."},
 	{Name: "obs_digest", Title: "Health digest", NeedsTarget: true,
 		Description: "How the env did over a window (default 24h): healthy, regressed or not_enough_signal, the issues first seen and regressed in it, firing alerts, workloads needing a look and the release in force's check (`forge obs digest <env> --json`). exit_code 0 healthy, 1 regressed (see reasons, suggested), 2 not enough signal."},
 	{Name: "obs_maintenance_list", Title: "Planned maintenance", NeedsTarget: true,
@@ -377,6 +379,26 @@ type hostedObsChangesInput struct {
 	hostedTarget
 	Since string `json:"since,omitempty" jsonschema:"how far back to read: 2h, 7d (default 2h)"`
 	Limit int    `json:"limit,omitempty" jsonschema:"most changes to return"`
+}
+
+type hostedObsAlertsHistoryInput struct {
+	hostedTarget
+	Since string `json:"since,omitempty" jsonschema:"how far back to read: 24h, 14d (default 7d, at most 90d)"`
+	From  string `json:"from,omitempty" jsonschema:"range start, RFC 3339 (instead of since)"`
+	To    string `json:"to,omitempty" jsonschema:"range end, RFC 3339 (default now)"`
+	Rule  string `json:"rule,omitempty" jsonschema:"only the alerts of this rule (its alert name)"`
+	Limit int    `json:"limit,omitempty" jsonschema:"most alerts to list, newest first (default 50); the summary counts every one"`
+}
+
+func (in hostedObsAlertsHistoryInput) args() []string {
+	a := flagArg(nil, "--since", in.Since)
+	a = flagArg(a, "--from", in.From)
+	a = flagArg(a, "--to", in.To)
+	a = flagArg(a, "--rule", in.Rule)
+	if in.Limit > 0 {
+		a = append(a, "--limit", fmt.Sprint(in.Limit))
+	}
+	return a
 }
 
 type hostedObsDigestInput struct {
@@ -630,6 +652,10 @@ func (h *hostedTools) registerObs(srv *mcp.Server, tool *mcp.Tool, info AccountT
 				return a
 			}
 			return obs(newObsChangesCmdWith, args, func(c hostedCall) string { return c.console.Environment(c.target.Env) })(ctx, req, in.hostedTarget)
+		})
+	case "obs_alerts_history":
+		mcp.AddTool(srv, tool, func(ctx context.Context, req *mcp.CallToolRequest, in hostedObsAlertsHistoryInput) (*mcp.CallToolResult, any, error) {
+			return obs(newObsAlertsHistoryCmdWith, in.args, func(c hostedCall) string { return c.console.View("alerts", c.target.Env) })(ctx, req, in.hostedTarget)
 		})
 	case "obs_digest":
 		mcp.AddTool(srv, tool, func(ctx context.Context, req *mcp.CallToolRequest, in hostedObsDigestInput) (*mcp.CallToolResult, any, error) {

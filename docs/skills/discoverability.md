@@ -336,6 +336,18 @@ are not pinned. Before **4/36**, after **30/36**.
 | what did this user do before the error | `observability/sessions` | `adopt` | ✅ |
 | roll back to the previous release | `deploy/release` | `deploy/rollback-floor` | ✅ |
 
+## Past alerts
+
+`forge obs alerts history` gave the alerts that already fired a CLI path. Before:
+forge `fe5c203b0`. After: this change. Before **3/4**, after **4/4**.
+
+| Phrase | Expected first | Before | After |
+|---|---|---|---|
+| alert history | `observability/alerts` | ✅ | ✅ |
+| which alerts fired | `observability/alerts` | ✅ | ✅ |
+| past alerts | `observability/alerts` | ✅ | ✅ |
+| what fired last night | `observability/alerts` | `ml/discover` | ✅ |
+
 ## Features forge does not have
 
 Search cannot route to what is not there. These came up in the inventory and

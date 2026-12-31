@@ -105,6 +105,9 @@ func (c Cloud) Alerts(ctx context.Context) ([]Alert, error) {
 // call (the control plane's cap).
 const alertHistoryLimit = 1000
 
+// alertHistoryMaxPages bounds one AlertHistoryAll read.
+const alertHistoryMaxPages = 50
+
 type wireAlertEvent struct {
 	Rule        string            `json:"rule"`
 	Fingerprint string            `json:"fingerprint"`
@@ -118,15 +121,53 @@ type wireAlertEvent struct {
 // A busier history is cut at the oldest end, so a caller sees the most
 // recent part of the range.
 func (c Cloud) AlertHistory(ctx context.Context, since time.Time) ([]AlertTransition, error) {
+	events, _, err := c.alertHistoryPage(ctx, since, "")
+	return events, err
+}
+
+// AlertHistoryAll is every transition of this env at or after since, newest
+// first, over as many pages as the control plane serves (at most
+// alertHistoryMaxPages). A control plane that does not page answers with its
+// newest alertHistoryLimit transitions and no token, so a full first page
+// without one is reported as cut: it may be all there is, but nothing says so.
+func (c Cloud) AlertHistoryAll(ctx context.Context, since time.Time) (AlertHistoryResult, error) {
+	res := AlertHistoryResult{Transitions: []AlertTransition{}}
+	token := ""
+	for page := 0; page < alertHistoryMaxPages; page++ {
+		events, next, err := c.alertHistoryPage(ctx, since, token)
+		if err != nil {
+			return AlertHistoryResult{}, err
+		}
+		res.Transitions = append(res.Transitions, events...)
+		if next == "" {
+			res.Cut = page == 0 && len(events) >= alertHistoryLimit
+			return res, nil
+		}
+		if next == token {
+			return AlertHistoryResult{}, Undetermined("the control plane answered the same page of the alert history twice")
+		}
+		token = next
+	}
+	res.Cut = true
+	return res, nil
+}
+
+// alertHistoryPage reads one page. The token is sent only when an earlier page
+// gave one, so a control plane that does not page never sees the field.
+func (c Cloud) alertHistoryPage(ctx context.Context, since time.Time, token string) ([]AlertTransition, string, error) {
 	body := map[string]any{"orgId": c.OrgID, "since": since.UTC().Format(time.RFC3339Nano), "limit": alertHistoryLimit}
 	if c.EnvID != "" {
 		body["envId"] = c.EnvID
 	}
+	if token != "" {
+		body["pageToken"] = token
+	}
 	var out struct {
-		Events []wireAlertEvent `json:"events"`
+		Events        []wireAlertEvent `json:"events"`
+		NextPageToken string           `json:"nextPageToken"`
 	}
 	if err := c.call(ctx, procListAlertHistory, body, &out); err != nil {
-		return nil, notServed(err, "alert history", "ListAlertHistory")
+		return nil, "", notServed(err, "alert history", "ListAlertHistory")
 	}
 	events := make([]AlertTransition, 0, len(out.Events))
 	for _, e := range out.Events {
@@ -135,7 +176,7 @@ func (c Cloud) AlertHistory(ctx context.Context, since time.Time) ([]AlertTransi
 			Transition: strings.ToLower(e.Transition), At: unsetEpoch(e.At),
 		})
 	}
-	return events, nil
+	return events, out.NextPageToken, nil
 }
 
 // since is when the alert's condition started holding (firing: when it

@@ -4274,6 +4274,7 @@ _Enforced · Forge, on any infrastructure_
 **Evidence:**
 
 - command `forge obs alerts check`
+- command `forge obs alerts history`
 - command `forge obs alerts run`
 - source [`pkg/alerting/alertmanager.go`](../pkg/alerting/alertmanager.go)
 - skill `observability/alerts` (`forge skill load observability/alerts`)

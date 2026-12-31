@@ -328,6 +328,7 @@ revokes it.
 | `obs_ops` (`project`, `env`, `since`, `services`, `sort`, `top`, `kind`)                                    | `forge obs ops <env> --json`                 | no                                  |
 | `obs_check` (`project`, `env`, `release`, `promotion`, `window`)                                            | `forge obs check <env> --json`               | no                                  |
 | `obs_changes` (`project`, `env`, `since`, `limit`)                                                          | `forge obs changes <env> --json`             | no                                  |
+| `obs_alerts_history` (`project`, `env`, `since`, `from`, `to`, `rule`, `limit`)                             | `forge obs alerts history <env> --json`      | no                                  |
 | `obs_digest` (`project`, `env`, `since`, `limit`)                                                           | `forge obs digest <env> --json`              | no                                  |
 | `obs_maintenance_list` (`project`, `env`, `since`)                                                          | `forge obs maintenance list <env> --json`    | no                                  |
 | `obs_maintenance_declare` (`project`, `env`, `from`, `to`, `reason`)                                        | `forge obs maintenance declare <env> --json` | declares a maintenance window       |

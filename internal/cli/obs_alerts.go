@@ -41,9 +41,9 @@ type obsAlertsCheckOpts struct {
 func newObsAlertsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "alerts",
-		Short: "Alert rules declared for an environment",
+		Short: "Alert rules declared for an environment, and the alerts that fired",
 	}
-	cmd.AddCommand(newObsAlertsCheckCmd(), newObsAlertsRunCmd())
+	cmd.AddCommand(newObsAlertsCheckCmd(), newObsAlertsHistoryCmd(), newObsAlertsRunCmd())
 	return cmdutil.StrictGroup(cmd)
 }
 

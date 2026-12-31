@@ -32,6 +32,7 @@ import (
 	"go/ast"
 	"go/format"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"path"
 	"slices"
@@ -78,11 +79,16 @@ func renderGraphMethod(n *graphNode, assigns []graphAssign) string {
 		lit.WriteString("\n")
 	}
 	lit.WriteString("\t}")
-	c := GraphConstructor{Name: n.Name, Doc: n.Doc, Type: n.Type, Call: n.Ctor + "(" + lit.String() + ")", Fallible: n.Fallible, Optional: n.Optional}
+	return graphConstructor(n, lit.String()).Method()
+}
+
+// graphConstructor is n's constructor method over the Deps literal lit.
+func graphConstructor(n *graphNode, lit string) GraphConstructor {
+	c := GraphConstructor{Name: n.Name, Doc: n.Doc, Type: n.Type, Call: n.Ctor + "(" + lit + ")", Fallible: n.Fallible, Optional: n.Optional}
 	if n.Wrapped {
 		c.Wrap = n.importAlias() + "." + n.MiddlewareCtor
 	}
-	return c.Method()
+	return c
 }
 
 // GraphConstructor is a node's constructor method, as generate and
@@ -248,15 +254,20 @@ func placeholderRefill(src string, off func(token.Pos) int, kv *ast.KeyValueExpr
 // never looks at: a node that is now instrumented has its returned value
 // wrapped in the generated decorator, and one that is no longer instrumented
 // (it gained `// forge:no-observe`, so its middleware_gen.go is gone) has the
-// wrapper call removed. Every edit is an insertion or a cut OUTSIDE the Deps
-// literal, so it never overlaps graphLiteralEdits'.
+// wrapper call removed. An instrumented one whose package has gained
+// `//forge:optional-component` returns the nil of an absent component instead
+// of wrapping it (graphOptionalEdits). Every edit is an insertion or a cut
+// OUTSIDE the Deps literal, so it never overlaps graphLiteralEdits'.
 //
 // The shapes renderGraphMethod writes are recognised: `return call, nil`,
 // `return call` (a fallible constructor) and `return alias.MW(svc), nil`. A
 // method in any other shape is the author's and is left alone.
-func graphWrapEdits(off func(token.Pos) int, fd *ast.FuncDecl, n *graphNode) []graphEdit {
+func graphWrapEdits(src string, off func(token.Pos) int, fd *ast.FuncDecl, lit *ast.CompositeLit, n *graphNode) []graphEdit {
 	if n.Comp == nil || fd.Body == nil {
 		return nil
+	}
+	if edits := graphOptionalEdits(src, off, fd, lit, n); edits != nil {
+		return edits
 	}
 	alias := n.importAlias()
 	var wrappers []*ast.CallExpr
@@ -311,6 +322,64 @@ func graphWrapEdits(off func(token.Pos) int, fd *ast.FuncDecl, n *graphNode) []g
 		}
 	}
 	return nil
+}
+
+// graphOptionalEdits makes the method of an instrumented optional component
+// return its nil, when its body is still one renderGraphMethod wrote before the
+// package was marked, or before it was instrumented: any other body, one with a
+// comment outside the literal included, is the author's.
+func graphOptionalEdits(src string, off func(token.Pos) int, fd *ast.FuncDecl, lit *ast.CompositeLit, n *graphNode) []graphEdit {
+	if !n.Wrapped || !n.Optional || n.MiddlewareCtor == "" {
+		return nil
+	}
+	body := "{" + src[off(fd.Body.Lbrace)+1:off(lit.Lbrace)+1] + src[off(lit.Rbrace):off(fd.Body.End())]
+	want := graphConstructor(n, n.DepsType+"{}")
+	wrapped, bare := want, want
+	wrapped.Optional, bare.Optional, bare.Wrap = false, false, ""
+	first, last := fd.Body.List[0], fd.Body.List[len(fd.Body.List)-1]
+	switch {
+	case n.Fallible && sameGoCode(body, "{"+wrapped.Body()+"}"):
+		cond := fd.Body.List[1].(*ast.IfStmt).Cond
+		return []graphEdit{{start: off(cond.End()), end: off(cond.End()), text: " || svc == nil"}}
+	case sameGoCode(body, "{"+wrapped.Body()+"}"), sameGoCode(body, "{"+bare.Body()+"}"):
+		var call *ast.CallExpr
+		ast.Inspect(first, func(node ast.Node) bool {
+			if c, ok := node.(*ast.CallExpr); ok && len(c.Args) == 1 && c.Args[0] == lit {
+				call = c
+			}
+			return call == nil
+		})
+		before, after, _ := strings.Cut(want.Body(), want.Call)
+		return []graphEdit{
+			{start: off(first.Pos()), end: off(call.Pos()), text: strings.TrimSpace(before) + " "},
+			{start: off(call.End()), end: off(last.End()), text: strings.TrimRight(after, "\n")},
+		}
+	}
+	return nil
+}
+
+// sameGoCode reports whether a and b are the same Go tokens and comments,
+// layout aside.
+func sameGoCode(a, b string) bool {
+	return slices.Equal(goTokens(a), goTokens(b))
+}
+
+func goTokens(src string) []string {
+	fset := token.NewFileSet()
+	var s scanner.Scanner
+	s.Init(fset.AddFile("", fset.Base(), len(src)), []byte(src), func(token.Position, string) {}, scanner.ScanComments)
+	var toks []string
+	for {
+		_, tok, lit := s.Scan()
+		switch {
+		case tok == token.EOF:
+			return toks
+		case tok == token.SEMICOLON || lit == "":
+			toks = append(toks, tok.String())
+		default:
+			toks = append(toks, lit)
+		}
+	}
 }
 
 // reconcileGraphCompose returns compose.go reconciled against nodes, the
@@ -370,7 +439,7 @@ func reconcileGraphCompose(existing string, nodes []*graphNode, r *graphResolver
 		litEdits, litProblems := graphLiteralEdits(src, off, lit, n, r, addImports)
 		edits = append(edits, litEdits...)
 		problems = append(problems, litProblems...)
-		edits = append(edits, graphWrapEdits(off, fd, n)...)
+		edits = append(edits, graphWrapEdits(src, off, fd, lit, n)...)
 	}
 
 	// Applied back to front. Two insertions at one offset (a literal's last

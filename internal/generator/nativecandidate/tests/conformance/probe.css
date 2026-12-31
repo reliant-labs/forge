@@ -1,0 +1,8 @@
+@import 'tailwindcss' source(none);
+@import 'uniwind';
+@source './probe.txt';
+@theme { --color-primary: #2563eb; }
+@utility forge-probe {
+  opacity: .5;
+  &[aria-disabled="true"] { background-color: red; }
+}

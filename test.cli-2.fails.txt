@@ -1,0 +1,3 @@
+--- FAIL: TestRescaffold_EveryScaffoldedFileIsReemittable/default_service
+--- FAIL: TestRescaffold_EveryScaffoldedFileIsReemittable
+FAIL github.com/reliant-labs/forge/internal/cli

@@ -1,0 +1,3 @@
+--- FAIL: TestCIWorkflows_NewAndGenerateRenderIdentically/default_scaffold
+--- FAIL: TestCIWorkflows_NewAndGenerateRenderIdentically
+FAIL github.com/reliant-labs/forge/internal/cli

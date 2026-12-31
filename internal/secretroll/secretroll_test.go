@@ -99,6 +99,47 @@ echo "fake kubectl: unexpected call: $verb $*" >&2
 exit 64
 `
 
+// fakeKubectlBin is the directory holding fakeKubectl, written once by
+// TestMain before any test runs. Written per test, a parallel test's fork
+// could inherit the file's open write descriptor; exec then fails with
+// ETXTBSY and sh goes on down PATH to a real kubectl.
+var fakeKubectlBin string
+
+// unreachableKubeconfig is the KUBECONFIG every script run gets: should a
+// real kubectl ever run in the fake's place, it reaches no cluster.
+const unreachableKubeconfig = `apiVersion: v1
+kind: Config
+clusters:
+- name: none
+  cluster:
+    server: https://127.0.0.1:1
+contexts:
+- name: none
+  context:
+    cluster: none
+current-context: none
+`
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "secretroll-kubectl-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "kubectl"), []byte(fakeKubectl), 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "kubeconfig"), []byte(unreachableKubeconfig), 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fakeKubectlBin = dir
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
 type rollerWorld struct {
 	t   *testing.T
 	dir string
@@ -115,14 +156,7 @@ func newRollerWorld(t *testing.T) *rollerWorld {
 		}
 	}
 	w := &rollerWorld{t: t, dir: t.TempDir()}
-	bin := filepath.Join(w.dir, "bin")
 	if err := os.MkdirAll(filepath.Join(w.dir, "secrets"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "kubectl"), []byte(fakeKubectl), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return w
@@ -161,10 +195,11 @@ func (w *rollerWorld) run() (string, error) {
 	cmd.Env = cmd.Environ()
 	for i, entry := range cmd.Env {
 		if path, ok := strings.CutPrefix(entry, "PATH="); ok {
-			cmd.Env[i] = "PATH=" + filepath.Join(w.dir, "bin") + ":" + path
+			cmd.Env[i] = "PATH=" + fakeKubectlBin + ":" + path
 		}
 	}
-	cmd.Env = append(cmd.Env, "ROLL_NAMESPACE=app", "FAKE_KUBECTL_DIR="+w.dir)
+	cmd.Env = append(cmd.Env, "ROLL_NAMESPACE=app", "FAKE_KUBECTL_DIR="+w.dir,
+		"KUBECONFIG="+filepath.Join(fakeKubectlBin, "kubeconfig"))
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

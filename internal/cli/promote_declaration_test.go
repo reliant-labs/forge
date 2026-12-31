@@ -223,6 +223,23 @@ func withDeclarationPlane(t *testing.T, plane *declarationPlane, head release.Sh
 	withProjectName(t, "acme")
 }
 
+// isolateRecordedBundles gives the test an empty set of the bundle digests
+// this process recorded, and puts the previous set back after it: a digest a
+// test notes for (env, release) must not reach a later test's promotion of
+// the same names.
+func isolateRecordedBundles(t *testing.T) {
+	t.Helper()
+	recordedBundleMu.Lock()
+	previous := recordedBundleDigests
+	recordedBundleDigests = map[string]string{}
+	recordedBundleMu.Unlock()
+	t.Cleanup(func() {
+		recordedBundleMu.Lock()
+		recordedBundleDigests = previous
+		recordedBundleMu.Unlock()
+	})
+}
+
 // noteBundleRecorded states that this process recorded (or reused) version's
 // bundle for prod on the way to its promotion, as ensureHostedReleaseBundle
 // does.

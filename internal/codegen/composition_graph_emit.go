@@ -1283,12 +1283,25 @@ func renderGraphProviders(modulePath, databaseDriver, projectDir string, major c
 		NoProjectAuthInterceptor: !projectDeclaresAuthInterceptorFor(projectDir, v2), ClaimsEnricher: projectDeclaresClaimsEnricher(projectDir),
 		DevSessionCookie: projectMiddlewareDeclares(projectDir, projectDevSessionCookieDecl) && configTypeDeclares(msgs, authConfig, configFields, "Environment"),
 		ConnectV2:        v2,
-		Sessions:         hasDB && hasBroker}
+		Sessions:         hasDB && hasBroker && loginBrokerTakesSessions(projectDir)}
 	content, err := templates.ProjectTemplates().Render("providers-graph.go.tmpl", data)
 	if err != nil {
 		return nil, data, fmt.Errorf("render providers-graph.go.tmpl: %w", err)
 	}
 	return content, data, nil
+}
+
+// loginBrokerTakesSessions reports whether the project's login_broker.go
+// declares what the Sessions wiring calls. A broker scaffolded before
+// server-side sessions does not, and it is the project's file, so providers.go
+// is born with the wiring that broker takes. A project with none yet is about
+// to get forge's, which does.
+func loginBrokerTakesSessions(projectDir string) bool {
+	src, err := os.ReadFile(filepath.Join(projectDir, "internal", "app", "login_broker.go"))
+	if err != nil {
+		return true
+	}
+	return bytes.Contains(src, []byte("func SessionRefresher(")) && bytes.Contains(src, []byte("func WithSessions("))
 }
 
 // GrowSignInProviders gives a project's providers.go the login broker's

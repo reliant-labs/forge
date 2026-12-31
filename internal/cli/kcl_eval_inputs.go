@@ -12,11 +12,19 @@ package cli
 // evaluation runs and nothing is shared. A refusal says why, in the words the
 // deploy prints at its end.
 //
-// A PATH KNOWN ONLY IN PART. An unknown suffix is a refusal: it could
-// contain traversal supplied by an option, decoded data or computed values.
-// Only fully known file.glob patterns use prefix coverage. The set also
-// covers what every ".." string in reachable files leads to from that prefix;
-// traversal assembled from literal pieces is a refusal.
+// A PATH IS FIXED TEXT, or the evaluation is not shared: literals, constants,
+// file.modpath() and file.workdir(), with no ".." in them. A computed piece can
+// lead anywhere, and no scan of the source finds out where: the value may come
+// from a decoded file or a -D option.
+//
+// THE ONE EXCEPTION is a name that cannot leave its directory:
+//
+//	lambda name: str -> str { file.read("alerts/" + name.replace("/", "") + ".sql") }
+//
+// Without a "/" the piece stays inside one path segment, and the fixed ".sql"
+// keeps that segment from being "..". It covers everything below alerts/. The
+// parameter must be typed str: KCL then refuses any other value, and a dict
+// could bring a replace of its own. Not on Windows, where a backslash separates too.
 
 import (
 	"context"
@@ -29,6 +37,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -61,17 +70,13 @@ type kclFileFacts struct {
 	// binds counts how often each name is bound anywhere in the file. A name
 	// is a constant only when its whole package binds it once.
 	binds map[string]int
-	// climbs are the string literals with a ".." segment.
-	climbs []string
-	// assembled: literal pieces that only together spell a ".." segment.
-	assembled bool
 	// refuse is why no result that includes this file can be shared.
 	refuse string
 }
 
 // kclPathRead is one path a file function is given.
 type kclPathRead struct {
-	path  string   // the path, or the part before the first unknown piece
+	path  string   // the path, or what every path it can be begins with
 	exact bool     // path is all of it
 	names []string // the constants path was read from
 }
@@ -82,15 +87,23 @@ const (
 	kclWorkdirToken = "\x00workdir"
 )
 
+// kclNamePiece stands in a path for a piece without a "/" (kclFactsWalker.isName).
+const kclNamePiece = "\x01"
+
+// kclNameStaysInside: a name without a "/" cannot leave its directory. Tests
+// set it to cover both answers on every system.
+var kclNameStaysInside = runtime.GOOS != "windows"
+
 // kclPureFuncs are the functions of the KCL system modules that depend on
 // their arguments alone. nil: every function of the module does. Whatever is
-// missing here is a refusal: the clock, crypto.uuid, a DNS lookup, a file.
+// missing here is a refusal: the clock, crypto.uuid, a DNS lookup, file.abs
+// (it fails for a path that does not exist).
 var kclPureFuncs = map[string][]string{
 	"base32": nil, "base64": nil, "collection": nil, "manifests": nil, "math": nil,
 	"regex": nil, "runtime": nil, "template": nil, "units": nil,
 	"crypto":   {"md5", "sha1", "sha224", "sha256", "sha384", "sha512", "blake3"},
 	"datetime": {"validate"},
-	"file":     {"abs", "modpath", "workdir"},
+	"file":     {"modpath", "workdir"},
 	"json":     {"decode", "encode", "validate"},
 	"net": {"CIDR_host", "CIDR_netmask", "CIDR_subnet", "CIDR_subnets", "IP_string", "is_IP", "is_IPv4", "is_IPv6",
 		"is_IP_in_CIDR", "join_host_port", "parse_CIDR", "parse_IP", "split_host_port", "to_IP4", "to_IP6"},
@@ -98,8 +111,8 @@ var kclPureFuncs = map[string][]string{
 }
 
 // kclPathFuncs are the file functions whose answer is the state of the path
-// they are given.
-var kclPathFuncs = []string{"exists", "glob", "read", "readbase64", "size"}
+// they are given. Not size: a directory has one too.
+var kclPathFuncs = []string{"exists", "glob", "read", "readbase64"}
 
 // kclGlobMeta starts the part of a file.glob pattern that is not a plain path.
 const kclGlobMeta = `*?[{\`
@@ -110,6 +123,8 @@ type kclFactsWalker struct {
 	facts   *kclFileFacts
 	modules map[string]string         // name in this file -> system or plugin module
 	consts  map[string]map[string]any // name -> the one value assigned to it
+	imports map[string]bool           // every name an import binds
+	strs    map[string]bool           // the str parameters of the lambdas around the node being walked
 }
 
 func (w *kclFactsWalker) refuse(format string, args ...any) {
@@ -130,6 +145,7 @@ func kclFactsOf(src string) (*kclFileFacts, error) {
 		facts:   &kclFileFacts{binds: map[string]int{}},
 		modules: map[string]string{},
 		consts:  map[string]map[string]any{},
+		imports: map[string]bool{},
 	}
 	for _, s := range body {
 		n, _ := s.(map[string]any)
@@ -139,6 +155,7 @@ func kclFactsOf(src string) (*kclFileFacts, error) {
 		raw, _ := n["rawpath"].(string)
 		name, _ := n["name"].(string)
 		w.facts.imports = append(w.facts.imports, raw)
+		w.imports[name] = true
 		if _, system := kclPureFuncs[raw]; system || strings.HasPrefix(raw, "kcl_plugin.") {
 			w.modules[name] = raw
 		}
@@ -261,8 +278,8 @@ func (w *kclFactsWalker) bind(v any, inSchema bool) {
 	}
 }
 
-// walk reads the module functions a file uses and its string literals. role
-// is what v is to its parent: "func" of a call, "key" of a config entry.
+// walk reads the module functions a file uses. role is what v is to its
+// parent: "func" of a call, "key" of a config entry.
 func (w *kclFactsWalker) walk(v any, role string) {
 	if list, ok := v.([]any); ok {
 		for _, x := range list {
@@ -280,16 +297,15 @@ func (w *kclFactsWalker) walk(v any, role string) {
 	case "Identifier":
 		w.identifier(kclPlainNames(n), role)
 		return
-	case "StringLit":
-		s, _ := n["value"].(string)
-		if kclClimbs(s) > 0 {
-			w.facts.climbs = append(w.facts.climbs, s)
-		}
-		return
 	case "Call":
 		w.call(n)
-	case "Binary", "JoinedString":
-		w.pieces(n)
+	case "Lambda":
+		w.walk(n["args"], "") // the defaults do not see the parameters
+		outer := w.strs
+		w.strs = w.strParams(n)
+		w.walk(n["body"], "")
+		w.strs = outer
+		return
 	}
 	for k, x := range n {
 		r := ""
@@ -328,6 +344,48 @@ func (w *kclFactsWalker) identifier(names []string, role string) {
 	}
 }
 
+// strParams is w.strs inside a lambda: a parameter declared str, and bound to
+// nothing else anywhere in the lambda, holds a str there.
+func (w *kclFactsWalker) strParams(lambda map[string]any) map[string]bool {
+	inside := &kclFactsWalker{facts: &kclFileFacts{binds: map[string]int{}}, consts: map[string]map[string]any{}}
+	inside.bind(lambda, false)
+	out := map[string]bool{}
+	for name, trusted := range w.strs {
+		out[name] = trusted && inside.facts.binds[name] == 0
+	}
+	params, _ := lambda["args"].(map[string]any)
+	names, _ := params["args"].([]any)
+	types, _ := params["ty_list"].([]any)
+	for i, p := range names {
+		id := kclPlainNames(p)
+		if i >= len(types) || len(id) != 1 {
+			continue
+		}
+		ty, _ := types[i].(map[string]any)
+		basic, _ := ty["value"].(string)
+		out[id[0]] = kclType(ty) == "Basic" && basic == "Str" && inside.facts.binds[id[0]] == 1 && !w.imports[id[0]]
+	}
+	return out
+}
+
+// isName reports a call name.replace("/", "") on a str parameter.
+func (w *kclFactsWalker) isName(call map[string]any) bool {
+	fn, _ := call["func"].(map[string]any)
+	id := kclPlainNames(fn)
+	args, _ := call["args"].([]any)
+	keywords, _ := call["keywords"].([]any)
+	if kclType(fn) != "Identifier" || len(id) != 2 || id[1] != "replace" || !w.strs[id[0]] || len(args) != 2 || len(keywords) != 0 {
+		return false
+	}
+	for i, want := range []string{"/", ""} {
+		lit, _ := args[i].(map[string]any)
+		if s, ok := lit["value"].(string); kclType(lit) != "StringLit" || !ok || s != want {
+			return false
+		}
+	}
+	return true
+}
+
 // call records the path a file function is given.
 func (w *kclFactsWalker) call(n map[string]any) {
 	fn, _ := n["func"].(map[string]any)
@@ -341,32 +399,55 @@ func (w *kclFactsWalker) call(n map[string]any) {
 		w.refuse("it calls file.%s with arguments forge does not read", names[1])
 		return
 	}
-	r := kclPathRead{}
-	r.path, r.exact = w.text(args[0], &r.names, 0)
-	if !r.exact {
-		w.refuse("it reads a file at a path only the evaluation knows")
+	r := kclPathRead{exact: true}
+	p, fixed := w.text(args[0], &r.names, 0)
+	piece := strings.Index(p, kclNamePiece)
+	switch {
+	case !fixed || (piece >= 0 && (names[1] == "glob" || !kclNameStaysInside)):
+		w.refuse("%s", kclUnknownPath)
+		return
+	case strings.LastIndexByte(p, 0) > 0 || strings.Contains(p, `\`):
+		w.refuse("it reads a file at a path forge does not understand")
 		return
 	}
+	for _, seg := range strings.Split(p, "/") {
+		switch {
+		case seg == "..":
+			w.refuse(`it reads a file at a path with ".."`)
+			return
+		case names[1] == "glob" && strings.HasPrefix(seg, ".") && strings.ContainsAny(seg, kclGlobMeta):
+			w.refuse(`it uses file.glob with a pattern that can match ".."`)
+			return
+		case strings.Contains(seg, kclNamePiece) && strings.Trim(seg, "."+kclNamePiece) == "":
+			w.refuse("%s", kclUnknownPath)
+			return
+		}
+	}
 	if names[1] == "glob" {
-		if i := strings.IndexAny(r.path, kclGlobMeta); i >= 0 {
-			r.path = r.path[:i]
+		if i := strings.IndexAny(p, kclGlobMeta); i >= 0 {
+			p = p[:i]
 		}
 		r.exact = false
+	} else if piece >= 0 {
+		p, r.exact = p[:strings.LastIndex(p[:piece], "/")+1], false
 	}
+	r.path = p
 	w.facts.reads = append(w.facts.reads, r)
 }
 
-// text is the string v spells, up to the first piece the file does not state;
-// whole reports that there is none. names collects the constants it used.
-func (w *kclFactsWalker) text(v any, names *[]string, depth int) (s string, whole bool) {
+const kclUnknownPath = "it reads a file at a path only the evaluation knows"
+
+// text is the path v spells; ok is false when the file does not state all of
+// it, kclNamePiece aside. names collects the constants it used.
+func (w *kclFactsWalker) text(v any, names *[]string, depth int) (s string, ok bool) {
 	n, _ := v.(map[string]any)
 	if depth > 16 {
 		return "", false
 	}
 	switch kclType(n) {
 	case "StringLit":
-		s, _ = n["value"].(string)
-		return s, true
+		s, ok = n["value"].(string)
+		return s, ok
 	case "Paren":
 		return w.text(n["expr"], names, depth+1)
 	case "FormattedValue":
@@ -384,28 +465,36 @@ func (w *kclFactsWalker) text(v any, names *[]string, depth int) (s string, whol
 			return "", false
 		}
 		*names = append(*names, id[0])
+		// The constant may be set outside the lambda that reads it, where the
+		// parameter's name is something else.
+		strs := w.strs
+		w.strs = nil
+		defer func() { w.strs = strs }()
 		return w.text(value, names, depth+1)
 	case "Binary":
 		if op, _ := n["op"].(string); op != "Add" {
 			return "", false
 		}
-		left, whole := w.text(n["left"], names, depth+1)
-		if !whole {
-			return left, false
+		left, ok := w.text(n["left"], names, depth+1)
+		if !ok {
+			return "", false
 		}
-		right, whole := w.text(n["right"], names, depth+1)
-		return left + right, whole
+		right, ok := w.text(n["right"], names, depth+1)
+		return left + right, ok
 	case "JoinedString":
 		values, _ := n["values"].([]any)
 		for _, x := range values {
-			part, whole := w.text(x, names, depth+1)
-			s += part
-			if !whole {
-				return s, false
+			part, ok := w.text(x, names, depth+1)
+			if !ok {
+				return "", false
 			}
+			s += part
 		}
 		return s, true
 	case "Call":
+		if w.isName(n) {
+			return kclNamePiece, true
+		}
 		fn, _ := n["func"].(map[string]any)
 		id := kclPlainNames(fn)
 		args, _ := n["args"].([]any)
@@ -420,63 +509,6 @@ func (w *kclFactsWalker) text(v any, names *[]string, depth int) (s string, whol
 		}
 	}
 	return "", false
-}
-
-// pieces notes literals that only together spell a ".." segment.
-func (w *kclFactsWalker) pieces(n map[string]any) {
-	if op, _ := n["op"].(string); op == "Mul" {
-		for _, side := range []string{"left", "right"} {
-			lit, _ := n[side].(map[string]any)
-			if s, _ := lit["value"].(string); kclType(lit) == "StringLit" && strings.Contains(s, ".") {
-				w.facts.assembled = true
-			}
-		}
-		return
-	}
-	run, climbs := "", 0
-	flush := func() {
-		if kclClimbs(run) > climbs {
-			w.facts.assembled = true
-		}
-		run, climbs = "", 0
-	}
-	var add func(v any)
-	add = func(v any) {
-		x, _ := v.(map[string]any)
-		switch op, _ := x["op"].(string); {
-		case kclType(x) == "StringLit":
-			s, _ := x["value"].(string)
-			run += s
-			climbs += kclClimbs(s)
-		case kclType(x) == "Paren":
-			add(x["expr"])
-		case kclType(x) == "FormattedValue":
-			add(x["value"])
-		case kclType(x) == "Binary" && op == "Add":
-			add(x["left"])
-			add(x["right"])
-		case kclType(x) == "JoinedString":
-			values, _ := x["values"].([]any)
-			for _, p := range values {
-				add(p)
-			}
-		default:
-			flush()
-		}
-	}
-	add(n)
-	flush()
-}
-
-// kclClimbs counts the ".." segments of a path.
-func kclClimbs(s string) int {
-	n := 0
-	for _, seg := range strings.Split(s, "/") {
-		if seg == ".." {
-			n++
-		}
-	}
-	return n
 }
 
 // ─── What an env reaches ────────────────────────────────────────────────────
@@ -538,9 +570,7 @@ func kclEnvFingerprint(ctx context.Context, project, source string, facts func(s
 		return "", errors.New("the env is not a directory of .k files")
 	}
 	queue, seen := []kclUnit{entry}, map[string]bool{}
-	var partial []string
-	var climbs []string
-	assembled := false
+	var below []string
 	for len(queue) > 0 {
 		u := queue[0]
 		queue = queue[1:]
@@ -568,8 +598,6 @@ func kclEnvFingerprint(ctx context.Context, project, source string, facts func(s
 			if facts.refuse != "" {
 				return "", fmt.Errorf("%s: %s", s.name(f), facts.refuse)
 			}
-			climbs = append(climbs, facts.climbs...)
-			assembled = assembled || facts.assembled
 			for _, r := range facts.reads {
 				for _, name := range r.names {
 					if binds[name] != 1 {
@@ -581,7 +609,7 @@ func kclEnvFingerprint(ctx context.Context, project, source string, facts func(s
 					return "", fmt.Errorf("%s: %w", s.name(f), err)
 				}
 				if !r.exact {
-					partial = append(partial, p)
+					below = append(below, p)
 				} else if _, err := s.file(s.project, p); err != nil {
 					return "", err
 				}
@@ -595,8 +623,11 @@ func kclEnvFingerprint(ctx context.Context, project, source string, facts func(s
 			}
 		}
 	}
-	if err := s.partialPaths(partial, climbs, assembled); err != nil {
-		return "", err
+	slices.Sort(below)
+	for _, p := range slices.Compact(below) {
+		if err := s.prefix(p); err != nil {
+			return "", err
+		}
 	}
 	return hex.EncodeToString(s.h.Sum(nil)), nil
 }
@@ -707,8 +738,8 @@ func (s *kclInputSet) dirUnit(dir, root, base string) (kclUnit, error) {
 	return u, nil
 }
 
-// resolvePath is where a read's path, or its known part, leads. The known
-// part keeps its trailing separator.
+// resolvePath is where a read's path leads. One that is not exact keeps its
+// trailing separator.
 func (s *kclInputSet) resolvePath(u kclUnit, r kclPathRead) (string, error) {
 	base, p := s.project, r.path
 	if rest, ok := strings.CutPrefix(p, kclWorkdirToken); ok {
@@ -721,79 +752,18 @@ func (s *kclInputSet) resolvePath(u kclUnit, r kclPathRead) (string, error) {
 	} else if path.IsAbs(p) || filepath.IsAbs(filepath.FromSlash(p)) {
 		return "", errors.New("it reads a file at an absolute path")
 	}
-	switch {
-	case strings.ContainsRune(p, 0) || strings.Contains(p, `\`):
+	// After modpath() or workdir() the path goes on with a separator.
+	if p != r.path && p != "" && !strings.HasPrefix(p, "/") {
 		return "", errors.New("it reads a file at a path forge does not understand")
-	case kclClimbs(p) > 0:
-		return "", errors.New(`it reads a file at a path with ".."`)
-	case base != s.project || p != r.path:
-		// After modpath() or workdir() the path goes on with a separator.
-		if p != "" && !strings.HasPrefix(p, "/") {
-			return "", errors.New("it reads a file at a path forge does not understand")
-		}
 	}
 	if !r.exact && !strings.Contains(p, "/") {
-		return "", errors.New("it reads a file at a path only the evaluation knows")
+		return "", errors.New(kclUnknownPath)
 	}
 	out := filepath.Join(base, filepath.FromSlash(p))
 	if !r.exact && strings.HasSuffix(p, "/") {
 		out += string(filepath.Separator)
 	}
 	return out, nil
-}
-
-// partialPaths covers the paths known only in part: everything that begins
-// with the known part, and what each ".." string leads to from there. The
-// unknown piece may itself name directories first, or finish the name the known
-// part stops in ("alerts/pre" + "a/../x" is alerts/x), so a string that climbs
-// twice may end in the same directory and one level up as well as two.
-func (s *kclInputSet) partialPaths(partial, climbs []string, assembled bool) error {
-	if len(partial) == 0 {
-		return nil
-	}
-	if assembled {
-		return errors.New(`a ".." is put together from pieces, beside a file path only the evaluation knows`)
-	}
-	slices.Sort(partial)
-	slices.Sort(climbs)
-	done := map[string]bool{}
-	cover := func(p string) error {
-		if done[p] {
-			return nil
-		}
-		done[p] = true
-		return s.prefix(p)
-	}
-	for _, p := range slices.Compact(partial) {
-		if err := cover(p); err != nil {
-			return err
-		}
-		for _, c := range slices.Compact(climbs) {
-			rest := c[strings.LastIndex("/"+c, "/../")+len("/../")-1:]
-			if strings.HasSuffix(c, "..") || rest == "" {
-				return errors.New(`a ".." with nothing after it, beside a file path only the evaluation knows`)
-			}
-			// A pattern of file.glob covers what begins like it.
-			if i := strings.IndexAny(rest, kclGlobMeta); i >= 0 {
-				rest = rest[:i]
-			}
-			dir, _ := filepath.Split(p)
-			dir = filepath.Clean(dir)
-			for up := range kclClimbs(c) + 1 {
-				if up > 0 {
-					dir = filepath.Dir(dir)
-				}
-				target := filepath.Join(dir, filepath.FromSlash(rest))
-				if !kclWithin(s.project, target) {
-					return errors.New(`a ".." could lead a file path out of the project`)
-				}
-				if err := cover(target); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return nil
 }
 
 // prefix covers every file whose path begins with p.

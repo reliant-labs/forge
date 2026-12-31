@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -46,14 +45,7 @@ func runReporter(t *testing.T, script string, files map[string]string, env []str
 	dir := t.TempDir()
 	files["gh"] = fakeActionsGH
 	for name, content := range files {
-		// No fork while gh is open for writing: a parallel subtest's child would
-		// inherit that descriptor, and running gh then fails with "Text file busy".
-		syscall.ForkLock.RLock()
-		err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o755)
-		syscall.ForkLock.RUnlock()
-		if err != nil {
-			t.Fatal(err)
-		}
+		writeExecutable(t, filepath.Join(dir, name), content)
 	}
 	abs, err := filepath.Abs(filepath.Join("..", "..", "scripts", script))
 	if err != nil {

@@ -1,6 +1,12 @@
 package deploytarget
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
 
 // LOOSENING AN ENV'S DELIVERY POLICY NEEDS A PERSON, AN ADMIN AND A REASON.
 //
@@ -73,4 +79,36 @@ func ensureRequest(ctx context.Context, spec map[string]any, declares bool) map[
 		req["policyChangeReason"] = reason
 	}
 	return req
+}
+
+// PolicyOutcome is what the control plane did about a declaration, or a
+// promoted release, that is looser than the env's stored delivery policy and
+// was not refused (DeliveryPolicyOutcome, in EnsureDeployEnvironmentResponse
+// and PromoteReleaseResponse). Nil when nothing was looser, and from a control
+// plane that predates the field.
+type PolicyOutcome struct {
+	Result string `json:"result"`
+	// Message says what happened and, where the policy stays, the command that
+	// loosens it: the control plane's own text, printed as it is.
+	Message string `json:"message"`
+}
+
+// policyKept is the result of a policy that stays although a looser one was
+// declared.
+const policyKept = "DELIVERY_POLICY_RESULT_KEPT"
+
+// Print writes o to w (nil is os.Stderr), a warning when the policy stays: the
+// command goes on and succeeds, so nothing else says that it was not loosened.
+func (o *PolicyOutcome) Print(w io.Writer) {
+	if o == nil || strings.TrimSpace(o.Message) == "" {
+		return
+	}
+	if w == nil {
+		w = os.Stderr
+	}
+	prefix := "note"
+	if o.Result == policyKept {
+		prefix = "warning"
+	}
+	fmt.Fprintf(w, "%s: %s\n", prefix, strings.TrimSpace(o.Message))
 }

@@ -487,8 +487,9 @@ type HostedEnvRef struct {
 	HubConvergedUnits *[]string
 
 	// Warn is where an ensure that proceeds despite something it could not
-	// verify says so (a telemetry export credential it could not check).
-	// Nil is os.Stderr.
+	// verify says so (a telemetry export credential it could not check), and
+	// where the control plane's word on a looser delivery policy is printed
+	// (PolicyOutcome). Nil is os.Stderr.
 	Warn io.Writer
 }
 
@@ -1006,8 +1007,9 @@ func ensureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvR
 		return wireEnvironment{}, false, fmt.Errorf("ensure environment %q: no environment kind (local or persistent) was derived", ref.Name)
 	}
 	var ensured struct {
-		Environment wireEnvironment `json:"environment"`
-		Created     bool            `json:"created"`
+		Environment    wireEnvironment `json:"environment"`
+		Created        bool            `json:"created"`
+		DeliveryPolicy *PolicyOutcome  `json:"deliveryPolicy"`
 	}
 	spec := map[string]any{"name": ref.Name, "kind": string(ref.Kind)}
 	if ref.Project != "" {
@@ -1058,6 +1060,7 @@ func ensureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvR
 	if ensured.Environment.ID == "" {
 		return wireEnvironment{}, false, fmt.Errorf("ensure environment %q: the control plane returned no environment id", ref.Name)
 	}
+	ensured.DeliveryPolicy.Print(ref.Warn)
 	return ensured.Environment, ensured.Created, nil
 }
 

@@ -40,11 +40,11 @@ func assertRunOnce(t *testing.T, dsn string, want State, record map[uint]string)
 	}
 }
 
-// TestKilledMigrator is the process TestAKilledMigratorNeedsNoRepair kills. Its
-// arguments are killMigrator's dsn and in.
+// TestKilledMigrator is not a test: it is the process killMigrator starts and
+// kills, with dsn and in as its arguments. Run as a test, it does nothing.
 func TestKilledMigrator(t *testing.T) {
 	if flag.NArg() != 2 {
-		t.Skip("run by TestAKilledMigratorNeedsNoRepair")
+		return
 	}
 	limits := Limits{LockTimeout: 60 * time.Second}
 	if flag.Arg(1) == "pause" {

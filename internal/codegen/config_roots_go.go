@@ -29,14 +29,15 @@ func rootsGoFile(projectDir string) string {
 	return config.GoLayoutFor(projectDir).ConfigFile("roots_gen.go")
 }
 
-// GenerateRootsGo writes roots_gen.go in the project's config package for a graph-mode project's
-// roots — the ones its composition step assembled, which deploy config's
-// ROOTS projects too — whether or not the project deploys with forge's KCL:
-// the binary's env schema is the binary's, and the repo that deploys it may
-// be another. A legacy project, or a graph whose reach is unknown (nil
+// GenerateRootsGo writes roots_gen.go in the project's config package for the
+// roots its composition step assembled — a graph-mode project's, or the ones
+// a legacy project adopted — which deploy config's ROOTS projects too,
+// whether or not the project deploys with forge's KCL: the binary's env
+// schema is the binary's, and the repo that deploys it may be another. A
+// project with no root on the graph, or a graph whose reach is unknown (nil
 // roots), gets none.
 func GenerateRootsGo(projectDir string, roots []GraphRoot, cs *checksums.FileChecksums) error {
-	if !GraphComposition(projectDir) {
+	if !HasGraphRoots(projectDir) {
 		roots = nil
 	}
 	return emitRootsGo(projectDir, roots, projectRootConfigMessage(projectDir), cs)

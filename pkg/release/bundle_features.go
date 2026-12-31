@@ -894,8 +894,30 @@ const CapabilityEnforcesHealthGateTraffic = "enforces-health-gate-traffic"
 // it ships. Hand-advertised, as [CapabilityEnforcesDeployFreeze] is; until a
 // control plane names it, forge refuses to declare an ENFORCING approvals
 // rule that uses approver_roles, requester_counts, expires or
-// exempt_rollback there.
+// exempt_rollback there, and a deploy with a head count alone is warned that
+// it blocks no promotion yet.
 const CapabilityEnforcesApprovals = "enforces-approvals"
+
+// The capabilities of a control plane that ENFORCES a delivery_policy setting
+// every control plane so far only records. Until a control plane names one, a
+// deploy with that setting at enforce is warned, never refused, that it blocks
+// no promotion yet.
+//
+// A control plane adds a name to what it advertises only in the pull request
+// that builds the enforcement, and by hand, as [CapabilityEnforcesDeployFreeze]
+// is. So none of them may be in [BundleDocFeatures], which a control plane
+// advertises verbatim on every forge pin bump: the warning would stop with
+// nothing enforced.
+const (
+	// CapabilityEnforcesTrustedBuilder: delivery_policy.trusted_builder.
+	CapabilityEnforcesTrustedBuilder = "enforces-trusted-builder"
+	// CapabilityEnforcesAdmissionVerify: delivery_policy.admission_verify.
+	CapabilityEnforcesAdmissionVerify = "enforces-admission-verify"
+	// CapabilityEnforcesSignedPromotions: delivery_policy.signed_promotions.
+	CapabilityEnforcesSignedPromotions = "enforces-signed-promotions"
+	// CapabilityEnforcesBundleKinds: delivery_policy.bundle_kinds.
+	CapabilityEnforcesBundleKinds = "enforces-bundle-kinds"
+)
 
 // CapabilityEnforcesErrorBudget is advertised beside the bundle features by a
 // control plane that COMPUTES the error budget of every SLO in Shape.Slos

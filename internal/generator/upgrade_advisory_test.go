@@ -142,6 +142,40 @@ func TestAdvisories_FreshScaffoldSaysNothing(t *testing.T) {
 	}
 }
 
+func TestAdvisories_WorkspaceLayoutFiles(t *testing.T) {
+	for _, workspaces := range []bool{false, true} {
+		name := "independent"
+		if workspaces {
+			name = "workspaces"
+		}
+		t.Run(name, func(t *testing.T) {
+			cfg := config.ProjectConfig{
+				Name:       "demo",
+				ModulePath: "github.com/example/demo",
+				Frontends: []config.FrontendConfig{
+					config.FrontendConfig{Name: "web", Type: "nextjs"}.WithDir("frontends/web"),
+				},
+			}.WithFrontendWorkspaces(workspaces)
+			rows, err := frontendAdvisoryFiles(t.TempDir(), &cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			paths := make(map[string]bool)
+			for _, row := range rows {
+				paths[row.Path] = true
+			}
+			for rel, want := range map[string]bool{
+				"Dockerfile.dockerignore": workspaces,
+				"pnpm-workspace.yaml":     !workspaces,
+			} {
+				if got := paths[filepath.Join("frontends", "web", rel)]; got != want {
+					t.Errorf("advisory for %s: got %v, want %v", rel, got, want)
+				}
+			}
+		})
+	}
+}
+
 // TestAdvisories_StaleFileIsReported: a file that is simply an older
 // vintage — every line it has, the template still has — is reported as
 // behind, with no claim that anything in it is the user's.

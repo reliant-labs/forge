@@ -59,6 +59,9 @@ type Op struct {
 	// ProtoFile and ProtoLine locate an rpc op's declaration.
 	ProtoFile string `json:"proto_file,omitempty"`
 	ProtoLine int    `json:"proto_line,omitempty"`
+	// Deprecated: an rpc op whose rpc, or its service, is marked
+	// `option deprecated = true`.
+	Deprecated bool `json:"deprecated,omitempty"`
 }
 
 // Index is every op of one project, read from its working tree, plus the
@@ -71,7 +74,10 @@ type Index struct {
 	// taking or returning it, so a message change in a shared types.proto
 	// reaches rpcs declared in other files.
 	rpcsByMessage map[string][]string
-	warnings      []string
+	// rpcTypes maps an rpc op to its fully qualified request and response,
+	// which is how DiffRPCs pairs a renamed rpc with its new name.
+	rpcTypes map[string][2]string
+	warnings []string
 }
 
 // pkgIndex is one Go package that has ops.
@@ -137,7 +143,7 @@ func Build(projectDir string) (*Index, error) {
 	} else if !st.IsDir() {
 		return nil, fmt.Errorf("opindex: %s is not a directory", abs)
 	}
-	ix := &Index{dir: abs, ops: map[string]Op{}, pkgs: map[string]*pkgIndex{}, rpcsByMessage: map[string][]string{}}
+	ix := &Index{dir: abs, ops: map[string]Op{}, pkgs: map[string]*pkgIndex{}, rpcsByMessage: map[string][]string{}, rpcTypes: map[string][2]string{}}
 
 	components, err := componentDirs(abs)
 	if err != nil {
@@ -160,8 +166,9 @@ func Build(projectDir string) (*Index, error) {
 				Name: pf.file.opName(r), Kind: KindRPC,
 				File: pf.path, Line: r.Line,
 				RPCService: pf.file.service(r), RPCMethod: r.Name,
-				ProtoFile: pf.path, ProtoLine: r.Line,
+				ProtoFile: pf.path, ProtoLine: r.Line, Deprecated: r.Deprecated,
 			}
+			ix.rpcTypes[op.Name] = [2]string{qualify(pf.file.Package, r.In), qualify(pf.file.Package, r.Out)}
 			for _, t := range []string{r.In, r.Out} {
 				if t != "" {
 					fq := qualify(pf.file.Package, t)

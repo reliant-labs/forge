@@ -155,11 +155,26 @@ func (e *policyChangeRefusal) Error() string {
 	return b.String()
 }
 
+// keep is the other way on: the env's KCL keeps the policy. A release carries
+// the policy it was cut with, so that takes a new one. Where vuln_gate or
+// provenance_sbom falls to audit, the KCL may state the block already: with
+// only default values it is not recorded, and reads as those two at audit.
+func (e *policyChangeRefusal) keep() string {
+	const restore = "or, to keep the policy, restore it in the env's KCL and deploy a new release"
+	for _, c := range e.Changes {
+		if strings.HasSuffix(c, "→ "+string(release.DeliveryAudit)) &&
+			(strings.HasPrefix(c, "vuln_gate.mode:") || strings.HasPrefix(c, "provenance_sbom.mode:")) {
+			return restore + "; a delivery_policy block with only default values is not recorded, so state one that is not, such as `warn_severity = \"medium\"` in vuln_gate"
+		}
+	}
+	return restore
+}
+
 // remedy is who must act, and how, by the refusal's reason; its last line is
 // the RESULT line's next step (fixOf).
 func (e *policyChangeRefusal) remedy() string {
 	rerun := fmt.Sprintf("re-run this command with --%s \"<why>\"", policyChangeReasonFlag)
-	keep := "or keep the control in the env's KCL, which needs nothing"
+	keep := e.keep()
 	switch e.Reason {
 	case deploytarget.ReasonDeliveryPolicyChangeReasonRequired:
 		return "A loosening is recorded with a reason. An org owner or admin, signed in as themselves:\n" +

@@ -2,22 +2,27 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/mod/modfile"
 	"oras.land/oras-go/v2/registry/remote/auth"
 
 	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/internal/ledgerfile"
 	"github.com/reliant-labs/forge/internal/sbom"
 	"github.com/reliant-labs/forge/internal/securityreport"
+	"github.com/reliant-labs/forge/internal/toolcache"
 	"github.com/reliant-labs/forge/internal/toolfetch"
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -46,8 +51,21 @@ import (
 
 // sbomTool resolves forge's pinned syft. A var so tests state the tool.
 var sbomTool sbom.Tool = func(ctx context.Context) (string, string, error) {
-	return toolfetch.Ensure(ctx, toolfetch.Syft)
+	path, version, err := toolfetch.Ensure(ctx, toolfetch.Syft)
+	return path, version, orWritable(err, toolcache.EnvRoot)
 }
+
+// orWritable adds, to an error from a directory forge may not write, the
+// variable that names another one. Any other error is returned as it is.
+func orWritable(err error, env string) error {
+	if err == nil || !(errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS)) {
+		return err
+	}
+	return fmt.Errorf("%w (set %s to a directory this user can write)", err, env)
+}
+
+// sbomSkippedReason is the recorded reason of an artifact cut with --no-sbom.
+const sbomSkippedReason = "skipped: --no-sbom"
 
 // sbomRunner runs syft; nil execs it. A var so tests fake syft.
 var sbomRunner sbom.Runner
@@ -136,9 +154,16 @@ func generateReleaseSBOMs(ctx context.Context, in sbomCut, artifacts map[string]
 	}
 	if cloud.ClaimableActive() {
 		// An anonymous deploy prints only what its human must act on (the
-		// live URL, the claim link), as printReleaseCut does; each
-		// artifact's SBOM state is still recorded on the release.
+		// live URL, the claim link), as printReleaseCut does. An artifact
+		// that got no SBOM is that: the env's provenance_sbom refuses the
+		// release for it, so the cut says why.
+		loud := warn
 		warn = io.Discard
+		defer func() {
+			for _, m := range sbomsNotMade(artifacts) {
+				fmt.Fprintf(loud, "[build] warning: release %s has no SBOM for %s\n", in.Version, m)
+			}
+		}()
 	}
 	names := sortedArtifactNames(artifacts)
 	// Every artifact no SBOM describes says so, and why, whatever happens
@@ -155,7 +180,7 @@ func generateReleaseSBOMs(ctx context.Context, in sbomCut, artifacts map[string]
 			if !release.SBOMApplicable(name, artifacts[name]) {
 				continue
 			}
-			setArtifactSBOM(artifacts, name, release.SBOMRef{Status: release.SBOMStatusUnavailable, Reason: "skipped: --no-sbom"})
+			setArtifactSBOM(artifacts, name, release.SBOMRef{Status: release.SBOMStatusUnavailable, Reason: sbomSkippedReason})
 			n++
 		}
 		if n > 0 {
@@ -179,6 +204,25 @@ func generateReleaseSBOMs(ctx context.Context, in sbomCut, artifacts map[string]
 		recordGeneratedSBOMs(ctx, in, artifacts, targets, warn)
 	}
 	printSBOMCoverage(warn, in.Version, artifacts, targets)
+}
+
+// sbomsNotMade is every artifact an SBOM applies to that the cut could not
+// make one for, sorted, each with why, in words its reader can act on:
+// `<name>: <why>`.
+func sbomsNotMade(artifacts map[string]release.Artifact) []string {
+	var out []string
+	for _, name := range sortedArtifactNames(artifacts) {
+		ref := artifacts[name].SBOM
+		if ref == nil || ref.HasSBOM() || !release.SBOMApplicable(name, artifacts[name]) {
+			continue
+		}
+		why := ref.Reason
+		if why == sbomSkippedReason {
+			why = "it was cut with --no-sbom; deploy again without that flag"
+		}
+		out = append(out, name+": "+why)
+	}
+	return out
 }
 
 // printSBOMCoverage is the cut's SBOM summary: how many of the artifacts an
@@ -315,7 +359,7 @@ func recordGeneratedSBOMs(ctx context.Context, in sbomCut, artifacts map[string]
 	if err != nil {
 		for _, t := range targets {
 			setArtifactSBOM(artifacts, t.name, release.SBOMRef{Status: release.SBOMStatusUnavailable,
-				Reason: "the machine ledger that stores SBOMs could not be opened: " + err.Error()})
+				Reason: "the machine ledger that stores SBOMs could not be opened: " + orWritable(err, ledgerfile.DefaultHomeEnv).Error()})
 		}
 		return
 	}

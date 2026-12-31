@@ -172,7 +172,7 @@ func TestBlastRadiusTrafficOrdersByCallsAcrossServices(t *testing.T) {
 		t.Errorf("summary = %+v, want %+v", doc.Summary, want)
 	}
 	sug := fmt.Sprint(doc.Suggested)
-	for _, w := range []string{"forge obs traces prod --service api --route todo.v1.TodoService/CreateTodo --slow", "forge obs ops prod --kind component"} {
+	for _, w := range []string{"forge obs removed-rpcs prod --base ", "forge obs traces prod --service api --route todo.v1.TodoService/CreateTodo --slow", "forge obs ops prod --kind component"} {
 		if !strings.Contains(sug, w) {
 			t.Errorf("suggested = %s, want %s", sug, w)
 		}

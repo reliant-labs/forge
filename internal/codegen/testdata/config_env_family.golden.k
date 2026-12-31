@@ -156,7 +156,7 @@ root_of = lambda name: str -> {str:} {
 rootEnvMap = lambda c: AppConfig, w: any -> {str: str | forge.SecretRef} {
     assert w.root in ROOTS, "workload '${w.name}': root \"${w.root}\" is not a root of this binary — the roots are ${sorted([_k for _k in ROOTS])}"
     _r = ROOTS[w.root]
-    assert not w.args or w.args == _r.args, "workload '${w.name}': args ${w.args} do not run root \"${w.root}\", which runs as ${_r.args} — bind it with config_gen.root_of(\"${w.root}\")"
+    assert not w.args or w.args == _r.args, "workload '${w.name}': args ${w.args} do not run root \"${w.root}\", which runs as ${_r.args} — bind it with config_gen.root_of(\"${w.root}\"), which sets them. For a setting passed as a flag, give its config field an env_var and set it in the env's config, or keep the explicit args and do not bind the workload to a root"
     _opted = w.config_secrets or []
     _fam_secrets = [_f.prefix + "<KEY>" + _f.suffix for _f in _r.families if _f.sensitive]
     _required = _r.required_secrets + [_f.prefix + "<KEY>" + _f.suffix for _f in _r.families if _f.sensitive and _f.required]

@@ -37,10 +37,11 @@ var piiPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`),
 	// Provider and platform key prefixes.
 	regexp.MustCompile(`\b(?:sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{8,}|(?:rlat|dpat|gho|ghp|ghu|ghs|ghr|github_pat|glpat|xox[abprs])[_-][A-Za-z0-9_-]{10,}|AIza[0-9A-Za-z_-]{20,}|ya29\.[0-9A-Za-z_-]+|AKIA[0-9A-Z]{16})`),
-	// Long opaque runs (digests, base64 blobs). '-', '/' and '.' are
-	// excluded so UUIDs, versions and dotted names survive.
-	regexp.MustCompile(`[A-Za-z0-9+=_]{40,}`),
 }
+
+// Long opaque runs (digests, base64 blobs). '-', '/' and '.' are
+// excluded so UUIDs, versions and dotted names survive.
+var piiOpaqueRun = regexp.MustCompile(`[A-Za-z0-9+=_]{40,}`)
 
 // LooksLikePII reports whether a product-event property value looks like
 // personal data or a credential: an email, an IP address, a JWT, a bearer
@@ -50,6 +51,14 @@ var piiPatterns = []*regexp.Regexp{
 func LooksLikePII(v string) bool { return looksLikePII(v) }
 
 func looksLikePII(v string) bool {
+	return LooksLikePIIExceptOpaqueRun(v) || piiOpaqueRun.MatchString(v)
+}
+
+// LooksLikePIIExceptOpaqueRun applies all LooksLikePII checks except the
+// long-opaque-run heuristic. Readers of recorder-generated shapes and enum
+// names can exempt those values from that heuristic without trusting their
+// contents to be free of personal data or credentials.
+func LooksLikePIIExceptOpaqueRun(v string) bool {
 	if v == "" {
 		return false
 	}

@@ -465,11 +465,20 @@ type CIWorkflowData struct {
 	// project's module path (e.g. "github.com/example/demo" -> "example").
 	GitHubOwner string
 
-	// There is deliberately no forge-version field. Every job that installs
-	// forge reads the version from the project AT RUN TIME (go.mod, falling
-	// back to forge.yaml's forge_version) — see the "install-forge" block in
-	// ci.yml.tmpl. The workflow is scaffold-once, so a version stamped here
-	// froze at scaffold time and drifted from go.mod on every forge bump.
+	// ForgeVersion is the project's pinned forge, read only by ForgeAtLeast:
+	// a job that runs a forge command newer than the pin is not rendered. No
+	// template may print it. Every job that installs forge reads the version
+	// from the project AT RUN TIME (go.mod, falling back to forge.yaml's
+	// forge_version) — see the "install-forge" block in ci.yml.tmpl. The
+	// workflow is scaffold-once, so a version stamped here froze at scaffold
+	// time and drifted from go.mod on every forge bump.
+	ForgeVersion string
+
+	// RPCCallsEnv is the env whose traffic says whether a removed rpc is
+	// still called (proto-breaking.yml's removed-rpcs job): the last hosted
+	// env in promotion order that runs a service which could serve the
+	// project's rpcs. "" renders no such job.
+	RPCCallsEnv string
 
 	// GolangciLintVersion is the golangci-lint release the lint job pins.
 	// Left empty by every caller and filled by withDefaults with
@@ -480,6 +489,17 @@ type CIWorkflowData struct {
 	// withDefaults with BufVersion for the same reason.
 	BufVersion string
 }
+
+// ForgeAtLeast reports whether the project's pinned forge has everything
+// release has; see ForgeAtLeast.
+func (d CIWorkflowData) ForgeAtLeast(release string) bool {
+	return ForgeAtLeast(d.ForgeVersion, release)
+}
+
+// TokenScopes are the scopes the removed-rpcs job's FORGE_OBS_TOKEN needs: it
+// is pgo-refresh.yml's token, and makes the same env lookup (deploy:read)
+// before it reads telemetry (obs:read).
+func (CIWorkflowData) TokenScopes() string { return PGORefreshTokenScopes }
 
 // withDefaults satisfies selfDefaulting. An explicit GolangciLintVersion
 // still wins; only the zero value is filled.
@@ -497,6 +517,9 @@ func (d CIWorkflowData) withDefaults() interface{} {
 type FrontendCIConfig struct {
 	Name string
 	Path string
+	// RootDockerContext is set only for a Dockerfile that declares it needs
+	// the workspace root; adopted Dockerfiles retain their existing context.
+	RootDockerContext bool
 	// PackageManager owns the frontend's install: "pnpm", "npm" or "yarn".
 	// Empty means pnpm, the manager a scaffolded frontend pins.
 	PackageManager string

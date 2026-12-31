@@ -64,6 +64,8 @@ type InventoryServiceData struct {
 	// rather than from the GoName, v2's from the GoName (ServiceNameConst).
 	ConnectPkg       string
 	ProtoServiceName string
+	// ConnectImport is ConnectPkg's import path.
+	ConnectImport string
 	// BaseService and Version carry the proto identity SPLIT into its
 	// version-independent logical name and its proto API version (e.g.
 	// proto package "billing.v1" -> BaseService "billing", Version "v1").
@@ -254,6 +256,7 @@ func inventoryRows(in InventoryGenInput) ([]InventoryServiceData, []string, erro
 			FieldName:        fieldName,
 			MountMethod:      mount.name,
 			Package:          pkg,
+			ConnectImport:    connectImport,
 			ConnectPkg:       connectPkg,
 			ProtoServiceName: protoServiceName,
 			BaseService:      runtimeName,

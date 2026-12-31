@@ -207,7 +207,7 @@ func recordReleaseSBOMs(ctx context.Context, in recordSBOMRun, artifacts map[str
 			return nil // the policy already records none, and says nothing
 		}
 		for _, name := range names {
-			setArtifactSBOM(artifacts, name, release.SBOMRef{Status: release.SBOMStatusUnavailable, Reason: "skipped: --no-sbom"})
+			setArtifactSBOM(artifacts, name, release.SBOMRef{Status: release.SBOMStatusUnavailable, Reason: sbomSkippedReason})
 		}
 		fmt.Fprintf(warn, "warning: --no-sbom: release %s recorded without an SBOM for its %d workload(s); they will show as not scanned\n",
 			in.version, len(names))

@@ -110,6 +110,7 @@ func TestDeployJSONWithAnUnrecordedPolicyBlock(t *testing.T) {
 	t.Setenv(cloud.DefaultTokenEnv, "")
 	t.Setenv("FORGE_CREDENTIAL_HELPER", "")
 	fake := newFakeDeployService(map[string]string{"prod": "env-prod-uuid"})
+	stubHostedBundleRegistry(t, fake)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/controlplane.v1.DeployService/ResolveHostedProject" {
 			w.Header().Set("Content-Type", "application/json")

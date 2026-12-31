@@ -8369,9 +8369,11 @@ schema Control:
         provenance_sbom = forge.Control {mode = "enforce"}
 
     `off` does nothing. `audit` records and alerts, and never blocks.
-    `enforce` blocks. `mode` has no default here: a bare `forge.Control {}`
-    would hide which of the three the author meant. `forge.DeliveryPolicy`
-    holds the default for each control it names.
+    `enforce` blocks, except for `admission_verify` and `signed_promotions`:
+    those two are recorded, not enforced yet, and block no promotion in any
+    mode. `mode` has no default here: a bare `forge.Control {}` would hide
+    which of the three the author meant. `forge.DeliveryPolicy` holds the
+    default for each control it names.
     """
     mode: ControlMode
 

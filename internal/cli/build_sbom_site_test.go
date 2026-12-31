@@ -205,7 +205,7 @@ func TestSiteSBOM_OnlyWhereTheControlPlaneRecordsIt(t *testing.T) {
 		siteCase
 		says string
 	}{
-		"not for this org":   {siteCase{records: func(context.Context) (bool, error) { return false, nil }}, "has no lockfile"},
+		"not for this org":   {siteCase{records: func(context.Context) (bool, error) { return false, nil }}, "does not record an SBOM of such a site for this organization"},
 		"could not be asked": {siteCase{records: func(context.Context) (bool, error) { return false, errors.New("control plane is down") }}, "control plane is down"},
 		"no control plane":   {siteCase{noControlPlane: true}, "has no lockfile"},
 	} {

@@ -59,7 +59,7 @@ const importMap = `<script type="importmap">${JSON.stringify({ imports: {
   "@connectrpc/connect": "/connect/index.js",
 } })}</script>`;
 // How long a page may take to load its modules and start the SDK. It is no
-// claim about speed: with 5 s, three tests failed on a busy machine.
+// claim about speed: 5 s was sometimes too short on a busy machine.
 const START_MS = 15000;
 // The recorder posts OTLP/JSON logs (src/replay-recorder.ts), gzipped.
 const LogsData = { decode: (bytes) => JSON.parse(Buffer.from(bytes).toString("utf8")) };

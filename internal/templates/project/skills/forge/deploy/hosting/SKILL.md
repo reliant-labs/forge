@@ -115,6 +115,11 @@ it as `claim` (`state`, `published`, `last_attempt`, `url`, `api_url`,
 `forge env deploy <env>` and `forge env status <env>` print the same line under
 the site's URL (`hosted_api_urls` in status `--json`).
 
+A deploy that succeeds can still print `warning: Release …` on stderr
+(`vulnerability_warning` in `--json`): the control plane's own sentences about a
+known vulnerability or a missing scan it will refuse in a later release. Fix it,
+and tell your user when they are about to claim.
+
 The claim and its 72h clock start with the **first attempt**, not the first
 success, and a redeploy does not extend them. So `state: "live"` means only that
 the unclaimed window is open. **`published: false` means nothing is deployed**:

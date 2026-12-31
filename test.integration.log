@@ -1,0 +1,121 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/58ef64d35fd1-1166594/lanes/forge-gate.pVm4Ac/integration.log
+=== FAIL go TestGeneratedProjectDeliversTelemetryToClickStack (integration.log)
+--- FAIL: TestGeneratedProjectDeliversTelemetryToClickStack (314.51s)
+### /home/workspace/.cache/main-gate/forge/logs/58ef64d35fd1-1166594/lanes/forge-gate.pVm4Ac/integration.log: its last bytes
+skipping quarantined tests: ^(TestHostedSecretBeforeFirstDeploy)$
+coverage: 43.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/migratekit	(cached)	coverage: 43.1% of statements
+coverage: 2.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/testkit	(cached)	coverage: 2.7% of statements
+coverage: 45.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/blobstore	(cached)	coverage: 45.0% of statements
+coverage: 63.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/pgstore	0.210s	coverage: 63.0% of statements
+coverage: 5.8% of statements
+ok  	github.com/reliant-labs/forge/internal/cli	114.956s	coverage: 5.8% of statements
+--- FAIL: TestGeneratedProjectDeliversTelemetryToClickStack (314.51s)
+2026/12/31 10:29:11 Info: gen/forge_descriptor/ not found — run 'forge generate' with protoc-gen-forge to produce it
+2026/12/31 10:29:11 Info: gen/forge_descriptor/ not found — run 'forge generate' with protoc-gen-forge to produce it
+  + forge.yaml: accepted GHSA-vfj7-8cjw-p6xm (npm, no fixed release; reviewed until 2027-03-31) — see ci.vuln_scan.exemptions
+2026/12/31 10:29:17 Info: gen/forge_descriptor/ not found — run 'forge generate' with protoc-gen-forge to produce it
+2026/12/31 10:29:17 Info: gen/forge_descriptor/ not found — run 'forge generate' with protoc-gen-forge to produce it
+    clickstack_integration_test.go:157: docker compose up --wait clickstack: exit status 1
+         Network forge-cs-gate-1798712958485451466_shop-net Creating 
+         Volume forge-cs-gate-1798712958485451466_clickstack_clickhouse Creating 
+         Volume forge-cs-gate-1798712958485451466_clickstack_mongo Creating 
+         Volume forge-cs-gate-1798712958485451466_clickstack_mongo Created 
+         Volume forge-cs-gate-1798712958485451466_clickstack_clickhouse Created 
+         Network forge-cs-gate-1798712958485451466_shop-net Created 
+         Container forge-cs-gate-1798712958485451466-clickstack-1 Creating 
+         Container forge-cs-gate-1798712958485451466-clickstack-1 Created 
+         Container forge-cs-gate-1798712958485451466-clickstack-1 Starting 
+         Container forge-cs-gate-1798712958485451466-clickstack-1 Started 
+         Container forge-cs-gate-1798712958485451466-clickstack-1 Waiting 
+        application not healthy after 5m0s
+        
+        --- logs ---
+        clickstack-1  | 2026/12/31 10:33:07 failed to start supervisor: could not get bootstrap info from the Collector: collector's OpAMP client never connected to the Supervisor
+        clickstack-1  | {"level":"info","ts":1798713187.4018583,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+        clickstack-1  | {"level":"info","ts":1798713192.4530528,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+        clickstack-1  | {"level":"info","ts":1798713197.5056186,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+        clickstack-1  | {"level":"info","ts":1798713202.5618079,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+        clickstack-1  | {"level":"info","ts":1798713207.634461,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+        clickstack-1  | {"level":"info","ts":1798713212.6857588,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+        clickstack-1  | {"level":"info","ts":1798713217.7429702,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+        clickstack-1  | [forge] the ClickStack collector is not running; starting it again
+        clickstack-1  | 🚀 Using Go-based migrate tool with TLS support 🔐
+        clickstack-1  | 10:33:39 [seed] ========================================
+        clickstack-1  | 10:33:39 [seed] Running ClickHouse schema seed...
+        clickstack-1  | 10:33:39 [seed] ========================================
+        clickstack-1  | 10:33:39 [seed] Target database: default
+        clickstack-1  | 10:33:39 [seed] Schema directory: /etc/otel/schema/seed
+        clickstack-1  | 10:33:39 [seed] Successfully connected to ClickHouse
+        clickstack-1  | 10:33:39 [seed] Table TTLs: logs=720h traces=720h metrics=720h sessions=720h (default 720h)
+        clickstack-1  | 10:33:39 [seed] Preparing SQL files with database: default
+        clickstack-1  | 10:33:39 [seed] ENABLE_PROMQL not set, skipping PromQL TimeSeries schema
+        clickstack-1  | 10:33:39 [seed]   - 00001_create_database.sql
+        clickstack-1  | 10:33:39 [seed]   - 00002_otel_logs.sql
+        clickstack-1  | 10:33:39 [seed]   - 00003_otel_metrics.sql
+        clickstack-1  | 10:33:39 [seed]   - 00004_hyperdx_sessions.sql
+        clickstack-1  | 10:33:39 [seed]   - 00005_otel_traces.sql
+        clickstack-1  | 10:33:39 [seed]   - 00006_otel_logs_rollups.sql
+        clickstack-1  | 10:33:39 [seed]   - 00007_otel_traces_rollups.sql
+        clickstack-1  | 10:33:39 [seed] OK   00001_create_database.sql (609.12µs)
+        clickstack-1  | 10:33:39 [seed] OK   00002_otel_logs.sql (4.18ms)
+        clickstack-1  | 10:33:39 [seed] OK   00003_otel_metrics.sql (7.25ms)
+        clickstack-1  | 10:33:39 [seed] OK   00004_hyperdx_sessions.sql (1.63ms)
+        clickstack-1  | 10:33:39 [seed] OK   00005_otel_traces.sql (3.26ms)
+        clickstack-1  | 10:33:39 [seed] OK   00006_otel_logs_rollups.sql (20.93ms)
+        clickstack-1  | 10:33:39 [seed] OK   00007_otel_traces_rollups.sql (6.26ms)
+        clickstack-1  | 10:33:39 [seed] goose: up to current file version: 7
+        clickstack-1  | 10:33:39 [seed] ========================================
+        clickstack-1  | 10:33:39 [seed] Schema seed completed successfully
+        clickstack-1  | 10:33:39 [seed] ========================================
+        clickstack-1  | Running in supervisor mode (OPAMP_SERVER_URL: http://127.0.0.1:4320)
+        clickstack-1  | Using custom OTEL config file: /etc/otelcol-contrib/forge.config.yaml
+        clickstack-1  | 2026/12/31 10:33:42 failed to start supervisor: could not get bootstrap info from the Collector: collector's OpAMP client never connected to the Supervisor
+        clickstack-1  | {"level":"info","ts":1798713222.832437,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+        clickstack-1  | {"level":"info","ts":1798713227.8805368,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+        clickstack-1  | {"level":"info","ts":1798713232.9431934,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+        clickstack-1  | {"level":"info","ts":1798713237.9950082,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+        clickstack-1  | {"level":"info","ts":1798713243.0460227,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+        clickstack-1  | {"level":"info","ts":1798713248.0958004,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+        clickstack-1  | {"level":"info","ts":1798713253.1412284,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+        clickstack-1  | [forge] the ClickStack collector is not running; starting it again
+        clickstack-1  | 🚀 Using Go-based migrate tool with TLS support 🔐
+        clickstack-1  | 10:34:14 [seed] ========================================
+        clickstack-1  | 10:34:14 [seed] Running ClickHouse schema seed...
+        clickstack-1  | 10:34:14 [seed] ========================================
+        clickstack-1  | 10:34:14 [seed] Target database: default
+        clickstack-1  | 10:34:14 [seed] Schema directory: /etc/otel/schema/seed
+        clickstack-1  | 10:34:14 [seed] Successfully connected to ClickHouse
+        clickstack-1  | 10:34:14 [seed] Table TTLs: logs=720h traces=720h metrics=720h sessions=720h (default 720h)
+        clickstack-1  | 10:34:14 [seed] Preparing SQL files with database: default
+        clickstack-1  | 10:34:14 [seed] ENABLE_PROMQL not set, skipping PromQL TimeSeries schema
+        clickstack-1  | 10:34:14 [seed]   - 00001_create_database.sql
+        clickstack-1  | 10:34:14 [seed]   - 00002_otel_logs.sql
+        clickstack-1  | 10:34:14 [seed]   - 00003_otel_metrics.sql
+        clickstack-1  | 10:34:14 [seed]   - 00004_hyperdx_sessions.sql
+        clickstack-1  | 10:34:14 [seed]   - 00005_otel_traces.sql
+        clickstack-1  | 10:34:14 [seed]   - 00006_otel_logs_rollups.sql
+        clickstack-1  | 10:34:14 [seed]   - 00007_otel_traces_rollups.sql
+        clickstack-1  | 10:34:14 [seed] OK   00001_create_database.sql (419.64µs)
+        clickstack-1  | 10:34:14 [seed] OK   00002_otel_logs.sql (4.28ms)
+        clickstack-1  | 10:34:14 [seed] OK   00003_otel_metrics.sql (6.5ms)
+        clickstack-1  | 10:34:14 [seed] OK   00004_hyperdx_sessions.sql (1.32ms)
+        clickstack-1  | 10:34:14 [seed] OK   00005_otel_traces.sql (3.15ms)
+        clickstack-1  | 10:34:14 [seed] OK   00006_otel_logs_rollups.sql (16.79ms)
+        clickstack-1  | 10:34:14 [seed] OK   00007_otel_traces_rollups.sql (5.98ms)
+        clickstack-1  | 10:34:14 [seed] goose: up to current file version: 7
+        clickstack-1  | 10:34:14 [seed] ========================================
+        clickstack-1  | 10:34:14 [seed] Schema seed completed successfully
+        clickstack-1  | 10:34:14 [seed] ========================================
+        clickstack-1  | Running in supervisor mode (OPAMP_SERVER_URL: http://127.0.0.1:4320)
+        clickstack-1  | Using custom OTEL config file: /etc/otelcol-contrib/forge.config.yaml
+        clickstack-1  | 2026/12/31 10:34:17 failed to start supervisor: could not get bootstrap info from the Collector: collector's OpAMP client never connected to the Supervisor
+        clickstack-1  | {"level":"info","ts":1798713258.185843,"logger":"supervisor","caller":"supervisor/supervisor.go:1051","msg":"Connected to the OpAMP server."}
+FAIL
+coverage: 35.1% of statements
+FAIL	github.com/reliant-labs/forge/internal/templates	354.569s
+forge test capture: lane integration: scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/58ef64d35fd1-1166594/lanes/forge-gate.pVm4Ac/runs/integration/integration)
+

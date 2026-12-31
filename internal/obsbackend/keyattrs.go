@@ -120,11 +120,10 @@ type Forensics struct {
 	Truncated bool `json:"truncated,omitempty"`
 }
 
-// forensicShape is a value the recorder wrote instead of the argument's own,
-// and forensicEnumName a proto enum value's name. Both come from the code or
-// the schema, not from a person, and past 40 characters both are a "long
-// opaque run" to observe.LooksLikePII. Neither can hold an "@", and no enum
-// word is as long as an AWS key id (20).
+// forensicShape matches recorder shapes, and forensicEnumName proto enum
+// names. Past 40 characters both can look like a long opaque run. Historical
+// ID values can mimic either, so exempt them only from that heuristic, never
+// from the email, IP or credential checks.
 var (
 	forensicShape    = regexp.MustCompile(`^\[(?:(?:len|count)=\d+|message|type=[^@\]]+(?:\][^@\]]*)*)\]$`)
 	forensicEnumName = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,18}(?:_[A-Z0-9]{1,19})+$`)
@@ -149,7 +148,14 @@ func SpanForensics(s Span) *Forensics {
 			if f.Arguments == nil {
 				f.Arguments = map[string]string{}
 			}
-			if !forensicShape.MatchString(v) && !forensicEnumName.MatchString(v) {
+			if forensicShape.MatchString(v) || forensicEnumName.MatchString(v) {
+				// Also check the type payload on its own: IPv6 detection
+				// parses a whole address, not an address inside a shape.
+				payload := strings.TrimSuffix(strings.TrimPrefix(v, "[type="), "]")
+				if observe.LooksLikePIIExceptOpaqueRun(v) || observe.LooksLikePIIExceptOpaqueRun(payload) {
+					v = "[len=" + strconv.Itoa(len(v)) + "]"
+				}
+			} else {
 				v = observe.ForensicIDValue(v)
 			}
 			f.Arguments[name] = v

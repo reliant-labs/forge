@@ -37,10 +37,11 @@ var piiPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`),
 	// Provider and platform key prefixes.
 	regexp.MustCompile(`\b(?:sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{8,}|(?:rlat|dpat|gho|ghp|ghu|ghs|ghr|github_pat|glpat|xox[abprs])[_-][A-Za-z0-9_-]{10,}|AIza[0-9A-Za-z_-]{20,}|ya29\.[0-9A-Za-z_-]+|AKIA[0-9A-Z]{16})`),
-	// Long opaque runs (digests, base64 blobs). '-', '/' and '.' are
-	// excluded so UUIDs, versions and dotted names survive.
-	regexp.MustCompile(`[A-Za-z0-9+=_]{40,}`),
 }
+
+// Long opaque runs (digests, base64 blobs). '-', '/' and '.' are
+// excluded so UUIDs, versions and dotted names survive.
+var piiOpaqueRun = regexp.MustCompile(`[A-Za-z0-9+=_]{40,}`)
 
 // LooksLikePII reports whether a product-event property value looks like
 // personal data or a credential: an email, an IP address, a JWT, a bearer
@@ -50,14 +51,29 @@ var piiPatterns = []*regexp.Regexp{
 func LooksLikePII(v string) bool { return looksLikePII(v) }
 
 func looksLikePII(v string) bool {
+	return LooksLikePIIExceptOpaqueRun(v) || piiOpaqueRun.MatchString(v)
+}
+
+// LooksLikePIIExceptOpaqueRun applies all LooksLikePII checks except the
+// long-opaque-run heuristic. Readers of recorder-generated shapes and enum
+// names can exempt those values from that heuristic without trusting their
+// contents to be free of personal data or credentials.
+func LooksLikePIIExceptOpaqueRun(v string) bool {
 	if v == "" {
 		return false
 	}
 	if strings.Contains(v, ":") && net.ParseIP(strings.Trim(v, "[]")) != nil {
 		return true
 	}
+	var in urlToken
 	for _, match := range piiEmailPattern.FindAllStringIndex(v, -1) {
-		if !isURLPathHandle(v, match[0]) {
+		if !strings.HasPrefix(v[match[0]:], "/@") {
+			return true
+		}
+		if match[0] >= in.end {
+			in = urlTokenAt(v, match[0])
+		}
+		if match[0] < in.pathStart || match[0] >= in.pathEnd {
 			return true
 		}
 	}
@@ -69,35 +85,39 @@ func looksLikePII(v string) bool {
 	return false
 }
 
-// Only a slash immediately before @ in an actual HTTP URL path denotes a
-// handle. A slash in an email local part, URL query or userinfo is not exempt.
-func isURLPathHandle(v string, start int) bool {
-	if !strings.HasPrefix(v[start:], "/@") {
-		return false
+// urlToken is a run of text without spaces: where it ends in the value, and
+// where the path of the HTTP URL it is lies. The path is empty for anything else.
+type urlToken struct{ end, pathStart, pathEnd int }
+
+// urlTokenAt reads the token around at. Only a slash immediately before @ in
+// an actual HTTP URL path denotes a handle; a slash in an email local part, URL
+// query or userinfo is not exempt. A token is parsed once however many handles it
+// has: once per handle took seconds on a long value.
+func urlTokenAt(v string, at int) urlToken {
+	start := strings.LastIndexFunc(v[:at], unicode.IsSpace) + 1
+	t := urlToken{end: len(v)}
+	if n := strings.IndexFunc(v[at:], unicode.IsSpace); n >= 0 {
+		t.end = at + n
 	}
-	tokenStart := strings.LastIndexFunc(v[:start], unicode.IsSpace) + 1
-	token := v[tokenStart:]
-	if end := strings.IndexFunc(token, unicode.IsSpace); end >= 0 {
-		token = token[:end]
-	}
+	token := v[start:t.end]
 	u, err := url.Parse(token)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
-		return false
+		return t
 	}
 	// Keep boundaries in the original token's byte coordinates: parsing and
 	// escaping can change the lengths of Unicode paths and escaped hosts.
 	authorityStart := len(u.Scheme) + len("://")
 	pathOffset := strings.IndexAny(token[authorityStart:], "/?#")
 	if pathOffset < 0 || token[authorityStart+pathOffset] != '/' {
-		return false
+		return t
 	}
 	pathStart := authorityStart + pathOffset
 	pathEnd := len(token)
 	if end := strings.IndexAny(token[pathStart:], "?#"); end >= 0 {
 		pathEnd = pathStart + end
 	}
-	offset := start - tokenStart
-	return offset >= pathStart && offset < pathEnd
+	t.pathStart, t.pathEnd = start+pathStart, start+pathEnd
+	return t
 }
 
 // piiWarned holds the property keys already warned about, so a caller that

@@ -1,6 +1,8 @@
 package obsbackend
 
 import (
+	"encoding/json"
+	"fmt"
 	"maps"
 	"strings"
 	"testing"
@@ -82,9 +84,35 @@ func TestSpanForensics(t *testing.T) {
 	if f.Reason != "error" || !f.Truncated || !maps.Equal(f.Arguments, want) {
 		t.Errorf("forensics = %+v, want arguments %v", f, want)
 	}
-	// Dressed as the recorder's own shape, an email is still an email.
-	if got := SpanForensics(event(map[string]string{"forensics.arg.id": "[type=jane@example.com]"})).Arguments["id"]; got != "[len=23]" {
-		t.Errorf("id = %q", got)
+	// Historical IDs can impersonate recorder shapes or enum names. Only
+	// the opaque-run heuristic may be bypassed, not specific PII checks.
+	for _, value := range []string{
+		"[type=jane@example.com]", "[type=password=hunter2]",
+		"[type=192.168.1.20]", "[type=2001:db8::1]",
+		"[type=Bearer abcdefgh12345678]", "[type=ghp_abcdefgh12345678]",
+		"[type=postgres://user:password@host]",
+		"[type=eyJabcde.abcdefgh.abcdefgh]",
+		"AKIA1234567890ABCDEF_STATUS",
+	} {
+		t.Run(value, func(t *testing.T) {
+			f := SpanForensics(event(map[string]string{
+				"forensics.reason": "error", "forensics.arg.customer_id": value,
+			}))
+			want := fmt.Sprintf("[len=%d]", len(value))
+			if got := f.Arguments["customer_id"]; got != want {
+				t.Fatalf("id = %q, want %q", got, want)
+			}
+			if got := f.String(); got != "arguments (error): customer_id="+want {
+				t.Errorf("text = %q", got)
+			}
+			data, err := json.Marshal(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := string(data); got != `{"reason":"error","arguments":{"customer_id":"`+want+`"}}` {
+				t.Errorf("JSON = %s", got)
+			}
+		})
 	}
 
 	for _, tc := range []struct {

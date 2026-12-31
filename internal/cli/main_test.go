@@ -262,6 +262,8 @@ func TestMain(m *testing.M) {
 		}
 		checkHostTools = check
 	}
+	// Nor does any test reach a real bundle registry: see registryTripwire.
+	suiteRegistryTripwire.install()
 	// Nor does an in-process generate or scaffold fsync what it writes
 	// under a t.TempDir(): the writes stay atomic, but on a contended disk
 	// thousands of fsyncs outran go test's budget (forge#2957). The process
@@ -269,6 +271,10 @@ func TestMain(m *testing.M) {
 	atomicfile.MarkScratch(os.TempDir())
 	code := m.Run()
 	if err := checkHostTools(); err != nil {
+		fmt.Fprintf(os.Stderr, "cli: %v\n", err)
+		code = 1
+	}
+	if err := suiteRegistryTripwire.check(); err != nil {
 		fmt.Fprintf(os.Stderr, "cli: %v\n", err)
 		code = 1
 	}

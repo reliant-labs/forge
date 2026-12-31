@@ -9,6 +9,17 @@ service to its intended origin. Forge checks that the file exists, not its
 exports or routing: the app owns and must typecheck and test that contract.
 Forge never supplies or guesses an origin.
 
+Before writing any imported hooks, Forge checks every planned destination
+across the workspace. The connect file and hook destination paths must not
+contain symlinks within the project. Forge refuses conflicting destinations,
+unstamped files, edited stamps, and paths recorded as scaffold-once. Move the
+app's file aside, choose a different `gen_dir`, or disown a previously
+generated file to keep it. Excluded files and existing disowned regular files
+are left alone; pristine generated files can be refreshed. This check gates
+only imported-hook writes: independent shared workspace generation may
+already have run. The app still generates its imported protobuf TypeScript
+under `src/gen/<gen_dir>/` with its own Buf template.
+
 Forge does not create imported starter tests in adopted Vite workspaces: their
 transport and test utilities are app-owned. Existing starter tests, connect,
 and test-utils are left alone. Non-workspace starter behavior is unchanged;

@@ -137,7 +137,7 @@ func TestWriteImportedHookFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, err := writeImportedHookFiles(tmpl, cfg.Frontends[0], imp, importedFixtureServices(), dir, "frontends/web/src/hooks/other", nil, true)
+	n, err := writeImportedHookFiles(tmpl, cfg.Frontends[0], imp, importedFixtureServices(), dir, "frontends/web/src/hooks/other", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

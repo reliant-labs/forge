@@ -1,0 +1,2 @@
+--- FAIL: TestPromotionIsNotRecordedForWellKnownFilesTheControlPlaneCannotServe
+FAIL github.com/reliant-labs/forge/internal/cli

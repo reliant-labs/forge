@@ -1,0 +1,11 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/ee6af84673bd-1322483/lanes/forge-gate.ZgGtUz/cli-1.log
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestPromotionIsNotRecordedForWellKnownFilesTheControlPlaneCannotServe (cli-1.json)
+=== RUN   TestPromotionIsNotRecordedForWellKnownFilesTheControlPlaneCannotServe
+    refused_rollback_test.go:248: promotion = look up env "prod" for release v2's bundle: the control plane has no environment named "prod"
+        fix: `forge env deploy prod` creates it on first deploy, want the well-known refusal
+--- FAIL: TestPromotionIsNotRecordedForWellKnownFilesTheControlPlaneCannotServe (0.01s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli (cli-1.json)
+FAIL
+coverage: 57.9% of statements
+cli: kept fixture tree /tmp/forge-cli-tripwire-3112820667
+FAIL	github.com/reliant-labs/forge/internal/cli	1721.136s

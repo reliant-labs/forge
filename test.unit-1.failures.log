@@ -1,0 +1,20 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/ee6af84673bd-1322483/lanes/forge-gate.ZgGtUz/unit-1.log
+=== FAIL go github.com/reliant-labs/forge/internal/secretroll TestScript_RollsForAChangedVersionNotForAChangedList/one_removed_while_another_changed (unit-1.json)
+=== RUN   TestScript_RollsForAChangedVersionNotForAChangedList/one_removed_while_another_changed
+=== PAUSE TestScript_RollsForAChangedVersionNotForAChangedList/one_removed_while_another_changed
+=== CONT  TestScript_RollsForAChangedVersionNotForAChangedList/one_removed_while_another_changed
+    secretroll_test.go:331: run: exit status 1
+        E1231 11:30:13.119460 3693773 memcache.go:265] "Unhandled Error" err="couldn't get current server API group list: Get \"http://localhost:8080/api?timeout=32s\": dial tcp 127.0.0.1:8080: connect: connection refused"
+        E1231 11:30:13.119924 3693773 memcache.go:265] "Unhandled Error" err="couldn't get current server API group list: Get \"http://localhost:8080/api?timeout=32s\": dial tcp 127.0.0.1:8080: connect: connection refused"
+        E1231 11:30:13.121304 3693773 memcache.go:265] "Unhandled Error" err="couldn't get current server API group list: Get \"http://localhost:8080/api?timeout=32s\": dial tcp 127.0.0.1:8080: connect: connection refused"
+        E1231 11:30:13.121669 3693773 memcache.go:265] "Unhandled Error" err="couldn't get current server API group list: Get \"http://localhost:8080/api?timeout=32s\": dial tcp 127.0.0.1:8080: connect: connection refused"
+        E1231 11:30:13.123130 3693773 memcache.go:265] "Unhandled Error" err="couldn't get current server API group list: Get \"http://localhost:8080/api?timeout=32s\": dial tcp 127.0.0.1:8080: connect: connection refused"
+        The connection to the server localhost:8080 was refused - did you specify the right host or port?
+--- FAIL: TestScript_RollsForAChangedVersionNotForAChangedList/one_removed_while_another_changed (0.16s)
+=== FAIL go github.com/reliant-labs/forge/internal/secretroll TestScript_RollsForAChangedVersionNotForAChangedList (unit-1.json)
+=== RUN   TestScript_RollsForAChangedVersionNotForAChangedList
+--- FAIL: TestScript_RollsForAChangedVersionNotForAChangedList (0.00s)
+=== FAIL go github.com/reliant-labs/forge/internal/secretroll (unit-1.json)
+FAIL
+coverage: 93.0% of statements
+FAIL	github.com/reliant-labs/forge/internal/secretroll	6.285s

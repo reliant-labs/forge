@@ -1,0 +1,2410 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/2a2db0950a74-234380/lanes/forge-gate.4Fo1gk/cli-3.log
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestCIWorkflows_NewAndGenerateRenderIdentically/default_scaffold (cli-3.json)
+=== RUN   TestCIWorkflows_NewAndGenerateRenderIdentically/default_scaffold
+🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+  ✅ gen/forge_descriptor/ generated
+    generate_ci_parity_test.go:93: .github/workflows/proto-breaking.yml: `forge generate` renders different bytes than `forge project new`
+        --- new ---
+        # yours: scaffolded once, never touched again — forge will not overwrite this file.
+        # This CI workflow is a starting point you own — add jobs, secrets, and steps freely.
+        # Deleting it sticks (.forge/scaffolded/); `forge project rescaffold <path>` re-creates it.
+        # Source: internal/templates/ci/github/proto-breaking.yml.tmpl.
+        #
+        # Skipped on pushes to main — main is the baseline for compatibility.
+        name: Proto Breaking Change Detection
+        
+        on:
+          pull_request:
+            branches: [main]
+            paths:
+              - "proto/**"
+              - "buf.yaml"
+              - "buf.gen.yaml"
+        
+        permissions:
+          contents: read
+        
+        # Cancel the run in progress on a pull request only — the same rule as every
+        # forge workflow, so it stays right if this one ever runs on main, where a
+        # newer push supersedes only the pending run (ci.yml says why).
+        concurrency:
+          group: proto-breaking-${{ github.ref }}
+          cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+        
+        jobs:
+          buf-breaking:
+            name: buf breaking
+            runs-on: ubuntu-latest
+            timeout-minutes: 10
+            steps:
+              - uses: actions/checkout@v4
+                with:
+                  # The base branch's history, so the step below can ask whether it
+                  # has any protos to compare against.
+                  fetch-depth: 0
+              # There is nothing to break on the PR that INTRODUCES the first protos:
+              # buf fails with `Module "path: "proto"" had no .proto files` against a
+              # base that has none. That is not a breaking change, so the check passes
+              # with a notice instead of failing the first proto PR of every project.
+              - name: Check the base branch has protos
+                id: base
+                env:
+                  BASE_REF: ${{ github.base_ref }}
+    … 76 lines elided …
+                with:
+                  go-version-file: go.mod
+              - name: Install forge
+                if: env.FORGE_CONTROL_PLANE_TOKEN != ''
+                run: |
+                  set -euo pipefail
+                  forge=github.com/reliant-labs/forge
+                  command -v jq >/dev/null || { echo "::error::jq is required to read go.mod (preinstalled on GitHub-hosted runners)"; exit 1; }
+                  mod=$(GOWORK=off go mod edit -json)
+                  replaced=$(jq -r --arg m "$forge" '.Replace[]? | select(.Old.Path == $m) | "\(.New.Path) \(.New.Version // "")"' <<<"$mod")
+                  if [ -n "$replaced" ]; then
+                    echo "::error file=go.mod::go.mod replaces $forge with ${replaced% } — CI cannot install that forge. Bridge a local forge checkout with an uncommitted go.work instead."
+                    exit 1
+                  fi
+                  if [ -n "$(jq -r --arg m "$forge" '.Require[]? | select(.Path == $m) | .Path' <<<"$mod")" ]; then
+                    v=$(GOWORK=off go list -m -f '{{.Version}}' "$forge")
+                  else
+                    v=$(sed -n 's/^forge_version:[[:space:]]*//p' forge.yaml | tr -d "\"' ")
+                  fi
+                  case "$v" in
+                    v*+*|""|dev|0.0.0)
+                      echo "::error file=go.mod::no installable forge version (got '$v') — require $forge in go.mod, or set forge_version in forge.yaml to a published version."
+                      exit 1 ;;
+                  esac
+                  # The signed release binary of that version (about 60 MB), downloaded and
+                  # verified once by scripts/forge.sh, which builds a version no release serves.
+                  bin=$(FORGE_PIN="$v" sh scripts/forge.sh --path)
+                  gobin=$(go env GOBIN)
+                  gobin=${gobin:-$(go env GOPATH)/bin}
+                  mkdir -p "$gobin"
+                  cp "$bin" "$gobin/forge"
+              - name: Check prod no longer calls the removed rpcs
+                if: env.FORGE_CONTROL_PLANE_TOKEN != ''
+                env:
+                  BASE_REF: ${{ github.base_ref }}
+                run: |
+                  set -euo pipefail
+                  # An older forge (a pin moved back) has no such command. A forge that
+                  # does not run at all fails here, and is no notice.
+                  verbs=$(forge obs --help)
+                  if ! grep -q '^  removed-rpcs ' <<<"$verbs"; then
+                    echo "::notice::Not checked whether prod still receives calls for the rpcs this PR removes: forge obs removed-rpcs needs forge v1.65.0 or later, and this job installed an older one. Raise forge_version in forge.yaml."
+                    exit 0
+                  fi
+                  args=(--base "origin/${BASE_REF}" --head HEAD)
+                  reason=$(git log --format='%(trailers:key=Override-Removed-RPCs,valueonly)' "origin/${BASE_REF}..HEAD" | sed '/^$/d' | paste -sd ';' -)
+                  if [ -n "$reason" ]; then
+                    args+=("--override-removed-rpcs=$reason")
+                  fi
+                  rc=0
+                  forge obs removed-rpcs prod "${args[@]}" | tee removed-rpcs.txt || rc=$?
+                  {
+                    echo "### forge obs removed-rpcs prod"
+                    echo '```'
+                    cat removed-rpcs.txt
+                    echo '```'
+                  } >>"$GITHUB_STEP_SUMMARY"
+                  exit "$rc"
+        
+        --- generate ---
+        # yours: scaffolded once, never touched again — forge will not overwrite this file.
+        # This CI workflow is a starting point you own — add jobs, secrets, and steps freely.
+        # Deleting it sticks (.forge/scaffolded/); `forge project rescaffold <path>` re-creates it.
+        # Source: internal/templates/ci/github/proto-breaking.yml.tmpl.
+        #
+        # Skipped on pushes to main — main is the baseline for compatibility.
+        name: Proto Breaking Change Detection
+        
+        on:
+          pull_request:
+            branches: [main]
+            paths:
+              - "proto/**"
+              - "buf.yaml"
+              - "buf.gen.yaml"
+        
+        permissions:
+          contents: read
+        
+        # Cancel the run in progress on a pull request only — the same rule as every
+        # forge workflow, so it stays right if this one ever runs on main, where a
+        # newer push supersedes only the pending run (ci.yml says why).
+        concurrency:
+          group: proto-breaking-${{ github.ref }}
+          cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+        
+        jobs:
+          buf-breaking:
+            name: buf breaking
+            runs-on: ubuntu-latest
+            timeout-minutes: 10
+            steps:
+              - uses: actions/checkout@v4
+                with:
+                  # The base branch's history, so the step below can ask whether it
+                  # has any protos to compare against.
+                  fetch-depth: 0
+              # There is nothing to break on the PR that INTRODUCES the first protos:
+              # buf fails with `Module "path: "proto"" had no .proto files` against a
+              # base that has none. That is not a breaking change, so the check passes
+              # with a notice instead of failing the first proto PR of every project.
+              - name: Check the base branch has protos
+                id: base
+                env:
+                  BASE_REF: ${{ github.base_ref }}
+                run: |
+                  if git ls-tree -r --name-only "origin/${BASE_REF}" | grep -q '\.proto$'; then
+                    echo "has_protos=true" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "::notice::origin/${BASE_REF} has no .proto files yet — nothing to check for breaking changes."
+                    echo "has_protos=false" >> "$GITHUB_OUTPUT"
+                  fi
+              # Breaking-change detection ONLY. buf-action's defaults also run lint
+              # and format, push to the BSR, and post a PR comment: lint and format
+              # are already gated (ci.yml's `buf lint`, pre-commit's `buf format`), a
+              # push needs BSR credentials this project may not have, and the comment
+              # needs a write-scoped token this read-only workflow does not have
+              # ("Resource not accessible by integration").
+              - uses: bufbuild/buf-action@v1
+                if: steps.base.outputs.has_protos == 'true'
+                with:
+                  # Install buf; the directional check below filters only additive changes.
+                  breaking: false
+                  breaking_against: "https://github.com/${{ github.repository }}.git#branch=${{ github.base_ref }}"
+                  lint: false
+                  format: false
+                  push: false
+                  archive: false
+                  pr_comment: false
+              - name: Check directional proto compatibility
+                if: steps.base.outputs.has_protos == 'true'
+                env:
+                  BASE_REF: ${{ github.base_ref }}
+                run: |
+                  # Keep RPC_SAME_IDEMPOTENCY_LEVEL enabled in buf.yaml. Only an UNKNOWN
+                  # baseline may gain a declaration; losing either shipped guarantee fails.
+                  set -euo pipefail
+                  rc=0
+                  findings=$(buf breaking --against ".git#branch=origin/${BASE_REF}" --error-format json) || rc=$?
+                  if [ "$rc" = 0 ]; then exit 0; fi
+                  if [ "$rc" != 100 ]; then
+                    printf '%s\n' "$findings" >&2
+                    exit "$rc"
+                  fi
+                  printf '%s\n' "$findings" | jq -se '
+                    length > 0 and all(.[];
+                      .type == "RPC_SAME_IDEMPOTENCY_LEVEL" and
+                      (.message | test("^RPC \"[^\"]+\" on service \"[^\"]+\" changed option \"idempotency_level\" from \"IDEMPOTENCY_UNKNOWN\" to \"(NO_SIDE_EFFECTS|IDEMPOTENT)\"\\.$")))
+                  ' >/dev/null || { printf '%s\n' "$findings" >&2; exit 1; }
+--- FAIL: TestCIWorkflows_NewAndGenerateRenderIdentically/default_scaffold (9.20s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestCIWorkflows_NewAndGenerateRenderIdentically (cli-3.json)
+=== RUN   TestCIWorkflows_NewAndGenerateRenderIdentically
+--- FAIL: TestCIWorkflows_NewAndGenerateRenderIdentically (22.34s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli (cli-3.json)
+FAIL
+coverage: 58.0% of statements
+cli: kept fixture tree /tmp/forge-cli-tripwire-2343191482
+FAIL	github.com/reliant-labs/forge/internal/cli	1699.719s
+### /home/workspace/.cache/main-gate/forge/logs/2a2db0950a74-234380/lanes/forge-gate.4Fo1gk/cli-3.log: its last bytes
+::group::internal/cli shard 3 of 4: 1905 top-level tests
+TestAPrivateChangeAddsNoRefusalWhereTheControlPlaneFiltersOrIsUnreachable
+TestAdapterDryRunWritesNothing
+TestAdapterScaffoldSummary_PointsAtTheImplementationSeam
+TestAddFrontendSourceArtifacts_RejectsLocalOverride
+TestAddPeerPinsToTsconfig_NoPathsBlock
+TestAdminActionsFromDeclaredProcesses
+TestAdminActionsRefuseARenderTheJoinDisagreesWith
+TestAdminCallPendingApproval
+TestAdminCallRefusesLocally
+TestAdminPlacementOf
+TestAdmitBuildJudgesEachLaneAgainstItsOwnFloor
+TestAdoptLadderMatchesTiers
+TestAdopt_IsIdempotent
+TestAdoptedForgeResolution
+TestAdoptedMemoryNeverPrescribesTheGreenfieldGate
+TestAdoptionWritesTheKCLLockSoARenderLeavesTheTreeClean
+TestAdvisoryLaneListsOnlyRangeChangedDrift
+TestAdvisoryReport_GithubStartersAreInTheSet
+TestAgentEventsReachTheShape
+TestAirKeepRunningOlderAndEditedForms
+TestAirTemplatesBuildThroughAirBuildFromV1120
+TestAliveVerdicts
+TestAllowVersionSkewBeforeTheCommandIsRefusedWithTheFix
+TestAncestorSkipLine
+TestAnnotations_GoMarkersMatchTheLintRegistry
+TestAnnotations_OptionsFullyDocumented
+TestAnyNextStepsArePasteable
+TestAppDelete_AlreadyScheduledShowsItAndAsksNothing
+TestAppDelete_CodeStdin
+TestAppDelete_NoTerminalSendsTheCodeAndNeedsAPerson
+TestAppDelete_SchedulesAfterTheTypedName
+TestAppDelete_UnimplementedIsReportedBeforeThePrompt
+TestAppStop_NoEnvsIsANoOp
+TestAppTeardown_DeletesEveryEnvWithItsData
+TestAppTeardown_RefusedEnvIsReported
+TestAppendIngressChecksToReport_FailEscalatesOverall
+TestAppliedBundleDigest_OnlyAWholeEnvApplyNamesItsBundle
+TestApplyCORSVerdict
+TestApplyDeployGroupsLifecycleNotice
+TestApplyDisableFlags_CaseInsensitive
+TestApplyDisableFlags_MixedValidAndInvalid
+TestApplyDisableFlags_SingleFeature
+TestApplyGateRunID_IsTheAttemptOrFresh
+TestApplyK8sSecretsFromProvider_ProjectsIntoEveryConsumingCluster
+TestApplyMissingRenderedNamespacesDryRunTouchesNothing
+TestApplyOutcomeGate_RecordsTheAppliedBundle
+TestAskApprovalHook_URL
+TestAssertLinuxELFBinary_RejectsDarwinHostBuild
+TestAttachAppLinkFiles_IOSOnlyAndroidOnly
+TestAttachAppLinkFiles_RefusesWhatItCannotBind
+TestAttachSBOMReferrer_AttachesBesideTheImage
+TestAttachSBOMReferrer_OnlyWhereTheProjectPushed
+TestAttemptOutcomeOf
+TestAuditAuthRefusalNamesTheScopeAndRunsNoProbe
+TestAuditCatalogWithoutAnAnswerIsNotAbsence
+TestAuditExternalBuilds_JSONShape_Golden
+TestAuditExternalBuilds_PresentCwdNoConflictIsOK
+TestAuditFailuresFirstAndTextTable
+TestAuditLocalEnvCannotBeReplayed
+TestAuditNullPointsAreNotBuckets
+TestAuditPrerequisites_HostPlacedWorkloadOnFreshClone
+TestAuditProbeCannotExceedTheSignalsMaximum
+TestAuditProbeLiftsEnvAndFiltersTogether
+TestAuditReplaysTheConsoleRequest
+TestAuditSelectsDashboardAndPanel
+TestAuditStaysInsideTheCallersTenant
+TestAuditUsesTheDashboardsDefaultRange
+TestAutoGCRecordsGoCacheTrims
+TestAutoLogin_HostedPushLogsInOncePerHostPerProcess
+TestAutoLogin_PlanResolvesNoCredential
+TestAutoSeedConfig_UnknownEntitiesKeepsEveryTable
+TestAvailabilityCauses
+TestAwaitPortReleaseKeepsGenuineConflict
+TestBYO_HostedEnvRefusesBothSources
+TestBareScaffoldResolvesToTheSweep
+TestBeginDeployBuildLog
+TestBelowRollbackFloorIsExitOneLikeAnUnknownReason
+TestBenefitsOutputCarriesNoReasons
+TestBindingStoreFor_RenderFailureIsNotAFallback
+TestBlastRadiusSchemaDeclaresEveryField
+TestBlockPreviewReportRoundTrip
+TestBoolUpDown
+TestBootstrapMint_CreatesAnAbsentValueOnce
+TestBootstrapMint_NeverPrintsAValue
+TestBootstrapPipelineFlags
+TestBridgeSkewChecked_GenerateAndLintOnly
+TestBufTemplateOutDirs
+TestBuildAndCutForDeploy_DirtyCutOnSharedEnvIsGatedBeforeTheBuild
+TestBuildCmd_HostedBareImageWithNoOrgFails
+TestBuildCmd_PushBareImageFails
+TestBuildCmd_PushWithoutEnvFails
+TestBuildCurlCommand_DefaultPortFallback
+TestBuildCurlCommand_StreamingContentType
+TestBuildDeclarationChecksPrivateChangesBeforeWhatARollbackPasses
+TestBuildDeployGroupsResolvesHostMinIOCredentialsFromTheStore
+TestBuildDeployGroups_LocalEnvIsNotHosted
+TestBuildExternalBuildDoctorChecks_CwdPresentCmdOnPath
+TestBuildExternalBuildDoctorChecks_MissingCwdWarns
+TestBuildExternalBuiltImagesParentWithoutImageFailsDependent
+TestBuildExternalServices_FailsWhenCwdMissing
+TestBuildExternalServices_NoDigestSafeFallback
+TestBuildExternalServices_SkipsUnchangedInputs
+TestBuildExternalSharedArtifactCompositionReceipt
+TestBuildExternal_ImagelessBuildOnlyShellRecordsNoImage
+TestBuildFrontendCmd_KCLEnvVarsInjected
+TestBuildFrontendCmd_PortZeroLeavesParentPortAlone
+TestBuildFrontendDevCmd_DevlogOrigin
+TestBuildFrontendUsesLockfileManagerOverDevRunner
+TestBuildGoTargetWindowsOutputIsExe
+TestBuildHostServiceCmdBindsThePublishedPort
+TestBuildIngressDoctorChecks_AWSGatewayClassHint
+TestBuildIngressDoctorChecks_ClusterUnreachable
+TestBuildIngressDoctorChecks_KubectlMissing
+TestBuildIngressURLs_HTTPListener
+TestBuildIngressURLs_PathPrefixConcat
+TestBuildKCLDockerShell_SkipsHostBoundWorkloads
+TestBuildMapTreeFilterDepthAndSkips
+TestBuildOnlyVariantsRejectFilenameCollisionBeforeBuild
+TestBuildPlan_BareHostedStaticSiteIsPlannedWithoutCredential
+TestBuildPlan_FailsWhereTheCutWouldFail
+TestBuildPlan_PassesTheReleaseSetWithoutBuildingAnything
+TestBuildPlan_ReleaseOfFromCommitEnvRecordsItsCommitPin
+TestBuildReceiptCommandStrictTypedOutput
+TestBuildServiceDocker_PrintsTheCommandItRuns
+TestBuildState_DigestRoundTrip
+TestBuildStorageStillRefusesOffCI
+TestBuildTag_ExplicitTagWinsForDockerBuild
+TestBuildTargetExternalFlag_Accepted
+TestBuildWebRuntimeSpec_DeclaredButNotInstalled
+TestBuildWhyCloudReport
+TestBuild_ServingOnlyEnvCutsAReleaseOfItsModels
+TestBundleManifests_ManifestsOnlyClusterIsADeployGroup
+TestBundlePush_ARefusedCredentialNamesTheRegistryTheIdentityAndTheFix
+TestBundlePush_NeverPresentsTheControlPlaneCredentialToAnotherRegistry
+TestBundleSealsEveryShapeField
+TestCIEnvIsHosted
+TestCIGateListPrintsSchedulingNotes
+TestCIGateTierFlagsAreExclusive
+TestCIOIDCRunUploads
+TestCIRun_ExitCodes
+TestCIRun_RealWire
+TestCISummarize_NoEnvelopeIsNotAPass
+TestCITestBudget_FlagsUnmarkedSlowTestsWithFileAndLine
+TestCIValidateKCLLeavesGeneratedFilesAlone
+TestCIVerifyTestRun_AFewLegitimateSkipsPass
+TestCIVerifyTestRun_FailuresInTheStreamFailTheCommand
+TestCIVerifyTestRun_NonJSONInputIsUndetermined
+TestCIVulnSBOMHonorsTheSharedExemptions
+TestCIWorkflows_NewAndGenerateRenderIdentically
+TestCacheAlreadySeeded
+TestCacheSeedChildEnv
+TestCacheSeedNothingToVet
+TestCacheSeedVetSkipsAModuleWithNoPackages
+TestCapabilities_MarkersMatchTheAnnotationDump
+TestCaptureQuarantineList
+TestCaptureReleaseCommits
+TestCarryMigrations
+TestChangelogRelease_EmptyReleaseSaysSo
+TestChangesAccessorsFollowTheDeclaration
+TestChangesSourceConflict_RollsOutWarnFirst
+TestCheckBufPluginStrategies
+TestCheckClusterCIDRDriftErrorNamesRemediation
+TestCheckCustomMarkerPlacement_RefusesAMarkerTheDescriptorLost
+TestCheckDeclaredFrontends_SkipsGitSourceFrontends
+TestCheckDeployableFrontendMock
+TestCheckDisownedDanglingRefs_TableDriven
+TestCheckFrontendRuntimeConfigKeys_AcceptsTheModesItsDocumentMeets
+TestCheckFrontendRuntimeConfigKeys_RefusesAKeyTheFrontendDoesNotRead
+TestCheckGoTemplateSkipsVendoredProtos
+TestCheckInferenceKVCacheReadNoNote
+TestCheckInferenceOptIn
+TestCheckNamespaceReferences_ClusterDeployEnvVarsScanned
+TestCheckNamespaceReferences_GuardClauses
+TestCheckNamespaceReferences_ProjectPrefixedMismatch
+TestCheckPassedMigrationsWithoutHistoryNotes
+TestCheckPkgCompat_PseudoVersionFixNamesTheCommitAndTheBridge
+TestCheckPkgCompat_RetiredPkgInGenModuleIsNotRefused
+TestCheckReleaseCoversEnv_FailsOnMissingFrontend
+TestCheckReleaseCoversEnv_PassesWhenComplete
+TestCheckReleasePinned_UnpinnedImageIsRefused
+TestCheckServiceDockerContext_AContextInsideTheProjectIsNotJudged
+TestCheckServiceDockerContext_WarnsOfGitignoredFilesItWouldSend
+TestCheckUnmanagedMarkers_RefusesMarkersThatWouldDoNothing
+TestCheckoutOpChangesPromotionMapsTheLedgersRange
+TestChildOfThisForgeRunsHere
+TestChunkListArgs
+TestClaimDocument_ClaimRequiredGivesTheLinkOut
+TestClaimRequiredOf_ReadsTheHeaderNotTheMessage
+TestClaimableDeploy_AdoptsABareViteAppThenDeploys
+TestClaimableDeploy_FailedRolloutStillReadsAsPublished
+TestClaimableDeploy_PlatformClaimRequiredPrintsTheClaimLink
+TestClaimableDeploy_SignedInIsRefused
+TestClaimableEscapeNamesTheCredentialToDrop
+TestClaimableLimitsFromTheControlPlane
+TestClaimableResultSaysLiveOnlyWhenVerified
+TestClaimableUnavailableError_NamesEachCause
+TestClassifyDeployImage_RegistryPortIsNotATag
+TestClassifyIdentity
+TestClassifyPortConflicts
+TestClassifySeedEnvEvaluatesNestedTypedConfig
+TestClassify_DeadLedgerPidLiveMarkedOrphan
+TestCleanupStaleArtifacts_DisownedMarkerBeltAndBraces
+TestCleanupStaleArtifacts_HandEditedKeptByDefault
+TestCleanupStaleArtifacts_OwnerGateBlocks
+TestCleanupStaleArtifacts_SkipsUpgradeManagedPaths
+TestClockTicksFromAuxv
+TestCloudIdentityExplicitTokenIsNotElevated
+TestCloudIdentityImport_AnOlderControlPlaneIsToldApart
+TestCloudIdentityOneIdentitySendsTodaysRequest
+TestCloudIdentityResolvesEmail
+TestCloudIdentityStatusCheckSocial
+TestCloudIdentityStatusSetupSocial
+TestCloudIdentityStatusShowsEach
+TestCloudIdentityWireUsesHumanProjectOwnershipAcrossOrgs
+TestCloudTokenCreate_BindEnvRequiresReturnedBinding
+TestCloudTokenCreate_ServerRefusalIsAnError
+TestCloudToken_OtherRefusalsAreUnchanged
+TestClusterCIDRDriftDetectsDeclarationThatNeverTookEffect
+TestClusterCreateFlags_CIDRsIndependentlyOptional
+TestClusterDownConfig_DeletesNestedSecondariesFirst
+TestClusterListShow_RequireEnv
+TestClusterList_NeverPrintsTokenMaterial
+TestClusterPortDrift_FlagsMissingControllerPort
+TestClusterRolloutGate_ScopedApplyNamesNoBundle
+TestClusterScopeForGroups_SingleClusterIsNil
+TestClusterSecretPresence_ReadsKeysWhereEachSecretIsRead
+TestClusterUpEnv_ReconcilesTheDeclaredClusters
+TestCodeSourceWarningAfterCut
+TestCodeSourceWireOmitsWhatIsUnknown
+TestCollectCRUDMethodNames_NoORMMeansEveryRPCIsStubbed
+TestCollectShapes_FindsSymbolsAcrossLayers
+TestCollectShapes_RootsAndWorkloads
+TestCollectTargetsSharedDebugListener
+TestCommandMovesMountTheSameImplementation
+TestCommitTrailersAndChange
+TestCompileRoots
+TestCompleteStackStop_SkipPreservesRecords
+TestComponentVersionsRecordAcceptedOutput
+TestComposeIdentityIncludesExactCheckoutAndEnv
+TestCompositionArtifactCanonicalizesTagAndDigest
+TestCompositionBuildDeclarationDecode
+TestCompositionBuildUnitConflictAndNoRepositoryDedupe
+TestCompositionCheckoutDoesNotSpendRemoteLookupBudget
+TestCompositionDockerConsumerUsesItsInvocationRepository
+TestCompositionMigrationsCarriedProject
+TestCompositionProjectImageBindsCompiledGoConsumers
+TestCompositionRenderDoesNotSpendRemoteLookupBudget
+TestCompositionSelectionIndependentOfSharedImage
+TestComputeDeclaredEnvCatalog_Timeout
+TestConfigCheckEnvIsTheRenderWithPlaceholders
+TestConfigCheckVerifiesAFreshProjectsMigrationJob
+TestConfirm_ApproveIsNotConsentForAnotherPlan
+TestConnectFlags_OneAuthAndAnAddressOverride
+TestConnectIssuer_AnAuthFailureIsNotAnIssuerRefusal
+TestConnectIssuer_AutoUploadsTheClusterKeysOffGKE
+TestConnectIssuer_SkipLeavesTheRegistrationAloneAndWithdrawRemovesIt
+TestConnectRequestWire_IsAlwaysTheServiceAccountTokenAuth
+TestConnect_ConfigMapDeliveryReachesBootstrap
+TestConnect_NarrowerRerunPrunesStaleGrantObjects
+TestConnect_RequiresAnEnv
+TestContainerFreeLocalFrontendExportsNothing
+TestContractScopeCovers
+TestControlPlaneConfigMapIsNotASecretSupply
+TestControlPlaneSecretCountsAsAClusterBinding
+TestControlPlaneSecret_StoreDeliveryRealKCLToShape
+TestConvergenceOfReadsThePhaseAndTheObserver
+TestCovC_AuthParityTrailer
+TestCovC_ClusterCreateFlags
+TestCovC_ContainerStartedAt
+TestCovC_DevStackKeyAndPort
+TestCovC_DockerLogsSinceStart
+TestCovC_EnsureDevCluster
+TestCovC_FallbackRegistriesYAMLAndGitSHA
+TestCovC_GatewayNoAddrDetail
+TestCovC_IngressCacheDirLivesUnderTheUserCache
+TestCovC_K3dCommandRunners
+TestCovC_K3dServerBootCrashAndEntrypointLog
+TestCovC_KubectlContextNames
+TestCovC_ListPodsInNamespace
+TestCovC_MergeK3dConfig
+TestCovC_NodeFileHelpers
+TestCovC_PortHolderError
+TestCovC_PrintUpSummary
+TestCovC_ReconcileExistingCluster
+TestCovC_RenderedGatewayHostPorts
+TestCovC_ReportUnattributedFlagsALikelyLiveBlock
+TestCovC_ResolveGatewayIP
+TestCovC_RunDevClusterDownReportsDependentDeleteFailure
+TestCovC_RunDevStatusIngressSection
+TestCovC_RunSmoke_FlowOnlyEnv
+TestCovC_StaleModuleDiff
+TestCovC_VerifyNodesReadyThisBootPropagatesErrors
+TestCovDAgoString
+TestCovDAppSource_DevCommandPrecedence
+TestCovDCheckBaselineWindow
+TestCovDComposeCommand_ScalarAndSequence
+TestCovDConfigFieldsExcludingBinaries
+TestCovDDescribeShapeProvenance
+TestCovDDockerKV_ModernAndLegacy
+TestCovDEnvReleasesBackfillCmd_WiresFlags
+TestCovDExpandDockerVars
+TestCovDFingerprintKeyPath
+TestCovDHTTPClientFetcher_BodyIsCapped
+TestCovDImageRepoAndNormalizeImage
+TestCovDIsPostgresImage
+TestCovDLooksLikeGeneratedCRUDRouteDir_ViteAndUnknown
+TestCovDPlanMigration_SkipReasons
+TestCovDPreviewCreateCmd_TextAndJSON
+TestCovDProjectGoModPath
+TestCovDRelPath
+TestCovDRenderEnvVerify_TableAndDetails
+TestCovDRunBackfillMigrations_RecordsAndSkips
+TestCovDRunEnvDiff_RefusesAnUnimplementedTargetBeforeRendering
+TestCovDRunMigrateTDD_FallsBackToTheRootWithoutInternalHandlers
+TestCovDRunMigrateTDD_RewritesMatchesAndReportsTheRest
+TestCovDShapeDomainsOf_CollectsEveryHostOnce
+TestCovDShapeStatefulWorkloadsOf_NamesEachManagedDatabase
+TestCovDSplitComposeCommandEdgeCases
+TestCovDVerifyCluster_ImageStates
+TestCovDVerifyReleaseArtifacts_CatalogReleasesVerifyByArtifactID
+TestCovDWriteCheckText_RendersEverySection
+TestCovDWriteIdentitySummary_DescribesRuntimeSharingAndDeliveries
+TestCoverImageArgs
+TestCpForgeDevRendersWithResolvePort
+TestCreateK3dCluster_OtherFailureRollsBackOnceAndReturns
+TestCredentialValueRecognizesHyphenatedQueryKeys
+TestCrossCheckIngress_NonServersSkipped
+TestCrossCheckIngress_UnknownNonBackend
+TestCrossCheckPrereqs_Empty
+TestCrossedFor_UnavailableTargetIsNamedNotDropped
+TestCrudMethodsByService_IsPerServiceAndHonoursCustom
+TestCutJournalChecksAReusedImageByDigest
+TestCutLeavesAControlPlaneEnvThatDoesNotOptInUnsigned
+TestCutPrintsTheAdvisoryVerdict
+TestCutSaysWhenItGatesAndForAControlPlaneEnv
+TestCutSigningFailure
+TestCutWhoseDatabaseFetchFailsSaysNotScanned
+TestCutWithNoDatabaseFetchesItAndScans
+TestCutWithoutSitesWritesNoImagesJournal
+TestDBAnalyzeConcurrentIndexPatterns
+TestDBAnalyzeNothingPendingSaysSo
+TestDBAnalyzeQueriesSelectsShapesWithChangedCallers
+TestDBAnalyzeWithCaptureRunsBothPasses
+TestDBBackupsBeforeTheFirstBackupCompletes
+TestDBBackupsListsEveryHostedDatabase
+TestDBBackupsRefusesWhatItCannotList
+TestDBCommandIncludesExpectedTopLevelSubcommands
+TestDBMigrateUp_AdoptsAGooseMigratedDatabase
+TestDBMigrate_DirtyRecoveryRunsThroughForceAndUp
+TestDBQueryAddrAgainstPostgres
+TestDBQueryAddrOverridesTheDirectTransport
+TestDBQueryCSVSaysOnStderrWhenTheCapCutTheResult
+TestDBQueryComponentCommand
+TestDBQueryDirectWritesAnAuditRecord
+TestDBQueryExternalWithoutAServerRouteSaysSo
+TestDBQueryHostedGivesUpOnAWakeThatOutlastsTheBudget
+TestDBQueryHostedRetriesOnlyAWakingDatabase
+TestDBQueryHostedUnreachableDoesNotLookUpTheRelease
+TestDBQueryRealEnvRefusesAWritableRole
+TestDBQueryServerRouteRefusalsExitAsHostedAndNeverFallBack
+TestDBQueryThroughTheQueryComponent
+TestDBResetCommand_HelpSaysItDrops
+TestDBReset_RefusesANonDevEnv
+TestDBRestorePointInTime
+TestDBSeedApply_RefusesANonLoopbackDSNWithoutTheOverride
+TestDBSquashFromDSNRefusesFlagsThatDoNotApply
+TestDailyStorageArgsAreScheduledAndApplied
+TestDashboardProcessesSelectedRenderNeedsNoOtherEnvironment
+TestDataAccessLifecycleDefaults
+TestDatabaseDashboardsDeclaredLimitsReachTheShape
+TestDebugDashboardRecipeRemainsDiscoverable
+TestDecideDeployRelease_OnlyNestedCheckoutsStillReuses
+TestDecideDevTelemetrySendsSessionAndRetention
+TestDeclarationFromEntities_PerEnvironment
+TestDeclarationMemo_SharesADeclarationErrorButNotACancellation
+TestDeclareEnv_DocumentAndForgeYAMLEnvsIsALoadError
+TestDeclareEnv_ForgeYAMLLowersToTheControlPlaneBackend
+TestDeclaredActivityIsTheUnionOfEveryEnv
+TestDeclaredAnalytics_RefusesConflicts
+TestDeclaredContextExistsVerdict_Missing
+TestDeclaredDatabases_LegacyProjectsUnchanged
+TestDeclaredEnvDSNPrimaryCheckoutResolvesBasePort
+TestDeclaredFunnels_FromRealKCL
+TestDeclaredImageDestinations_BareHostedFrontendGetsBaseThenStaticLayout
+TestDeclaredMajor
+TestDeclaredRolesOf
+TestDecodePlatformEvent_FindsThePayloadArm
+TestDefaultGitFactsRenderByteIdentical
+TestDegradeWithoutDocker_CollectorSkippedSilencesTelemetry
+TestDegradeWithoutDocker_SkipsOptionalAndDependents
+TestDelegatedCommandsAcceptTheSkewFlag
+TestDelegation_DirtyPinNeverRunsACachedCleanBuild
+TestDelegation_RewritingCommandRunsUnderThePinnedForge
+TestDeleteService_ConfirmAbort
+TestDeleteService_RemovesDirAndTombstones
+TestDeliveryControls_FreezeAtWrite
+TestDeliveryControls_Soak
+TestDeliveryPolicyDefaultsAgreeWithKCL
+TestDeliveryPolicyPromotionChecksReachTheShape
+TestDeliveryPolicySigningRegistryCredentialsReachTheShape
+TestDelivery_EverythingIsLabelledForDisconnect
+TestDelivery_PreservesConfigMapApplyAndPrune
+TestDelivery_SubjectsAreTheBindingsServiceAccountAndAnOptionalSecondSubject
+TestDeniedPushHintNamesTheRepositoryThatFailed
+TestDeployAttemptAdoptsTheRecordID
+TestDeployAttemptFinalFlushRetriesATransientFailure
+TestDeployAttemptNilIsInert
+TestDeployAttemptOpenSendsTheCodeSource
+TestDeployAttemptTeeKeepsTheTail
+TestDeployCmd_SkipFrontendFlagRegistered
+TestDeployConfirm_YesWritesAndDeclineDoesNot
+TestDeployDryRun_ReportsResourcesAndAppliesNothing
+TestDeployFindings_AdoptionIsAdvisory
+TestDeployGuard_AllowWhenDeclaredContextExists
+TestDeployImages_DigestAndTagPinningDistinguished
+TestDeployInfraGroups_SkipsApplicationGroups
+TestDeployJSONEnums_RoundTrip
+TestDeployNoVersion_BuildsCutsThenPromotes
+TestDeployOfflineLedger_UnreachableControlPlane
+TestDeployPlan_OwnedPruneIsListedAndDigested
+TestDeployPreflight_ZeroValueIsUnknownNotRan
+TestDeployRecordIsAppendOnly
+TestDeployRelease_ConvergenceRefusalRecordsNothingAndDispatchesNoFrontend
+TestDeployRelease_FrontendPreflight_PlanReportsDeployRefuses
+TestDeployRelease_HubConvergedEnvDoesNoClientApply
+TestDeployRelease_LedgerOnlyEnvAppliesAndDoesNotWaitOrRefuse
+TestDeployRelease_MixedEnvFailedRolloutRecordsFailed
+TestDeployRelease_MixedEnvRecordsClusterRolloutBeforeTheHostedStage
+TestDeployRelease_NotQueuedWaitsAsBefore
+TestDeployRelease_PlanNeitherAppliesNorWaits
+TestDeployRelease_QueuedJSONCarriesTheHoldAndExitSeven
+TestDeployRelease_RefusedDeployNeitherAppliesNorWaits
+TestDeployRelease_SelfManagedApplyFailureFailsTheDeploy
+TestDeployRelease_SplitEnvAppliesItsUnitsThenWaitsOnTheHub
+TestDeployRelease_SuccessfulDeployReportsWhatShipped
+TestDeployRelease_WaitsByDefault
+TestDeployReport_FailedApplyStillCarriesItsFindings
+TestDeployRollout_ReadyFailedAndTimedOutAllDistinguishable
+TestDeployScopeTargets
+TestDeployStageEdges_FrontendDefaults
+TestDeployStream_DeduplicatesAcrossGroups
+TestDeployTargetShapesFilterByKind
+TestDeployUnknownVersion_FixIsTheDeployVerbNotNoBuild
+TestDeployVerdictWaitOverlapsTheRollout
+TestDeployedFrontends
+TestDeployingAReleaseDoesNotWarnPastAPrivateChangeRefusal
+TestDeriveGrantNeeds_ReadsOnlyThisClustersNonSecretObjects
+TestDescendantsOfStalePpidDeadRoot
+TestDescribeNativeMetroPort_DeviceHost
+TestDescriptorParsesErrors
+TestDescriptorRefreshAfterProtoEditKeepsGeneratedStampStale
+TestDetectApp_CredentialCommandsAreRefused
+TestDetectApp_NodeExpress
+TestDetectBeside
+TestDetectIndexCollisions_NoOverlap
+TestDetectUnits_GeneratedXcodeProjectAndDenoFunctions
+TestDevAPIURL_ServiceKindDefaultsToDevPort
+TestDevDatabaseDSNs_CollectsEveryDistinctDatabase
+TestDevDatabaseDSNs_RewritesHostGatewayAliasToLoopback
+TestDevIdentityInput_FindsTheEnvsMailpit
+TestDevReplayLocalDecisionDoesNotDependOnNotice
+TestDevReplayRequiresRequestedAndAcknowledged
+TestDevStackListShowsEveryBlockHolder
+TestDevTelemetryKeeperDiscardsAMintRacingALocalDecision
+TestDevTelemetryKeeperStopsWithTheStack
+TestDevURLsAndStatusOnUnstartedWorktree
+TestDigestPinnedBuiltImageIsRefused
+TestDirectApplyAllowed
+TestDirtyCutNeedsConfirmation
+TestDirtyRecovery_SeedAndMigrateShareOneSource
+TestDisablesSignIn
+TestDisconnect_WithoutContextPrintsTheCommands
+TestDiscoverCIFrontends_RenameReDerives
+TestDiscoverGoModules_FailsClosedOnAnUnreadableSubtree
+TestDiscoverServiceProtoDirs
+TestDisown_CleansSideRenders
+TestDisown_PreMigrationFileGetsMigrationHint
+TestDisownedFrontendManifestIsLeftAloneAndItsDisownKept
+TestDispatchClaimableDeploy_PreviewTracksNothing
+TestDispatchDeployGroups_BeforeClustersSkippedWithoutClusters
+TestDispatchDeploy_RefusesDBeforeAnyWork
+TestDispatchRuntime_External
+TestDockerBuildGitSourceContextBuildsTheResolvedTree
+TestDockerBuildResult_CarriesImageName
+TestDockerDumpTarget
+TestDockerLogin_OutputOnlyOnFailure
+TestDockerPushLostUpload
+TestDockerReleaseBuild_NoDeclaredInputsAlwaysBuilds
+TestDockerTagFromGit
+TestDoctorParity_BothSecretChannelsAgree
+TestDoctorParity_PerfectAgreement
+TestDoctorParity_ValueMismatch
+TestDoctorSignalHelpMatchesWhatRunFilteredAccepts
+TestDomainClient_RequiresEnv
+TestDomainSmallRenderers
+TestDrainingConnGivesUpAfterTheBound
+TestDriftViewSplit
+TestDryRunWritesNothing
+TestDryRun_ReadsTheClusterThroughTheContextWhenNoCaptureIsGiven
+TestDsnAtAddrDoesNotLeakThePassword
+TestEditPage_GuardedColumnIsNotInTheMask
+TestEffectiveBuildEnv_FromShell
+TestEmitJSONDocument_IsOneIndentedDocument
+TestEmitScaffoldOnceIfMissing_NeverClobbersExisting
+TestEnrichServingAttributesWorkerNotAPIRow
+TestEnsureCodegenTools_RePinsForAnotherMajor
+TestEnsureDeclaredCluster_ConvergesStorageFacts
+TestEnsureDevRuntimeConfigs_RendersOnlyTheMissingDocument
+TestEnsureDockerDaemonTimeoutIsDistinct
+TestEnsureEnvironmentCarriesClusterBindings
+TestEnsureGenForgeRequire_MigratesTheRetiredPkgModule
+TestEnsureGenGoMod_NoopWhenPresent
+TestEnsureGeneratedMergeDriver_GoRunCopyIsOncePerPinnedIdentity
+TestEnsureGeneratedMergeDriver_OneCommandServesEveryWorktree
+TestEnsureGeneratedMergeDriver_PinnedForgeUpgradesAnOlderShape
+TestEnsureGitHooksActivated_KeepsExistingSetting
+TestEnsureRunningK3dClusterHealthyCarriesProbeReasonIntoTheError
+TestEnsureRunningK3dClusterHealthyRepairsKnownNodeIPDrift
+TestEnsureTSPluginInstalled_NoManifestIsNotAnError
+TestEnsureTSPluginMatchesLock_StaleInstallFails
+TestEnsureVendoredProtos_NoImportNoProtoTree
+TestEnsureWithoutARenderSendsNoShape
+TestEnvAppliesManifestsToCluster
+TestEnvBuildBundle_AnInvalidOwnedDashboardFailsTheCutWithItsLocation
+TestEnvBuildBundle_CarriesTheDashboardsAndTheMetricsSchema
+TestEnvBuildBundle_HostedPushThroughTheRealmIsRecorded
+TestEnvBuildBundle_ReleasedBundleDoesNotDependOnTheWallClock
+TestEnvBuildNoBuildRequiresRelease
+TestEnvBuildPlanRunsSnapshotCompositionChecks
+TestEnvBuildRefusesAnUnpushedHostedSiteBeforeDeclaring
+TestEnvBuildSnapshotCompositionStillRefusesAMachineLedger
+TestEnvConfigFiltersByWorkload
+TestEnvConfigMasksUnreferencedProviderValues
+TestEnvConfigReportsEveryWorkloadKind
+TestEnvConfigTableMasksOnlySecretVars
+TestEnvDelete_MonitoringOnlyEnvDocument
+TestEnvDelete_UndeclaredEnvNeedsOneControlPlane
+TestEnvDiff_ARenderFailureDoesNotHideTheOtherEnvs
+TestEnvDiff_EntryOrderFollowsTheEnvListNotScheduling
+TestEnvDiff_NoRecordedConfigIsNotEverythingAdded
+TestEnvDiff_RendersUnderTheLiveBundlesRelease
+TestEnvDiff_SecretPresenceDistinguishesMissingFromUnverifiable
+TestEnvDocumentImages_KCLMatchesGo
+TestEnvDownEmptyHostStackExplainsDockerScope
+TestEnvDownProcessInspectionFailurePreservesRecords
+TestEnvDownStopsInfraWhenAHostStopFails
+TestEnvDown_RefusesWhenItCannotTellWhichProject
+TestEnvExecDefaultAndValidation
+TestEnvExecMatchesConfigAndLiteralArgv
+TestEnvExecRuntimeRefusalBeforeSecrets
+TestEnvFloorSetRefusals
+TestEnvHistory_JSON
+TestEnvKeepsHostedLedger
+TestEnvLifecycle_UsesTheStoredClaimableCredential
+TestEnvNeedsProjectImage_ByRuntimeAndBuild
+TestEnvReleasesAt_ATraceIDResolvesThroughTheControlPlane
+TestEnvReleasesIsRegisteredAndCloudReleasesIsGone
+TestEnvReleasesListHealth_ExplicitOptOut
+TestEnvReleasesList_BadInputIsExit1AndAFailureDocument
+TestEnvReleasesList_LimitSinceAndFields
+TestEnvReleasesShow_CommitsPRsAndChangesForALocalPromotion
+TestEnvReleasesShow_UnknownRefIsExit1
+TestEnvRenderCountPerCluster
+TestEnvRenderNoClusterIsReportedNotGuessed
+TestEnvRenderSingleClusterAttributesEverything
+TestEnvRenderTakesTheSameDAsEnvUpAndBuild
+TestEnvRender_CloudEnvClaimsNoPortBlock
+TestEnvRender_ExistingBlockStillResolves
+TestEnvRender_NoChartsSaysWhatItLeftOut
+TestEnvRender_RefusesOverrideThatMatchesNothing
+TestEnvRender_WarnsOfABuildContextOutsideTheProject
+TestEnvRetainedList_Unimplemented
+TestEnvRetainedPurge_AnotherAppsIDIsRefused
+TestEnvRetainedPurge_Unimplemented
+TestEnvSchemaIsCurrent
+TestEnvShapeChanges_ByteIdenticalWithoutASourcedDeclaration
+TestEnvShapeChanges_LocalOverride
+TestEnvShapeIsRegisteredAndDocumented
+TestEnvShape_ObjectHashMovesWithAnOverride
+TestEnvStatusHistory_DeclaresEveryHistoryFlag
+TestEnvStatusJSONIsParseable
+TestEnvStatusStaticSiteWithNoOriginReleaseIsJudgedByTheSnapshot
+TestEnvStatusTelemetryExports_ReadFailureIsADetailLine
+TestEnvStatusWait_DelegatesToTheWaitHelper
+TestEnvStatus_ALoginWinsOverTheStoredClaimableToken
+TestEnvStatus_AllEnvsIsLedgerOnlyByDefault
+TestEnvStatus_CarriesTheRuntimeSignals
+TestEnvStatus_ExternalImagesAreReadThroughTheStatusHook
+TestEnvStatus_HostedReleaseHalfReadsTheObserver
+TestEnvStatus_ResolverWithoutExternalSeamIsUnchanged
+TestEnvStatus_TextNamesTheClaimableCredential
+TestEnvSyncedSecretRefsNamesTheRenderedSecrets
+TestEnvUpDeployPhaseFailsClosedForAnEnvNotOnlyOnThisMachine
+TestEnvUpHelpDocumentsPassthroughAndLocality
+TestEnvUpRefusalIsTotalWithDeployRefusal
+TestEnvUpRefusesRemoteClusterTarget
+TestEnvValidate_ForgeYAMLEnvsShorthand
+TestEnvValidate_ReportsEachSchemaErrorByField
+TestEnvVerifyJSON_NoBindingExits0WithBoundFalse
+TestEnvVerifyJSON_UnknownStateIsRejected
+TestEnvVerify_ClusterWorkloads
+TestEnvVerify_HasNoSideEffects
+TestEnvVerify_ImageWithArtifactRequiresAPin
+TestEnvVerify_ParseImageFlags
+TestEnvWait_ExitCodes
+TestEnvWait_HeldJSON
+TestEnvWait_OnceReadsExactlyOnceAndNeverBlocks
+TestEnvWait_ReleaseMismatchIsSupersededNotATimeout
+TestEnvWait_StoppedApps
+TestEnvWait_TransientDegradedIsTolerated
+TestEnvWait_UnpinnedWorkloadsDoNotGate
+TestEnvWait_WaitsOnTheRequestedPromotion
+TestErrorBudgetFlagsNoteWhereNothingJudgesThem
+TestEvalClusterWorkloadsBoundsTheCheck
+TestEvalsExecHarnessDoesNotInheritSubject
+TestEvalsRunRefusesAnUnpinnedDatasetEdit
+TestEvaluatePlaybookMetas_UnknownBaseline
+TestEvaluateVulnFindings_NoExemptionsBlocksEverything
+TestEventsFilters_AsSent
+TestEventsList_UnknownTypeIsPrintedGenerically
+TestEventsTail_StopsOnARefusal
+TestEveryCommandHelpIsMDXSafe
+TestEvidenceSealBindsAGitSourcedFrontendAtTheReleasePin
+TestEvidenceSealedReleaseStaysOnTheLegacyDeployPath
+TestExcludeGuard_NoGlobsNoGuard
+TestExemptInEnvDocYAMLScoped
+TestExemptInKCLGolden
+TestExistingMachineLedgerNeverCreatesOne
+TestExitCodeForRefusal_SeparatesConflictFromRefused
+TestExpandLegacyLedgerKeys_ModernAndUnplaceableKeysSurvive
+TestExpectedClusterForEnv_NoDeclaration
+TestExplainCmd_ErrorText
+TestExplainCmd_Reason
+TestExplainDrift_EndToEnd
+TestExplainTableCoversEveryExitCode
+TestExternalArtifactPlanAndIdentity
+TestExternalBuildStage_SerialBuildStartsNothingEarly
+TestExternalDatabasesReachTheShape
+TestExternalGroupsIgnoreBefore_WhyMigrationsAreAStep
+TestExtractConfigMessage_BlockReference
+TestExtractConfigMessage_RecordsCommand
+TestExtractService_DeepSchemaGraph
+TestExtractService_RecordsMCP
+TestExtractService_UnmarkedFieldsCarryNoGuards
+TestExtractSmokeTargets_WildcardProbeHost
+TestFKPickerTurnsOffSearchWithoutAFilterField
+TestFailureOfReadsRetryInfo
+TestFetchStaticReleaseMarker
+TestFileBindingStore_CorruptLineIsAnError
+TestFileLedger_CompareAndSet
+TestFilterDefaultRelevance_DropsMigrations
+TestFilterEntitiesToFrontendsOnly_DropsTheClusterDeclaration
+TestFilterTier1DriftInScope_GateOnKeepsDriftInScope
+TestFindExpiredPreviewsDedupesOnlyAgainstTheSameTemplate
+TestFinishExplainDrift_NoOpWithoutDrift
+TestFirstCutDeclaresANeverDeclaredEnv
+TestFirstSentence_KeepsQuotedPeriods
+TestFloorAncestryRefusesOlderCodeCutLater
+TestFloorsFromWireKeepsOrderAndLifts
+TestFluxDeliveryBundleSigningResolves
+TestFluxDeliveryGrantsClusterScope
+TestFluxDeliveryIdentityObjects
+TestFluxDeliveryObservationVerdicts
+TestFluxDeliveryRegistry
+TestFluxDeliverySigningNotice
+TestFluxKustomizationCRDDefaultsAreZero
+TestFollowNoticeKeepsStdoutDecodableUnderJSON
+TestForceHostBindPortsIsANoOpWithoutDeclaredPorts
+TestForgeBridge_ExplicitGOWORK
+TestForgeBridge_RealGit
+TestForgeExecCommand_StandaloneRouteRecorded
+TestForgeLogin_NothingDeclaredDefaultsToReliantCloud
+TestForgeLogin_TokenFlagStoresWithoutBrowser
+TestForgeLogoutWorksUnderAHost
+TestForgePinSkew_AutoGenerateIsRefused
+TestForgePinSkew_MutatingCommandsAreRefusedWithRunbook
+TestForgeShimRunsTheRunningForge
+TestForgeVersionMismatchWarningSaysGenerateDoesNotRePin
+TestFormatCommandStderr
+TestFormatTier1DriftReport_SectionedNamesTheFailingSection
+TestForwarderConfigRefusesATokenDestination
+TestFrameResolverMapsCapturedFramesIntoTheRepository
+TestFrontendAPIHosts
+TestFrontendBuildEnv_IdentityBeatsDeclaredEnv
+TestFrontendConfigJSNameAgrees
+TestFrontendConfigMissingFrontendWithNoCause
+TestFrontendDevServerGetsTheCollectorAndTheEnvName
+TestFrontendFixtures
+TestFrontendIdentitiesExcludeNativeAliases
+TestFrontendLintConfigConsistency
+TestFrontendOrigin
+TestFrontendRuntimeDocsNameTheEnvironment
+TestFrontendRuntimeValues_KeepsCompleteOIDC
+TestFrontendRuntime_DispatchTable
+TestFrontendRuntime_UnknownTypeIsRefused
+TestFrontendStageBuild
+TestFrontendStartupRequiresCurrentRunner
+TestFrontendURLReachesEveryDeployBuild
+TestFullBaseHint
+TestGSMRESTAddVersion
+TestGSMRESTLatestTransportError
+TestGSMStoreSourcePutCreateOnlyRefusesAnExistingValue
+TestGTMSkillsAreFindableAndListedAsMethodology
+TestGateDeployOnPolicy_AgainstRealLocalStore
+TestGateDeployOnPolicy_OneEnvironmentDoesNotPinAnother
+TestGateFromDocumentFile
+TestGateFromDocument_GoldenPerVerb
+TestGateFromDocument_SmokeWithNullRoutesIsStillASmoke
+TestGateFromDocument_UnrecognisedShapeNeedsAName
+TestGateList_JSONEnvelope
+TestGateORM_NeedsAnEntrypointNotAService
+TestGateRecord_ASecondAttemptRecordsItsOwnRow
+TestGateRecord_FileLedgerSaysWhyAndWhatToDoInstead
+TestGateRecord_JSONEnvelopeAgreesWithTheExitCode
+TestGateRecord_StatusCannotOverrideADocument
+TestGateRecord_UrlAndSummaryComposeWithADocument
+TestGateRun_CommandNotFoundIsErrorNotFailed
+TestGateRun_KilledBySignalIsErrorWith128PlusSignal
+TestGateRun_RecordAppendsToTheCurrentPromotion
+TestGateRun_TimeoutStopsTheCommandAndIsError
+TestGateSlotsHonoursTheHeavyLimit
+TestGateWaitIsBoundedAndExplainsTheRefusal
+TestGenAIContent_DecodesFromRealKCL
+TestGenerateCacheEnvRelevant
+TestGenerateCacheImportedProtoModuleInvalidates
+TestGenerateCacheModeHonorsNoCacheEnv
+TestGenerateCachePipelineSkipsOnlyAVerifiedFixedPoint
+TestGenerateCacheRefusesMidMerge
+TestGenerateCheckFlagRegistered
+TestGenerateDeclarationPinsAreAFixedPoint
+TestGenerateFrontendConfigModules_WritesTheKeySchema
+TestGenerateFrontendHooks_MarkersReadFromTheModuleRelativeProtoPath
+TestGenerateFrontendHooks_QueryScopeRefusalFailsTheStep
+TestGenerateFrontendHooks_WrittenFileCarriesForgeHashMarker
+TestGenerateFrontendNav_DevLogRelocationHonorsOptOut
+TestGenerateFrontendNav_EmitsRouteAccess
+TestGenerateFrontendNav_RelocatesPrivateDevLogRoute
+TestGenerateFrontendPages_FreshFrontendStillGetsStaticPair
+TestGenerateFrontendPages_PreservesHandEditsOnRegenerate
+TestGenerateHelpSurface
+TestGenerateHooksStepIsInThePipeline
+TestGenerateInputHooksPhaseSelection
+TestGenerateLockHelperProcess
+TestGenerateLock_LeftoverLockFileDoesNotBlock
+TestGenerateMissingSecrets_CoversOptionalRefs
+TestGenerateOutcome_FailedStepsAreNotGreen
+TestGenerateOutcome_UpToDateNamesNoFiles
+TestGenerateReleaseSBOMs_AttachesReferrers
+TestGenerateReleaseSBOMs_NoSBOMAndPolicyOff
+TestGenerateReleaseSBOMs_RecordsADeclaredOutputsProvidedSBOM
+TestGenerateScopeIsNeverRecordedAsVerified
+TestGenerateServiceStubsWritesAMissingServiceGoIntoAHandWrittenDir
+TestGenerateStepsFlag_UnknownPresetLeavesTheCloneConfigAlone
+TestGenerateStepsPlanStable
+TestGenerateVerboseShorthandReachesItsConsumer
+TestGenerate_AnUnreadableSchemaKeepsTheEntityFactories
+TestGenerate_ChangeCountIncludesOwnershipState
+TestGenerate_ChangeCountNamesWritesOutsideForgeWriters
+TestGenerate_FailedHookRestoresTheTreeAndEndsWithItsOutput
+TestGenerate_ForeignCompileErrorKeepsTheRun
+TestGenerate_InterruptRollsTheTreeBack
+TestGenerate_KeepOnBuildFailureKeepsOutputPastAnUnresolvedImport
+TestGenerate_MidMergeAmbiguousEditsRequireForce
+TestGenerate_MidMergeHandEditIsRefusedAtTheStart
+TestGenerate_RefusedVersionCompatWritesNothing
+TestGenerate_StrictStopsAtTheFailedStep
+TestGeneratedFilesAreWrittenOnlyByCommandsThatLaunch
+TestGitCatFileBatch_ReadsEverySpecInOneCall
+TestGitHistoryResolvePackedPrefix
+TestGitSourcePath
+TestGoBufOutDirs_RootOnlyMappings
+TestGoBuildTargetsFromKCL_DelveRunnerBuildsForDebugging
+TestGoCacheFlagReachesThePass
+TestGoDoc_PackageViewOmitsMethods
+TestGoMemoHonorsTheCacheMode
+TestGoMemoKeysTheRunningForge
+TestGoModuleDirsIsInertForNonGoProjects
+TestGoServiceMemoryNamesUnmanagedServices
+TestGoTidyMemoKeyFollowsImportsNotBodies
+TestGoWorkUsesGen
+TestGrant_CRDsAreClusterScopedAndCustomResourcesAreGrantedByTheirCRDPlural
+TestGrant_EscalateAndBindArePinnedByNameOnARealAPIServer
+TestGrant_NamespaceScopeIsARolePerNamespaceFromTheRender
+TestGraph_EmitsAllResourceTypes
+TestGreenfieldSiteInPlaceInAnEmptyDir
+TestGroupDriftRows_SortsByAdoptCost
+TestHTTPRouteEntity_WorkloadBackendRoundTrip
+TestHandOffNotice_LocalBuildEveryRun
+TestHandOffNotice_QuietStillReportsAFailure
+TestHandOffToPinned_AnUnobtainablePinErrors
+TestHandOffToPinned_ProjectDirChoosesThePin
+TestHandOffToPinned_WhatThisForgeLacksReachesThePin
+TestHandOff_ThePinnedForgeKeepsTheTypedName
+TestHarvestDeclaredOutputs_LeavesDebugFilesOutOfTheRelease
+TestHarvestDeclaredOutputs_StampsVersionAndURIAtTheCut
+TestHarvestFileArtifacts_IntegrityTracksContent
+TestHarvestGoModuleArtifacts_RecordsVersionAndSum
+TestHarvestHostedBackendArtifacts_RefusesUnrepresentableMirrors
+TestHarvestNPMArtifacts_AbsenceIsNotFailure
+TestHarvestNPMArtifacts_SkipsPrivateAndUnnamed
+TestHarvestReleaseArtifacts_SkipsDigestless
+TestHarvestedBuildCommits
+TestHelmChartSpecs_BareClusterNameIsRefused
+TestHelmChartSpecs_NoClusterNeedsNoDeclaredClusters
+TestHelperBlockProcess
+TestHolderCmdSuffixTruncatesOnARuneBoundary
+TestHooksBarrelLeavesHandWrittenFile
+TestHooksTemplate_SameMessageNameFromTwoModules
+TestHostEnvComposition_ProjectConfigUnderSecretsFile
+TestHostIdentity_OnlyAHostRuntimeIdentity
+TestHostJobs_FromTheContract
+TestHostProcessesAdmitUnderTheHostLane
+TestHostReadinessCancellationInterruptsPolling
+TestHostReadinessTimeoutDoesNotClaimTheProcessFailed
+TestHostReadyErrorNamesTheForeignHolder
+TestHostServiceDeclaringNoPortsGetsNone
+TestHostWorkloadConfig_ManagedSecretReadsTheStoreByItsName
+TestHostedBuildClearsAStaleMapsRecord
+TestHostedBundleObjectsFlagPlaceholderDigests
+TestHostedCLIEndToEnd
+TestHostedCache_WindowTrimsToN
+TestHostedCapacityPreflight_RefusedBlocksWithReasonAndFix
+TestHostedConcurrentCallsKeepTheirCaller
+TestHostedCutSendsPGOBesideTheRelease
+TestHostedCutUploadsEachSBOM
+TestHostedCut_NoEnvKeepsTheNotFound
+TestHostedDeployRefusals
+TestHostedEnvKindOf
+TestHostedErrorReason_IsTheRefusalDiscriminator
+TestHostedFreezes_ControlPlaneRefusals
+TestHostedFrontendURL
+TestHostedInstructionsNameReliantCloud
+TestHostedNilPlatformsResolvedFromRegistryArm64Refused
+TestHostedObsOpsRanksOpsFromTheControlPlane
+TestHostedOffBaseImageFindings_NothingHostedContactsNoControlPlane
+TestHostedProjectBindingIdentityAcrossOrganizations
+TestHostedPromoteSendsTheVulnGateOverrideReason
+TestHostedRefusesBeforeReading
+TestHostedSecretBeforeFirstDeploy
+TestHostedSecretListNeverCreates
+TestHostedSecretSet_EnsuresWithProjectAndDerivedKind
+TestHostedSitesBuildBesideTheImages
+TestHostedSitesReturnPreservesJoinedPushError
+TestHostedSmallHelpers
+TestHostedSmoke_FlowChecksStillGate
+TestHostedSmoke_ProbesLiveCustomDomainsOnly
+TestHostedStaticBareImageRecordsExactlyTheRefItPushed
+TestHostedStaticSiteArtifactWithoutPlatformsIsExempt
+TestHostedStaticSpec_CarriesClusterAPIsApart
+TestHostedStaticSpec_EdgeFieldsOnlyWhenDeclared
+TestHostedStore_LedgerRoundTrip
+TestHostedStore_ListRefusesARepeatedCursor
+TestHostedTelemetryLaunchEnv
+TestHostedToolsListAndAnnotations
+TestHostedVulnPlanLine
+TestHostedWire_CarriesInputsEvidence
+TestHumanLogin_BoundProjectTheCallerCannotSee
+TestHumanLogoutOutageRetainsRevocationHandle
+TestIdentitySocialSetupNamesTheReservedInput
+TestImageBuildIsStillRefusedBelowTheReserve
+TestImageOnlyEnv_AnEnvDocumentReportsPublishedImages
+TestImageRegistryPlatformsSingleManifest
+TestImageRepoDigest_RegistryAuthoritative
+TestImageTagsRetainDeclaredRepositoryForNativeWriters
+TestImportLedgerRefusesPrivateChangesOnAnOldControlPlane
+TestImportedServiceHookData
+TestInPlaceLayoutPins
+TestIngressPinnedVersions
+TestInspectAdoptedForge
+TestInstallLaunchAgentIgnoresABootoutFailureButNotABootstrapFailure
+TestInstallStorageScheduleEndToEnd
+TestInstallSystemdTimerHourlyUsesItsOwnUnit
+TestInternalContracts_MockGenRecordedWrittenThisRun
+TestInterruptedCutRelocatesItsSiblingCheckout
+TestInvariant_NoStoreSourceCommandTakesAValueAsAnArgument
+TestIsAgentsGuideRelPath
+TestIsFeatureEnabled_NilConfig
+TestIsHooksBarrelRelPath
+TestIsPatchDirAndSubject
+TestIsolateDockerConfig
+TestIsolatedDockerConfigReportsAContextItCannotCopy
+TestIsolatedKCLCancellationReapsStartedChild
+TestIsolatedKCLEmbeddedRouteUsesExistingEvalProtocol
+TestIssueRunbooksKeepsBothStores
+TestJSONEnvelope_StampDerivesEveryFieldFromTheError
+TestJobsGating_BroadcastGatesEveryServiceAndNeverItself
+TestJudgeScope
+TestK3dClusterListEntryFullyRunning
+TestK3dNodeCurrentIP
+TestK8sClusterField_NoClusterTargetKeepsServiceFallback
+TestKCLEnvFingerprint_ClimbFromTheMiddleOfAName
+TestKCLEnvFingerprint_UnknownSuffixRefused
+TestKCLEvalCache_ConcurrentCallersShareOneChild
+TestKCLEvalCache_FileDependenciesBypassCache
+TestKCLEvalCache_LocalImportsOutsideDeploy
+TestKCLEvalCache_SaysOnceWhatAPinResolvedTo
+TestKCLEvalCache_WaiterHonoursItsOwnCancellation
+TestKCLEvalRawIsExactlyTheValue
+TestKCLFileWriteTargets
+TestKCLHasExternalBuildService_DetectsShellOnAnyRuntime
+TestKCLLoadableRefusalNamesTheEnvAndError
+TestKCLPluginCheckNameIsTheReliantContract
+TestKCLRenderMemo_ConcurrentRunsShareNothingStale
+TestKclEntitiesHaveK8sCluster
+TestKeepReleaseFileCopies_KeepsNoneWhereNoneIsWanted
+TestKeyValueStoreCredentialsStayInTheirNamespace
+TestKillProcessTreeTreatsAZombieGroupAsStopped
+TestKubeClientsConfigMapValue
+TestKubePodForwardCloseCancelsAndWaits
+TestKubernetesInventoryDeadDeclarationWarns
+TestLastWrittenAt
+TestLaunchingCloudEnvLocallyStillClaimsABlock
+TestLedgerExport_IncludesAnEnvWithNoRecord
+TestLedgerExport_RoundTripsThePromotionLinesByteForByte
+TestLedgerFor_NeverUsesTheStoredClaimableToken
+TestLedgerImport_DryRunCountsAndWritesNothing
+TestLedgerImport_HostedTargetReceivesOneOrderedPayload
+TestLedgerImport_NamesAHostedTargetBeforeWriting
+TestLedgerImport_ReadsTheRevNotTheWorkingTree
+TestLedgerImport_RefusesAMalformedPromotionLine
+TestLedgerImport_UnknownRevNamesTheRev
+TestLedgerOnlyPlan_ChangedFieldIsReported
+TestLedgerOnlyPlan_RemovedObjectIsReported
+TestLedgerOnlyUnscannedRefusalPointsAtTheControlPlane
+TestLedgerShow_AnEnvWithNoRecordsStillAnswers
+TestLedgerShow_NeverPromotedIsANormalState
+TestLedgerWhere_PrintsTheTokenEnvNameNotItsValue
+TestLegacyMigrationStampable
+TestLibraries_NestedPackagesAreListedAndSelectable
+TestLicenseGateDefaultPolicyRefusesForbidden
+TestLicenseGateUnscannedIsNeverAPass
+TestLifecycle_RealClientSendsProto3JSON
+TestLinkForgeRerun
+TestLinuxStartMarkBoundaries
+TestListEnvs_MissingKCLDir
+TestListSkillsAtExposesMigrationVersion
+TestLiveDiff_OneUndiffableObjectDoesNotHideTheCluster
+TestLiveReleaseAtReadsNoReleaseList
+TestLoadFrontendRuntimeConfig_RelativeProjectDir
+TestLoadProjectConfigFromDerivesFrontendsFromDisk
+TestLocalEnvStillClaimsItsPortBlock
+TestLogRotateConcurrentWritersKeepLinesIntact
+TestLogRotateRotatesPastCap
+TestLookupClusterProvider_DefaultsToK3d
+TestLookupConnectedCluster
+TestMCPAppRemoteURLIgnoresUnrelatedWorkloads
+TestMCPApp_IsSubcommandOfBareMCP
+TestMCPApp_UnresolvedEnv
+TestMCPRunner_AdoptForClaimable_AdoptsADockerfileAppInPlace
+TestMCP_AllToolsetHasNoForgeTools
+TestMCP_BlastRadiusIsTheDocument
+TestMCP_DeployClaimable_CancelStopsTheDeploy
+TestMCP_ExplainError
+TestMCP_ListsTheTools
+TestMDXHelpProblems
+TestMLDiscoverHumanEmptySlotsAreOptional
+TestMLDiscoverRules
+TestMLDiscoverThroughTheRootCommand
+TestMLEvalCheckBaselineByEnv
+TestMLEvalCheckWarnsAboutUndeclaredSegments
+TestMLModelPushRefusesBadInput
+TestMLRemediationPlanHuman
+TestMLRemediations_GetPrintsCommandsAndEvidence
+TestMLRemediations_RefusalsAreExit2AndNamed
+TestMLServiceNameDeclaredDecodes
+TestMachineLedgerCannotGoStale
+TestMachineLedger_HoldsPostPromoteGates
+TestMainClusterForEntities_PrefersDeclaredClusterTarget
+TestManagedProcessExited
+TestMapOpChangesSkipsOpsTheCheckoutNoLongerDefines
+TestMarkedOrphanRoots_SweepKeepsSubtreeRoots
+TestMaybeAutoSeedNeverReturnsSilently
+TestMemoizedGoValidateRecordsOnlyAPass
+TestMemoryTemplateNamesNoRemovedCommands
+TestMergeAgentsGuideSelectsCertifiedPrefix
+TestMergeConfigFrontends_PerFrontendBridge
+TestMergeDriverCommand_NeverNamesALocalBuildsOwnPath
+TestMergeDriver_GoneBinaryFailsEvenAMergeTextWouldSettle
+TestMergeDriver_GoneUninstallableBinaryMergesWithTheForgeOnPath
+TestMergeGenerated_BodyConflictsStillConflict
+TestMergeGenerated_InstallsThePinnedForgeWhenNoneHasRun
+TestMergeGenerated_SectionedRendersMergeIntoAPristineFile
+TestMergeGenerated_WithoutThePinnedForgeMergesAsGitDoes
+TestMergeK3dConfig_OverlayEmptyPassesThrough
+TestMergeProperty_ScenarioRpcs
+TestMergeSecretKeepsTheOrdinaryExistenceCheck
+TestMergeSignatureSelectors
+TestMetricsExemplarsGroup
+TestMetricsListGoldens
+TestMetricsQueryCloudErrors
+TestMetricsQueryJSONGoldenLocal
+TestMetricsQueryWarnsForEmptyGroupsInEitherRange
+TestMigrateImportCommandWiring
+TestMigrateImportRefusesOverwriteWithoutForce
+TestMigrateImportSortsAfterExistingSequentialFiles
+TestMigrateImportWithoutDownReportsNoDrop
+TestMigrateTDDFile_NoMatch
+TestMigratekitAndLintNameTheSameCommand
+TestMigrationApplies_NoDetectionAppliesToNothing
+TestMigrationRedactor_SplitWrites
+TestMigrationStep_CustomToolHeadIsUnknownNotGuessed
+TestMigrationStepsFor_Scope
+TestMintDeployKubeconfigSecrets_DryRunDescribesTheMint
+TestMintOne_NonK3dTargetWithoutServiceAccount_IsRefused
+TestMissingIDPPATMessage
+TestMissingScaffoldNotice_NamesFileAndAction
+TestMobileProcessEarlyExit
+TestMockTransport_BindsTransportVariableNotCastAtReturn
+TestMockTransport_ListOnlyEntity_DoesNotEmitEmptySchemaImports
+TestMockTransport_StreamMethodHasNoExplicitReturnTypeAnnotation
+TestMocksStepPresetRunsMockStep
+TestModelInputBindsModelcarThroughExternalImagePath
+TestModuleCacheForgeSource
+TestMutationMarkedMethods_MissingFileIsNotAnError
+TestNPMGate_GHSAMatchIgnoresCase
+TestNarrowBuildEntitiesKeepsBuiltImageParents
+TestNativeAppLinkConfig_LinkWithoutSignIn
+TestNestedStackTemplateAdoptionAndDockerfile
+TestNewAny_RefusesAnEnvAnEnvDocumentDeclares
+TestNewApp_ComposeCommandAndMigrationEnvReachHosting
+TestNewApp_PrivilegedPortMovesThroughItsEnv
+TestNewAuthSummary
+TestNewClosedSetMigration
+TestNewDeployReport_DisabledIsNilAndEveryMethodTolerantIsTheTextModePath
+TestNewEnv_BindRebindsOneWorkload
+TestNewEnv_DeployedShapeKeepsTheProjectsBase
+TestNewEnv_LocalSourceStillCopies
+TestNewEnv_ShapeDeployedRefusesFrontendsItCannotCarry
+TestNewKubeAccessReportsAnUnknownContext
+TestNewNextSteps_MentionsSignInOnlyWithAFrontend
+TestNewProjectConfigCheckRunsOnlyForAPushOfAnEnv
+TestNewUnits_NameCollisions
+TestNoExternalDatabasesRecordNothing
+TestNoSchemaDriftCommand
+TestNoTestBuildsTheRootCommandWithoutRestoringTheRoute
+TestNoWarningWhenTargetScoped
+TestNodeAgentNoopWarns
+TestNormalizeDeviceHost
+TestNormalizeSmokePath
+TestNothingLiveIn
+TestObsAdminSessionHonoursControlPlaneFlag
+TestObsBlastRadiusExitParityWithoutGit
+TestObsBuildsJSON
+TestObsChangesActivityUnimplementedDegradesToTheLedger
+TestObsChangesLocalReadsTheMachineLedger
+TestObsCheckAlertThatFlappedBeforeThePromotionDoesNotFail
+TestObsCheckChangedOpsNotEvaluated
+TestObsCheckClientRefusesNonFiniteThresholds
+TestObsCheckClientVerdicts
+TestObsCheckCloudRequestShapeAndDocument
+TestObsCheckEarlyPass
+TestObsCheckEarlyPassWaitsWhenAIReadFails
+TestObsCheckExplainListsTheChangedOpStatements
+TestObsCheckGuidanceSaysLowTrafficIsExit2
+TestObsCheckHostedChangedOpsAreTheReleasesVersion
+TestObsCheckLocalChangedOpErrorsWarn
+TestObsCheckLocalExplainRunsNothing
+TestObsCheckLocalRefusesPromotionFlags
+TestObsCheckLocalThinTrafficIsInconclusive
+TestObsCheckPendingSiteAuditIsNotEvaluated
+TestObsCheckQuietReleaseNotServedFails
+TestObsCheckQuotaWaitIsCapped
+TestObsCheckRendersSiteAuditFindings
+TestObsCheckServingSettles
+TestObsCheckTransientFaultUsesTheTimeLeft
+TestObsCheckWaitNoticesALateEarlyPassWithin30s
+TestObsCheckWaitOutlastsTheReleaseReserve
+TestObsCheckWaitRetriesATransientFault
+TestObsCheck_ALiveAnchoredAnswerIsJudgedAsItStands
+TestObsCheckinSendsOneRecordToTheAppsOTLPEndpoint
+TestObsClientKeyFlagsDescribeStoredAttestation
+TestObsClientKeyRefusesAttestationToAControlPlaneThatDoesNotVerifyIt
+TestObsClientSymbolsUploadPushesForAHostedEnv
+TestObsCloudRefusalDoesNotRenderKCL
+TestObsDashboardsAddPanel_CreatesTheDashboard
+TestObsDashboardsAddPanel_PanelFromStdin
+TestObsDashboardsAddPanel_ReplaceOnAFreshFileAdds
+TestObsDashboardsAddPanel_SlugRule
+TestObsDashboardsAddPanel_WarnsWhenTheSlugReplacesAGeneratedDashboard
+TestObsDigestCloudRegressed
+TestObsDigestWorkflowPrintsTheTemplate
+TestObsDoctorEmptyEnvSaysSoAndPointsAtInit
+TestObsDoctorNoErrorLogsIsUnprovenNotPassed
+TestObsDoraByWeek
+TestObsDoraLocalEnvHasNoFigures
+TestObsDoraSchemaDeclaresEveryField
+TestObsEndpointsExplainListsTheClientStatement
+TestObsExperimentsLimitOrdersReadoutsBeforeSelecting
+TestObsExperimentsPermissionDeniedIsUndetermined
+TestObsExperimentsTextListsRunningFirstWithAHint
+TestObsFieldsProjectionAndRejection
+TestObsHostedDevInstanceFlags
+TestObsInitLangEveryLanguage
+TestObsInitWriteDetectsTheLanguage
+TestObsInit_DeclaresTheDocumentsAnalyticsCeiling
+TestObsInit_FailedNegotiationReportsAnUnconfirmedClear
+TestObsInit_LegacyForgeYAMLEnvIsLeftWhereItIs
+TestObsInit_OldControlPlaneRegistersNothing
+TestObsInit_RefusesAnalyticsAfterFailedDocumentNegotiation
+TestObsInstanceCarriesIntoSuggestions
+TestObsIssueAssignSendsTheReadVersion
+TestObsIssueCloudTimelineFailureDegradesToANote
+TestObsIssueCommentFailures
+TestObsIssueEditAndDeleteComment
+TestObsIssueLocalJSONGolden
+TestObsIssueShortIDVerbsCoverTheCommandTree
+TestObsIssueStampsTheReleaseLiveWhenLastSeen
+TestObsIssueVerbsResolveAShortID
+TestObsIssuesCloudAssigneeFilterAndColumns
+TestObsIssuesCollapsesAnIncidentByDefault
+TestObsIssuesLocalJSONGolden
+TestObsIssuesPlatformIOSNarrowsToTheIOSApps
+TestObsIssuesPlatformServerLeavesTheAppsOut
+TestObsJSONDocumentExitCodeIsTheProcessExitCode
+TestObsLogsTraceReadsTheTracesOwnRange
+TestObsMaintenanceListShowsWhatCoversTheEnv
+TestObsOpsJSON
+TestObsProfileCloud_CPUPodReadsTheRawTier
+TestObsProfileCloud_Snapshots
+TestObsProfileEnv_LocalReadsTheEnvsClickStack
+TestObsQueryJSONRowsAreAlwaysAnArray
+TestObsQueryProfileStatement_InstanceAndSnapshots
+TestObsReceiversCreate
+TestObsRemovedRPCsCallOnlyInSpans
+TestObsRemovedRPCsInventoryUnavailable
+TestObsRemovedRPCsSilentServices
+TestObsRemovedRPCsYoungEnv
+TestObsSessionNotFoundAndBadIDExit1
+TestObsSessionsCloudJSONGoldenAndRequestShape
+TestObsSessionsLocalJSONAndTextGolden
+TestObsSkewLimitKeepsTheMostRecentlySeen
+TestObsSkewSaysWhyNothingWasMeasured
+TestObsSkewWithoutALedger
+TestObsSloExplainPrintsTheStatements
+TestObsSloListShowsBudgetBurnAndState
+TestObsSloSuggestProposesTargetsAsKCL
+TestObsStatusFieldsAndFlags
+TestObsStatusLocal
+TestObsStatusNothingReadableIsExit2
+TestObsStatusPageIncidentOpenJSON
+TestObsStatusPageMaintenanceCancelAfterStartSaysEndIt
+TestObsStatusPageMaintenanceListHumanAndJSON
+TestObsStatusPageMaintenanceScheduleDraftsAndSaysWhereToPublish
+TestObsStatusPageOnAControlPlaneWithoutStatusService
+TestObsStatusText
+TestObsTargetCachePreservesClusterLocation
+TestObsTargetFingerprintStampsTheEnvDocument
+TestObsTargetRendersOnceThenChangesInvalidate
+TestObsTelemetryListsTargetsWhenArrivalCannotBeRead
+TestObsTokensCreate
+TestObsTokensState
+TestObsTraceShowsWhyAndWhereTheTimeWent
+TestObsTraceTranscriptLeavesOutRecordedArguments
+TestObsTrafficJSONDocument
+TestObsUptimeFieldsSelectsColumns
+TestObsUptimeLocalSaysTheProberIsHostedOnly
+TestObsUptimeWithoutDeclaration
+TestObsVitalsDefaultDocumentIsUnchanged
+TestObsVitalsLocalRunsTheStatementsOnClickStack
+TestObsVitalsSchemaDeclaresEveryField
+TestObsWorkloadsFailureIsAJSONDocument
+TestObsWorkloadsTextListsOnlyWhatNeedsALook
+TestObservabilityDashboards_RunbooksPinnedOffWritesNoPages
+TestObserveAlertsCheck_DoesNotApplyForAndSendsNothing
+TestObserveDashboardsCheckListsWhatWouldShip
+TestObserveProfileAsksWhichServiceWhenSeveralSentProfiles
+TestObserveProfilePodBeforeReadsTheSnapshotNearestBefore
+TestObserveProfileSQLFlagRunsNothing
+TestOfflineAppendRefusesUnknownFloors
+TestOfflineCacheReport_ListsWhatIsDeployable
+TestOfflineLedger_DeploysCachedDigest
+TestOfflineReplay_IsIdempotent
+TestOfflineRollback_PreviousWithNothingBefore
+TestOfflineWindow_DefaultAndBounds
+TestOlderThanPin
+TestOnlySurfaceRecordsTheNamedPaths
+TestOpenAPISpecName
+TestOpenBaoSource_ReusesOneTokenAcrossWrites
+TestOpportunisticGC_NoticesMissingSchedule
+TestOpportunisticGC_SkipsWhenRecent
+TestOrganization_AFailureIsRememberedForTheProcess
+TestOtelServiceNameIsWhatTheObservabilityFilters
+TestOwnerKeyGetterLocationRequirements
+TestPGOCommandBinaryAndProjectPath
+TestPGOProfileNote
+TestPGOPull_FromAnotherEnv
+TestPGOPull_ReportsDroppedEdges
+TestPGOPull_TextReport
+TestPGORefreshOptOut_FromForgeYAML
+TestPGOWithinWorkspaceResolvesSymlinks
+TestPackageSummary_DisownedComposeNamesNewInstrumented
+TestPageScaffolds_ShapeGuards
+TestParseAirStopDrain
+TestParseBufOutputHeader
+TestParseChangelog_ForgesOwn
+TestParseFrontmatterReadsKeywords
+TestParseFrontmatter_ParsesRelevanceField
+TestParseImageRef
+TestParseKCLEntities_ClusterTarget
+TestParseKCLEntities_FrontendGitSource
+TestParseKCLEntities_RefusesTopLevelManifests
+TestParseKCLEntities_ServiceAccountMint
+TestParseMCPTools
+TestParseNPMAuditJSON_CleanReport
+TestParseNodeReadyHeartbeats
+TestParseProcStatStamp
+TestParseRenderOptions
+TestParseSignatureSelectors_UnknownSelectorsFailLoudly
+TestParseUseRegistries
+TestPartialImportReportsOnlyTheRemainder
+TestPatchExitMapsTheDocumentToTheCommandsExit
+TestPersistCarriesForwardSurvivingEntries
+TestPersonSessionRefusalNamesAMachineToken
+TestPickChangelog_CacheWithTheSectionStillServesAnOlderBinary
+TestPickForwardTarget_ExplainsEachWayItCanFail
+TestPinDecisionTable
+TestPinErrorNamesFix
+TestPinNotice_OnlyUnderVerbose
+TestPinStorageRelease_AutoGCYieldsToAWaitingCut
+TestPinnedImageBuildPushesTheRenderedRef
+TestPinnedStoreReadsTemplateOverride
+TestPlaceProviderSecretRefs_ScopesKeysToTheirConsumers
+TestPlacementInventoryIsCompositionConsumers
+TestPlacementPrerequisitesCutOnlyRefusesBeforeTheCut
+TestPlacementPrerequisitesNativeProviderPassesPreflight
+TestPlacementPrerequisitesUnsupportedAndPure
+TestPlanChecks_ReportsPathGatedRows
+TestPlanConfigCheckRunsTheWorkloadCommandAsThePodDoes
+TestPlanDeploy_VerifiesTheDigestAndRefusesAMismatch
+TestPlanFromWire_RefusesAPlanWithNoDigest
+TestPlanGate_AcknowledgingEveryStopCodeProceeds
+TestPlanGate_NoPlanIsNotAnApproval
+TestPlanGoTarget_RejectsNonMainPackage
+TestPlanKCLDockerRemote_RefusesMissingContext
+TestPlanORMEntities_RunsBeforeEverySlowStep
+TestPlanOnly_FallsBackToYesOnlyWithNoPlanAndSaysWhy
+TestPlanOnly_RendersCapacitySection
+TestPlanSource_ARealFailureIsNotAnF15Fallback
+TestPlanStackStop_SkipsTheTreeHostingThisCommand
+TestPlatformRegistryHost
+TestPointFluxDeliveryInterleavedFirstWrites
+TestPolicyChangeReason_RefusedFromAPipelineBeforeAnything
+TestPolicyChangeRefusal_KeepingAPolicyOfDefaults
+TestPolicyChangeRefusal_StopsThePromotionsDeclaration
+TestPortListenerPID_NeedsNoExternalTool
+TestPreCodegenContractCheck_PassesOnCanonicalContract
+TestPreflightAdmitsALightBuildUnderTheLightReserve
+TestPreflightBufTemplate_Flags
+TestPreflightChecksManifestSecretsInTheirNamespaceOnTheirCluster
+TestPreflightFrontendDepsNilEntities
+TestPreflightHostRunners
+TestPreflightProxyReachableLiveProxyPasses
+TestPreflightReleaseMigrations_LedgerUnresolvedStillRefusesUnmerged
+TestPreflightTargetedDeployStillChecksTheSecretsItWrites
+TestPrepareLocalCollectorWritesTelemetryIncludes
+TestPreviewCreateRefusedRefreshKeepsThePreviousInstance
+TestPreviewInstanceLeavesTheCheckoutClean
+TestPrintBaselineRows
+TestPrintDriftGroup_ShowAllUncaps
+TestPrintExplainLogUsesTheForgeDescriptor
+TestPrintPrerequisiteChecklist_ShowsTheBackendAPIPrerequisite
+TestPrintStaleSweep
+TestPrintUpSummaryTrailerWithoutRows
+TestProbeHostFor_Wildcard
+TestProbe_ReachesBackend_Pass
+TestProcessCommandIdentity
+TestProducerPinLag
+TestProjectAnalyticsUnkeepableDashboardKeysRefusedAtDeclaration_FromRealKCL
+TestProjectCheckouts_CountsAheadAndBehindAgainstRemoteMain
+TestProjectCheckouts_MarksTheSelectedCheckoutAcrossSymlinks
+TestProjectCheckouts_TreeHashesOnlyTheSelectedCheckout
+TestProjectDatabases_Precedence
+TestProjectDirConcurrentAccessIsMemorySafe
+TestProjectDirOverrideIsProcessGlobalNotPerInvocation
+TestProjectDirUnsetResolvesFromCwd
+TestProjectGoBuildTarget_RawProjectName
+TestProjectKeepsItsInspectionCommands
+TestProjectMemoryForAnAdoptedApp
+TestProjectMkcertSecrets_NoMkcertGateways
+TestProjectNewDryRunFreshKinds
+TestProjectNewHasEnvsFlag
+TestProjectNewInPlaceServiceForceReplacesAForeignDockerfile
+TestProjectNew_SlashlessModIsRefusedFirst
+TestProjectSchemaPrintsTheEmbeddedSchema
+TestProjectUpgradeListAcceptsAllowVersionSkew
+TestPromoteEnums_RejectUnknownStrings
+TestPromoteFrom_PlanResolvesTheSourceAndWritesNothing
+TestPromoteFrom_StalePromotionWarningIsInTheTextPlan
+TestPromotePlanJSON_ShapeAndFollowThrough
+TestPromotePlan_ClassifiesEveryImageChange
+TestPromotePlan_DirtyTargetRangeIsLabelledMeaningless
+TestPromotePlan_ForwardPromoteReportsAhead
+TestPromotePlan_NotAppliedBindingDiffsFromWhatRuns
+TestPromotePlan_ReleaseWithCoverVariantPromotesToProdOnShared
+TestPromoteRefusalOf_MissingDetailIsNotAFailure
+TestPromoteRefusal_PlanUnacknowledgedNamesTheCodes
+TestPromoteVerifiesImageProvenance
+TestPromote_ApplySendsThePlannedPromotionID
+TestPromote_GatesReachTheWire
+TestPromote_PlanShowsThePromotionIDAndWritesNothing
+TestPromote_RunIdentityIsSent
+TestPromote_SupersedeIsSentAndRecorded
+TestPromotionBundleReadFailuresDoNotDeclareCheckout
+TestPromotionFromWire_CarriesTheP0FieldsIntoTheDomain
+TestPromotionKindFromWire_Closed
+TestPromotionRangeAMoveBehindMapsTheCommitsItTakesAway
+TestPromotionRefusesHealthGateTrafficOnAControlPlaneThatDoesNotJudgeIt
+TestPromotionWithASettingNotEnforceableNowStopsANewReleaseOnly
+TestProvenanceRefusalExitCodes
+TestProvisionedByDeployForPreflight_ExemptsTheMintedSecret
+TestPruneStaleBufOutputNeedsProvableOwnership
+TestPublishedOnly_BypassesLocalEqualityAndDevTagExemptions
+TestPublishedOnly_MatchingDirtyPinIsAnError
+TestPublishingBuildRefusesPrivateChangesFirst
+TestPureHostedEnvKeepsEverySecretRefusal
+TestQueryComponentProvisionsEveryManagedDatabaseReader
+TestRESTAnnotationWarning_WorkspaceProtos
+TestRESTWiringWarnings_ExistingProjectNamesEachManualEdit
+TestRPCHostsAtRawManifestsAndLinks
+TestRPCHostsOf
+TestRangeMajors
+TestReadConnectTarget_AddressOverrideWins
+TestReadConnectTarget_NonGKEUsesTheKubeconfig
+TestReadForgePkgPackages_ListsObserveGenai
+TestReadHostedEnvRecordsCarriesTelemetryExports
+TestReadMachineEnvRecordsCarriesTheSessionSkipReason
+TestReadOnlyFieldMarkerRE
+TestReadProcStampSelf
+TestReadUpEndpointsStopsOnPersistentErrors
+TestReaderServer_InClusterNeedsNoDiscovery
+TestReapStaleTripwires
+TestReclaim_ExcludesOtherProjectsAndLegacy
+TestReconcileClaimedDSN_RefusesADSNThatIsNotTheEnvs
+TestReconcileClusterPortDrift_EditFailureFallsBackToRecreate
+TestReconcileDeclaredClusters_NoImperativeIngress
+TestReconcileDeclaredClusters_StoppedClusterStartFailureStopsReconcile
+TestReconcileDevDatabasePort_EnvFileReplacesDotEnv
+TestReconcileDevDatabasePort_UnreadableEnvFileStandsDown
+TestReconcileForgePin_FollowsGoModRequire
+TestReconcileForgePin_ReplacedForgeLeavesPin
+TestReconcileLocalExportCredentialsRemovesAll
+TestReconstructReleaseMigrationsFollowsTheHistoricalPin
+TestRecordBundleRefusesALayeredSealTheServerDidNotPreserve
+TestRecordBundle_RefusesWithoutBytes
+TestRecordEnvDeclarationDeclaresWhoAppliesTheBoundClusters
+TestRecordMigrationGates_FilesThemOnAControlPlane
+TestRecordedOnlyNotes_EachSetting
+TestRecordedShapeCarriesControlPlaneSecrets
+TestRecutCarriesASignatureItAlreadyRecorded
+TestRefreshFrontendRuntimeConfigs_IsANoOpWhenAlreadyCurrent
+TestRefreshFrontendRuntimeConfigs_WritesAKCLOnlyOutOfTreeFrontend
+TestRefusalIsScopedToTheEnvsOwnHistory
+TestRefuseDisabledComponents
+TestRefuseIrreversibleRollback
+TestRefuseScopedDeployWithoutRelease_FrontendsOnly
+TestRefuseUnboundClusterTargets_EveryRenderedCluster
+TestRefuseUndeclaredPushes_RenamedProject
+TestRefuseUnusableAddress_PortsAndUserinfo
+TestRegistriesReferenceVitesImportMetaAboveTheirFirstStatement
+TestRegistryFactsFromConfig_CreateIsNoop
+TestRegistryLogin_ForeignHostStillRequiresItsFlags
+TestRegistryLogin_MixedEnvLogsInToBoth
+TestRegistryLogin_TakesNoRegistry
+TestRegistryRef_NamedImage
+TestReleaseArtifact_NonOCIDoesNotPinImages
+TestReleaseBundleRefusalStopsANewReleaseOnly
+TestReleaseCapturesNothing_DeclaredOutputsCount
+TestReleaseCutOnlyRefusesRecordedOffPinSibling
+TestReleaseCut_FilesDeclaredDebugOutputsUnderTheShippedBuild
+TestReleaseFileStem_PreservesDots
+TestReleaseForgeScript_AttachesAnSBOMPerArchiveAndScansOnce
+TestReleaseForgeScript_CutsTheComputedRelease
+TestReleaseForgeScript_GitHubReleaseFailureStillLeavesTheTagPushed
+TestReleaseForgeScript_OversizedSectionPublishesGeneratedBulletsOnly
+TestReleaseForgeScript_RefusedPushDeletesTheLocalTagAndSaysWhy
+TestReleaseForgeScript_RefusesVersionPublishedAtDifferentCommit
+TestReleaseForgeScript_RejectsExistingTag
+TestReleaseForgeScript_SkipProxyCheckBypassesGate
+TestReleaseForgeScript_UnpublishedVersionPassesGate
+TestReleaseGroupKeepsVerifyAndWhere
+TestReleaseInputsBesideALinkedProject
+TestReleaseLockScript
+TestReleaseRecordCarriesComponentVersions
+TestReleaseRecordSBOM_FailureWarnsAndStillRecords
+TestReleaseRecordSBOM_NoSBOM
+TestReleaseRecordSBOM_PolicyOffSkipsImplicitGeneration
+TestReleaseRecordSBOM_RunsThePostGenerateHooks
+TestReleaseRecordSBOM_SourceTreeOfAVersionOnlyRecord
+TestReleaseRecord_DifferentDigestsConflict
+TestReleaseRecord_MachineLedger
+TestReleaseRecord_VersionOnly
+TestReleaseSeqIsCutTimeInMilliseconds
+TestReleaseTestsRefOKAndPartial
+TestReleaseVerifyJSON_StatusIsLowercaseString
+TestReleaseVersionRoundTrips
+TestReleaseWebRuntime_AFloorInThePreviousWindowIsANotice
+TestReleaseWebRuntime_DryRunValidatesAndTagsNothing
+TestReleaseWebRuntime_RefusesAVersionTakenElsewhere
+TestRelease_FromCommitWorkloadPinsTheCommit
+TestReleasesBackendReadsTheRenderItIsHanded
+TestReliantProjectIDIsAnOpaqueID
+TestRemovalNote_JobsAreNotToBeDeletedByHand
+TestRenderAcceptsABoundCloudTarget
+TestRenderContract_APIsDecode
+TestRenderContract_FluxDelivery
+TestRenderContract_HostedTelemetryReachesTheShape
+TestRenderContract_IdentityGoldensDecodeAndValidate
+TestRenderContract_IdentityV2Host
+TestRenderContract_KeyValueStoresDecode
+TestRenderContract_MixedEnvGroupsPerWorkloadRuntime
+TestRenderContract_UnitSplit
+TestRenderDeployPlan_PrintsChangeWarningsWithoutGating
+TestRenderEnvShape_NamedReleaseDoesNotDependOnLocalBuildStateTag
+TestRenderFailureCause_KCLDiagnostic
+TestRenderFrontendRuntimeDocs_NoConfigIsNoOp
+TestRenderIngressURLs_GroupsByGateway
+TestRenderKCL_ProtectionPreviewDefault
+TestRenderProjectMemory_HappyPath
+TestRenderPromotePlan_StillApplyingIsNotAFailure
+TestRenderReleasesShowListsModels
+TestRenderSkillForAudience_All
+TestRenderSkillForAudience_MultipleBlocks
+TestRenderUpSummary
+TestRenderWriteScanDisabledSaysSo
+TestRenderWriteScanSkipsForgesOwnChurn
+TestRenderedNamespacesKeepsTheStampedNamespaces
+TestReplayScaffoldOfflineSetupPublishesCaptureOff
+TestReportDBAnalyzeExitCodes
+TestReportGitInitError
+TestReportOrphanedHookFiles_LegacyUnmarkedFileIsReportedNotDeleted
+TestReportStaleFrontendRouteDirs_OrphanDetected
+TestRequireHostedEnv_MixedEnv
+TestRequireStopGrace
+TestRequiredForMkcert_NoKCL
+TestRescaffoldHint_ConcreteOnlyWhenUnambiguous
+TestRescaffold_FailedReCreationRestoresTheBirthRecord
+TestRescaffold_ReemitsFilesOnlyProjectNewWrites
+TestRescaffold_ScaffoldTestOfAnImplementedRPCSaysWhyAndKeepsTheRecord
+TestResendingARecordedBundleChecksItsOwnShape
+TestReshapedDriverCommand_RefusesWhatItCannotReadBack
+TestResolveBuildConcurrency
+TestResolveBuildFrontendURLsReadsNothingWithoutAReference
+TestResolveBuildTargetSet_SkipsFrontendTheEnvDoesNotDeclare
+TestResolveCloudTarget
+TestResolveCoverBinaries_ComputedDefault
+TestResolveCredential_HintIsBareLogin
+TestResolveDeployArch
+TestResolveDeployDigests_NamedReleasePinsItsImagesUnderTheReleaseTag
+TestResolveDeployDigests_UnboundEnvFallsBack
+TestResolveDeployImageDigests_IgnoresPrefixSiblingEnv
+TestResolveDeployImageDigests_PerImage
+TestResolveDeployImageTag_DefaultFallback
+TestResolveDeployImageTag_DirtyTrackedFileSkipsFreshnessCheck
+TestResolveDeployImageTag_FlagOverrideWins
+TestResolveDeployImageTag_MalformedStateIsHardError
+TestResolveDeployImageTag_NamedReleaseRefusesTheBoundReleasesBuild
+TestResolveDeployImageTag_ReleaseCommitAllowsHEADAhead
+TestResolveDeployImageTag_StaleCommitRefuses
+TestResolveDeployImageTag_UntrackedFileDoesNotMaskStaleness
+TestResolveDeviceHost_FlagBeatsEnv
+TestResolveEphemeralFrontendPorts_NativeMetroPort
+TestResolveFlowChecks_NoWorkloadNoCheck
+TestResolveForceSelection_ManagedPathsAreProjectShaped
+TestResolveFreshnessAnchor_BoundReleaseStillAnchors
+TestResolveFreshnessAnchor_UnreadableLedgerIsAnError
+TestResolveFrontendSources_NoSourcesIsANoOp
+TestResolveGroupContext_NoClusterEmpty
+TestResolveImageTag_NoCommitsYet
+TestResolveKindEnvs
+TestResolveMeaning
+TestResolveNamedBuildTarget_UnknownNameStillErrors
+TestResolveObsTarget_ForgeYAMLEnvNeedsNoKCL
+TestResolvePGOBinaries_ModularMonolith
+TestResolvePGOBinaries_ServicesOverrideDiscovery
+TestResolveParentLinks
+TestResolvePortStableWhileItsOwnServiceIsRunning
+TestResolvePromoteGates_EmptyIsNotAnError
+TestResolvePromoteGates_Refusals
+TestResolvePushPlan_TargetNarrowingKeepsEveryDestination
+TestResolveReleaseDigests_EmptyArtifactsActionableError
+TestResolveRenderOptionsBoolReachesKCLAsBool
+TestResolveServiceMethod_TableDriven
+TestResolveShapeAlerts_AMissingSiblingIsReportedNotFatal
+TestResolveShapeAlerts_ComposesNothingTheEnvDoesNotRun
+TestResolveShapeAlerts_DisabledPlatformDefaultIsRecordedOff
+TestResolveShapeAlerts_NothingToEvaluateRecordsNothing
+TestResolveShapeAlerts_RemediationDefaultsRouteToNotify
+TestResolveShapeAlerts_UserRulesPlusEnabledDefaults
+TestResolveSourceDateEpoch_NothingWhenGitHasNoAnswer
+TestResolveToolVersion_FromGoMod
+TestRestartHints
+TestRestoreCutJournalReplacesTheEnvsState
+TestRestoreImpureKCLWrites_UnprovenBytesStay
+TestRestoreInKCLInlineDatabaseAndMultilineList
+TestRestoreVerification_IgnoresGitIgnoredChurn
+TestResultStatusFollowsTheExitCode
+TestRetirementTargetable_ReconciledPathsAreNeverTargetable
+TestRevisionDigestOf
+TestRewriteForgeCommandsPreservesNamesAcrossFences
+TestRewriteRenamedImportsInFile_DoesNotBlessHandEdit
+TestRollbackAttribution_CrossPackage
+TestRollbackGeneratedTree_DogfoodScenarioEndToEnd
+TestRollbackGeneratedTree_UnchangedClaimRequiresReadOnlySteps
+TestRollbackReport_NonCompilingTreeStillReportsFaithfulRevert
+TestRollbackRestoresFilesAFrontendInstallWrote
+TestRollback_UnjournaledGoChangeRunsCompileCheck
+TestRootCmd_FlagErrorStillShowsUsage
+TestRootVersionNotEmptyWhenUnstamped
+TestRoundTrip_DeployLiveEnvironment_FromRealProto
+TestRouteBackendPrereqFindings_ReportsWhenNoChartIsDeclared
+TestRouteFilter_AllowlistNarrowsToNamedRoutes
+TestRouteFilter_ReportsUnknownSlugs
+TestRoutineLinesPrintUnderVerbose
+TestRunAutoGC_DoesNotStartWhileAWriterWaits
+TestRunBufGenerateTypeScript_NeverRewritesCommittedBufGen
+TestRunDBRestoreAdoptDeclaresAndRepoints
+TestRunDBRestoreAdoptRecordsWhenALatestRestoreRan
+TestRunDeployMigrationSteps_DryRunRunsNothing
+TestRunDeploy_DeclaredSecretChecksNeedNoSecretRead
+TestRunDeploy_PreflightRefusesAnUnplaceableOrderBeforeTheWrite
+TestRunDevClusterUp_EnsuresStandaloneRegistry
+TestRunDevStatusJSON_IngressDisabledEmitsEmptyArray
+TestRunDisown_StillRefusesOrdinaryUnmarkedFile
+TestRunDomainBind_ResolvesEnvByReadAndNeverCreatesIt
+TestRunDomainList_NamesWhatEachDomainServes
+TestRunDomainShow_ServingPath
+TestRunDomainVerify_ResolvesHostnameThenVerifiesByID
+TestRunEnvDelete_DomainBoundRefusalIsTheControlPlanes
+TestRunEnvDelete_TypedNameMustMatch
+TestRunEnvVerify_DriftExits1
+TestRunEnvVerify_NoDeclaredClusterExits2
+TestRunExternalBuildDoctorChecks_FeatureOffReturnsNil
+TestRunFromEnvironment_AttemptIsPartOfTheID
+TestRunFromEnvironment_GitLabIsTheSameFewLines
+TestRunGenerateHooks_GitHooksOptOutDoesNotSkipThem
+TestRunGenerateHooks_ReportsWhatRan
+TestRunGoBuildValidate_LoneMainPackageInSubdir
+TestRunGoBuildValidate_RejectsUncompilableTestFile
+TestRunGoModTidyRoot_ErrorNamesTheMissingPackage
+TestRunHostJobs_NoJobsIsANoop
+TestRunHostedDeploy_SignedOutNamesTheNoAccountDeploy
+TestRunIntrospectHandlers_FromDescriptor
+TestRunLifecycle_StartTargetResolvesNameToDeploymentID
+TestRunLifecycle_WaitReadsASuspendReasonAsSuspended
+TestRunMigrateForce_RefusesANonVersion
+TestRunNewInPlace_ExistingRepo
+TestRunNewKindInvalidHintNamesEveryKind
+TestRunNewSiteRefusals
+TestRunNew_RefusesUnresolvableForgeBeforeWriting
+TestRunOneHostJob_FailureIsFailClosed
+TestRunOneHostJob_TimeoutIsReported
+TestRunOpenAPIGenerateOffByDefault
+TestRunPackageNew
+TestRunPackageNewNested
+TestRunPackageNewScaffoldsObserveChainSeam
+TestRunPackageNew_WithoutTypedConfig
+TestRunPromote_AppliesAndSaysSo
+TestRunPromote_RefusesBelowAFloorBeforeWriting
+TestRunSecretMigrate
+TestRunSmokeFlowChecks_MisdeclaredFails
+TestRunSmokeWith_FlowCheckFailsOverall
+TestRunSmokeWith_NoRoutes
+TestRunToolChecks_AllPresent
+TestRunToolChecks_NoMinVersion
+TestRunToolDoctorChecks_SignalFilter
+TestRunUpgradeApply_UnknownIDErrors
+TestRunUpgrade_PerPathForceLeavesOtherEditsAlone
+TestRunVulnExemptWritesRendersAndIsIdempotent
+TestRunbookLint
+TestRunbookOutsideAForgeProject
+TestRunbookPromoteFailures
+TestRunbookPromoteTakesOverGenerated
+TestRunbookResolve
+TestRuntimeTargetCarriesTheDeclaredProbe
+TestRuntimeTargetRemoteOnlyFollowsTheDeclaration
+TestSBOMMissingRefusalSaysWhenTheControlPlaneDidNotKeepTheSBOMs
+TestSBOMRetryDoesNotCrossTargetsOrAdoptLegacyMappings
+TestSBOMTargetAndRefsAreRecordedAtomically
+TestSBOMUploadCallerTakesTheJobsIdentity
+TestSameControlPlane
+TestScaffoldForgeResolution
+TestScaffoldLedger_GitignoredSecretStoreIsNotRecorded
+TestScaffoldProjectLockIsTheGenerateLock
+TestScaffoldWorkerPipelineSkipsFrontendSteps
+TestScaffoldedCollectorIncludesTelemetry
+TestScaffoldedIdentityConfigKRenders
+TestScanGoModules_AFailingModuleDoesNotHideTheOthers
+TestScanListenerTableIPv6
+TestScanProjectDrift_FiltersTier2ManagedPaths
+TestScanWaitBeforePromoteOnlyWhereTheGateWouldRefuse
+TestScopeOptionalInfra_LeavesRunningOptionalInfraAlone
+TestScopeRequiredSecretsSingleClusterUntouched
+TestScopeSecretsToService_OnlyDeclaredKeysReachAService
+TestScopeSecrets_UndeclaredSecretNeverReachesAJob
+TestScrubSubprocessLogEnv_KeepsLookalikeNames
+TestSealsDeclaredEnvs
+TestSecretAccessRefusesNonHostedEnv
+TestSecretAllowDoesNotCreateAnExternalProviderEnv
+TestSecretDeclarations_IncludeRenderedSecretStoreKeys
+TestSecretEnsure_HostedStaysAnError
+TestSecretGetExplainsTheDesign
+TestSecretImport_DryRunToBootstrapAContainerWithNoUsableVersionWouldBeCreated
+TestSecretImport_HostedStoreSendsCASZero
+TestSecretImport_ToBootstrapNeedsAProject
+TestSecretListJSONAllPresentIsOK
+TestSecretListJSONNoStoreFile
+TestSecretListStore_ANotYetCreatedHostedEnvHoldsNothing
+TestSecretList_ExternalProviderReportsUnknown
+TestSecretList_ShowsEachStoresNamesAndVersions
+TestSecretRefsForK8sServices
+TestSecretRequestGrantJSON
+TestSecretRequestsListAndDecide
+TestSecretSetAndUnsetRenderOnce
+TestSecretSet_GSMStore_UsesADCAndCreatesTheContainer
+TestSecretSet_OpenBaoStore_SignsInAsTheWriterAndWrites
+TestSecretSet_RejectsAnUnknownStoreFlag
+TestSecretSupplyForPreflight_FileProviderSuppliesDeclaredRefs
+TestSecurityScanInvalidPolicyIsIncomplete
+TestSecurityScanRefusesAnUnknownSkip
+TestSecurityScanUploadHostedProjectByAPerson
+TestSecurityScanUploadProducesTheSBOMWhenOnlySecretsRun
+TestSeedApplyHasNoOverrideFlag
+TestSeedClearRequiresExplicitConfirmation
+TestSeedEnvClassificationNestedTypedConfig
+TestSeedOutcome_EveryTableNoSeedIsNotAnError
+TestSelectLedger_MachineOverrideReadsNothingFromTheDeclaredControlPlane
+TestSelfForgeCommand
+TestServerCertificateUntrusted
+TestServiceAccountRBACManifests_ClusterWide
+TestServiceDirResolution
+TestServiceDockerBuildArgs_NoBaseImageInjection
+TestServiceDockerBuildArgs_TagsTheWorkloadsDeclaredRepository
+TestServiceRegistry_Classification
+TestServingOnlyEnvPushesNothingInsteadOfRefusing
+TestSessionIDIsStablePerIdentity
+TestSessionTargetDeclinesANonLocalEnv
+TestSettingsText
+TestShapeApplierRoundTrip
+TestShapeDeliveryPolicyOf
+TestShapeObservabilityPolicyOf
+TestShapeSecretsOf_ProtectionPasswords
+TestShapeStoreSecretsOf_NoClusterIsRefusedNotGuessed
+TestShapeTelemetryOfRecordsHostedTargetsOnly
+TestShareableRemote
+TestShellBuildGitSourceReleasePin
+TestShellBuild_CwdAndVerbatimCmd
+TestShellStage_WaitsForAllLocalStages
+TestShipLog_StillApplyingIsShipped
+TestShortSHA
+TestShowFilesOf_ReadsACloudReleaseWhole
+TestShutdownStopsWhatARunnerDetached
+TestSignFluxDeliveryBundleSignsWhatItPublished
+TestSignalTreeTargets_LeaderExitedAndGroupNumberReused
+TestSignalTreeTargets_Unverifiable
+TestSignatures_AnswerTheQuestionsTheWaveAsked
+TestSinceFlag
+TestSiteAuditCannotRunExitsTwo
+TestSiteAuditIsInTheCommandTree
+TestSiteBuildsReadTheRenderedFrontends
+TestSiteNextStepsForViteNameTheBuild
+TestSiteSBOM_StillUnavailable
+TestSkillJSONCarriesKeywords
+TestSkillListDefaultCollapsesSubSkills
+TestSkillListJSONCarriesRenamedSkillsFormerName
+TestSkillListSeparatesMethodologyFromFramework
+TestSkillLoadRegex
+TestSkillSearchFindsRunbooks
+TestSkillSearchScoresKeywords
+TestSloEntitiesRefusedAtDecode
+TestSlosReachTheShapeAndTheAlerts
+TestSlotRun_CommandNotFoundIs127
+TestSlotRun_WaitsForTheHolder
+TestSlotStatus_ShowsShare
+TestSnapshotApplyRefusesPermissiveRolloutBeforePromotion
+TestSnapshotCutSendsComponentVersionsBesideTheDocument
+TestSnapshotFrontendCarryUsesBaseAndDoesNotRender
+TestSnapshotFrontendResolutionCannotOverride
+TestSnapshotPromoteRefusesAControlPlaneWithoutSealedBundleLookup
+TestSnapshotStatusIndependentConsumerSameRepository
+TestSoftFailureOutcomeCarriesEachStepsError
+TestSourceRefusal
+TestSourcemapsPushBaseIsTheNamedProjects
+TestSpliceK3dAPIPortProjectsDeclaredPort
+TestSpliceK3dCIDRs_RefusesDisagreement
+TestSpliceK3dPorts_EmptyFragmentNoOp
+TestSplitEarlyExternalBuilds
+TestSquashBaseline_LexesLikePostgres
+TestSquashNextStepsClaimsHoldAgainstTheMigrator
+TestStackDockerfileGitSourceContext
+TestStackPreviewKeysBelongToActiveWorktree
+TestStaleReadyNodes
+TestStaleScaffoldDetection_NoPbImport
+TestStampExternalRelease_HandsTheReleaseArtifactToTheHooks
+TestStartCarriesLoadBearingFacts
+TestStartK3dCluster_CommandFailureAndClusterStoppedFails
+TestStartRouterCarriesBothPaths
+TestStartRouterNamesShippedSkills
+TestStartupDependencyPortlessAndListeningExits
+TestStartupDependencyValidation
+TestStaticSiteBuildAcceptsASmallTmpfsThatHoldsItsStagingTree
+TestStaticSitesOnly
+TestStatusRecognizesExactWorktreeOwnershipWithoutSessionHeartbeat
+TestStepAdminActions_RefusesStreaming
+TestStepCRUDHandlers_IsFatalOnADefaultGenerate
+TestStepCheckTier1Drift_FirstLineNamesFilesAndRemedies
+TestStepCheckTier1Drift_PopulatesPresenceBeforeScoping
+TestStepDetectRenamedExports_CollisionDisambiguates
+TestStepDetectRenamedExports_SkipsGenFiles
+TestStepGoBuildValidateKeepsOnBuildFailure
+TestStepInternalDBORM_ProjectsOptedInViewsReadOnly
+TestStepMCPTools_EndToEnd
+TestStepMigrateLegacyManifest_NoManifestIsNoOp
+TestStepRetireAgentSkillsKeepsThePointerSkill
+TestStepSnapshotTier1Exports_RecordsGoExports
+TestStorageReserveBlocksDirectBuildLanes
+TestStoreBackedOrphanIsNotAPrecondition
+TestStorePresenceTreatsAnUnknownHostedEnvAsHoldingNothing
+TestSuccessfulApply_PrintsThePromotedLineAndRecordsSuccess
+TestSupabaseDeployUsesReleaseBundle
+TestSweepRun
+TestSyncForgeKCL_MigratesTheRetiredRegistryHelper
+TestTCPPortFree_RealListener
+TestTargetKubectlContext
+TestTargetedDeployKeepsTheFullTopologyForScoping
+TestTaskfileFrontendTestsHaveTaskInCI
+TestTeardownSupervisedExitStopsChildrenOnASignalMidStartup
+TestTelemetryAgentOnlyForPulledHostTargets
+TestTemplateDriftRowsJSON
+TestTemplatesOnlyAllowlistMembersExist
+TestTestBeginPrintsTheRunFORGE_TEST_RUNNames
+TestTestCaptureMissingCommandIs127
+TestTestCoverageRefusals
+TestTestFlakesAndQuarantineAreRegistered
+TestTestIngestIntoNamedRun
+TestTestQuarantineCommands
+TestTestReportCostSources
+TestTestReportJSONExitCodes
+TestTestReportSlowKeepsMeasuredTimesOverOutcomesWithout
+TestTestReportUploadAnnotatesInGitHubActions
+TestTestReportUploadFallsBackToTheSessionWhenElevationIsRefused
+TestTestReportUploadNeverSendsAFileOutsideTheLane
+TestTestReportUploadRefusedOIDCExchange
+TestTestReportUploadWithoutCoverageIsPartial
+TestTestRunHelpSaysItNeverRunsGoTest
+TestTestTypeCheck_CgoPackageFallsBackToTheCompiler
+TestTestTypeCheck_OwnershipSplitIsUnchanged
+TestTestUploadNote
+TestTestUploadRequestNamesCoverageItCouldNotSend
+TestTestUploadResultsFallsBackToTheNormalisedDocument
+TestTestsCapture_CIDashFormStep
+TestTestsCapture_KeepsAPrettierCleanTaskfileClean
+TestTestsCapture_WaitsForThePin
+TestTidyBridgedModule_UnresolvableTidyIsNotFatal
+TestTier1ExtensionPointHintIsTotal
+TestToolFloorsArePerOS
+TestToolchainFrontendsDoesNotInventPathForUnresolvedSource
+TestToolsInstallUsesTargetProjectConnectVersion
+TestTopology_BindingWithMissingReleaseLedger
+TestTopology_PromotionLag
+TestTopology_UnverifiedIsNotGreen
+TestTreeSignalTargets
+TestTrimpathDefault_KCLEdits
+TestTripwireHelperProcessReusesTheSuiteDirectory
+TestTunnel_AGarbageCAIsRefused
+TestTunnel_RefusesACertificateForAnotherName
+TestTunnel_WriterPathOverVerifiedTLS
+TestUndeclaredGroupByWarnings
+TestUnionDeclaredDatabases_RefusesDisagreeingEnvs
+TestUnitSplit_InferredHubConvergence
+TestUnknownSubcommandExitsNonZero
+TestUnstartedStackPreviewsOnlyLocalPreviewedAddresses
+TestUpClusterGateScope
+TestUpFailsOnCrashloopingWorkload
+TestUpLocalEnv_PulledSecretsInjectedAndValidated
+TestUpNoDeployFlag
+TestUpPhasesTreeOrder
+TestUpReadyTimer
+TestUpResolvesFrontendSources
+TestUpSessionHeartbeatExitsWhenTheStackStops
+TestUpSessionStartDoesNotBlockOnABlockingReporter
+TestUpSummaryListsWhatComposeWorkloadsPublish
+TestUpTargetRejectsUnknownName
+TestUpTimingsNestsThroughContext
+TestUpTimingsWithoutRecorderIsNoOp
+TestUpWatchFlagRegistered
+TestUpgradeCheck_DetailViewIsReadOnly
+TestUpgradeCheck_UnknownPathIsRefused
+TestUpgradeCodemods_KeyedByRelease
+TestUpgradeCodemods_ReplaceRangersTrackedPrePushHook
+TestUpgradeConverge_AppliesTheRangeWithNoHandEdits
+TestUpgradeConverge_LintFindingsAreWhatIsLeftForAHuman
+TestUpgradeConverge_RefusesAnImplicitDowngrade
+TestUpgradeConverge_SkipPlaybooksNamesTheCodemodsItLeftForYou
+TestUpgradeConverge_VendoredReportOfAnotherSchemaIsForAHuman
+TestUpgradeList_OlderForgeHandsOffToThePin
+TestUpgradeMigrationTestsCapture_DetectionIsTheCodemods
+TestUpgradeModulesLocalReplaceAndWorkspace
+TestUpgradeNeedsPersonIsAVerdict
+TestUpgradeSummary_NamesWhatIsLeftWithoutBlocking
+TestUpgradeWindow_TooOldProjectGetsTheStagedUpgradeMessage
+TestUpgrade_ExplicitTargetRunsUnderThatForge
+TestUpgrade_UnobtainablePinRunsHere
+TestUpstreamFetchFailureRE
+TestUseDeclaredDatabases_EmptyDeclaration
+TestV1110EntityTypeAliasPlaybook_DetectionIsTheCodemods
+TestV1110SBOMPlaybook_IsListedWithItsAutomation
+TestV1150InternalPackagesPlaybook_DetectionReadsTheTree
+TestValidateAPIs_SymlinkCannotLeaveTheProject
+TestValidateDeployTargets_Operator
+TestValidateEnvTelemetryParsesDashboards
+TestValidateGeneratedProject_MissingConfigLoaderWarns
+TestValidateGeneratedProject_RouteWithNoPageIsNotUnlinked
+TestValidateJobOrdering_TwoBroadcastJobsAreNotACycle
+TestValidateKCL_HostedEnvRenderingManifestsFails
+TestValidateReleaseFlags_RequiresEnv
+TestValidateScope_ConsumerBrokenByTheRunsOutputIsTheRuns
+TestValidateScope_FileTheRunCreatedIsAbsentBeforeIt
+TestValidateScope_RequiresMappedHandwrittenErrors
+TestValidateTestFiles_MixedOwnershipFailsOnForgeOwned
+TestValidateVulnExemption
+TestVariantOutputName
+TestVerifyEnvImages_ConfigPinnedImageIsNotMissing
+TestVerifyEnvImages_ExtraRunningImagesAreNotFailures
+TestVerifyEnvImages_RegistryMoveIsNotAMatch
+TestVerifyGoModule_ComparesZipHashNotGoModHash
+TestVerifyGoModule_Verified
+TestVerifyNPMPublished_DefaultWindowIsAtLeastTenMinutes
+TestVerifyNPMPublished_TimeoutWithoutPublishSuccessSaysNotPublished
+TestVerifyNPM_PackageAbsent
+TestVerifyNPM_VersionNeverPublished
+TestVerifyOCI_NoRegistryIsUnverifiable
+TestVerifyOCI_Verified
+TestVerifyScratch_CopiesAFileListedTwiceOnce
+TestVerifyScratch_JudgesOnlyTheModeGitRecords
+TestVerifySubjectProvenanceAcceptsAnyMatchingRelease
+TestVerify_AgainstGSMMissingSecretIsNamed
+TestVerify_NoShadowSaysHowToMakeOne
+TestVersionPathCheckHonoursDisableEnv
+TestVersionPinned_AnEmbeddedSelfThatReportsAnotherVersionIsRefusedWhenThePinCannotBeHad
+TestVersionPinned_SkewNeverHandsOff
+TestVersionSkew_RenderDecodes
+TestVersionWarnSentinelPath
+TestVulnDBStatus
+TestVulnGateEnforceRefusesABlockingFindingOnceItGates
+TestVulnGateOverrideIsRecorded
+TestVulnGateRefusesAmbiguousInvocations
+TestVulnGateUnscannedAndStaleAreNeverAPass
+TestVulnGateWithAStaleDatabaseIsStale
+TestVulnListFilters
+TestVulnListReadsTheControlPlane
+TestVulnListStaleIsUndetermined
+TestVulnListWithoutScannerReadsWhatIsStored
+TestVulnPatchDryRunPrintsThePlanAndChangesNothing
+TestVulnPatchPR
+TestVulnPatchVerify
+TestVulnSBOMOnAControlPlaneReadsThisMachinesCopy
+TestVulnSBOMPushReadsTheControlPlanesRecordAndReportsDiffers
+TestVulnScanDirectory
+TestVulnShowLocationsIdentifyLockfileEvidence
+TestWaitFluxDeliveryCurrentJSON
+TestWaitForGoProxy_RaceUnwaitedResolutionFails
+TestWaitForGoProxy_TimeoutSaysTaggedButNotIngested
+TestWaitForK3sProcessReportsASustainedAbsence
+TestWaitHostServicesReady_PortlessRequiresRegisteredRunner
+TestWaitNodeReadyWhileStopsWhenTheProcessIsGone
+TestWarnOrFail_PostgresFetchFailureIsFatal
+TestWhyCloudCmd
+TestWindowsSmokeScriptChecksItsOwnRendersLibrary
+TestWirePromoteRefusal_DecodesWhatIsThere
+TestWireRunStage_Decodes
+TestWithDefaultEnvNeverOverridesWhatTheUserSet
+TestWithForcedEnvAddsMissingValue
+TestWithKubeconfigLock_ConcurrentWritersLoseNothing
+TestWithPolicyChangeReason
+TestWithResultLineIsLastAndKeepsTheExitCode
+TestWithTrimpathDoesNotMutateTheCallersTargets
+TestWithoutClusterGroups
+TestWithoutWorkloads
+TestWorkloadHostPorts
+TestWorkloadURL_LocalEnvResolvesAtRender
+TestWorkload_RoundTripsKCLToAppliedObjects
+TestWriteAgentSecrets
+TestWriteDBAnalyzeQueriesTextToleratesAQueryWithoutDetail
+TestWriteDefaultBufGenYaml
+TestWriteDevForgeGoWork_Idempotent
+TestWriteDevForgeGoWork_NotRequestedWritesNothing
+TestWriteEnvBundle_RefusedSeal_TagsTheRecordedLegacyBundle
+TestWriteEnvStatusRecordsLabelsConvergenceAsObserved
+TestWriteFixturesSummary
+TestWriteGateDocument_RefusesAnUnrecordableGate
+TestWriteGateWithRun_NoCIEnvironmentIsFine
+TestWriteHookFailureTail
+TestWriteHookStarterTest_NoInstalledPrettierKeepsTemplateOutput
+TestWriteHookStarterTest_SkipsWhenActiveTestExists
+TestWriteHostedStatusNamesTheSiteAPI
+TestWriteLibraries_DefaultStaysTerse
+TestWriteLibraries_JSONCarriesTheWebRuntime
+TestWriteLibraries_TextNamesTheDirectoryAndEveryPackage
+TestWriteMonitoringDocumentQuotesYAMLAmbiguousNames
+TestWritePendingMigrationsHuman_ListsInReleaseOrder
+TestWriteRenderedJSON
+TestWriteScopeOf_UnjournaledHandwrittenChangesFailClosed
+TestWriteTreeTable
+TestWriteWebRuntime_NoFrontendSaysSo
+TestZeroValueFor
+::endgroup::
+skipping quarantined tests: ^(TestHostedSecretBeforeFirstDeploy)$
+forge test capture: lane cli-race: /home/workspace/.cache/main-gate/forge/src/scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/2a2db0950a74-234380/lanes/forge-gate.4Fo1gk/runs/cli-3/cli-race)
+cli shard 3/4: 1712s wall (compile, link and tests)
+FAIL
+coverage: 58.0% of statements
+cli: kept fixture tree /tmp/forge-cli-tripwire-2343191482
+FAIL	github.com/reliant-labs/forge/internal/cli	1699.719s
+
+::group::output of failed tests
+=== RUN   TestCIWorkflows_NewAndGenerateRenderIdentically
+=== RUN   TestCIWorkflows_NewAndGenerateRenderIdentically/default_scaffold
+🔨 Running protoc-gen-forge (mode=descriptor) to extract proto metadata...
+  ✅ gen/forge_descriptor/ generated
+    generate_ci_parity_test.go:93: .github/workflows/proto-breaking.yml: `forge generate` renders different bytes than `forge project new`
+        --- new ---
+        # yours: scaffolded once, never touched again — forge will not overwrite this file.
+        # This CI workflow is a starting point you own — add jobs, secrets, and steps freely.
+        # Deleting it sticks (.forge/scaffolded/); `forge project rescaffold <path>` re-creates it.
+        # Source: internal/templates/ci/github/proto-breaking.yml.tmpl.
+        #
+        # Skipped on pushes to main — main is the baseline for compatibility.
+        name: Proto Breaking Change Detection
+        
+        on:
+          pull_request:
+            branches: [main]
+            paths:
+              - "proto/**"
+              - "buf.yaml"
+              - "buf.gen.yaml"
+        
+        permissions:
+          contents: read
+        
+        # Cancel the run in progress on a pull request only — the same rule as every
+        # forge workflow, so it stays right if this one ever runs on main, where a
+        # newer push supersedes only the pending run (ci.yml says why).
+        concurrency:
+          group: proto-breaking-${{ github.ref }}
+          cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+        
+        jobs:
+          buf-breaking:
+            name: buf breaking
+            runs-on: ubuntu-latest
+            timeout-minutes: 10
+            steps:
+              - uses: actions/checkout@v4
+                with:
+                  # The base branch's history, so the step below can ask whether it
+                  # has any protos to compare against.
+                  fetch-depth: 0
+              # There is nothing to break on the PR that INTRODUCES the first protos:
+              # buf fails with `Module "path: "proto"" had no .proto files` against a
+              # base that has none. That is not a breaking change, so the check passes
+              # with a notice instead of failing the first proto PR of every project.
+              - name: Check the base branch has protos
+                id: base
+                env:
+                  BASE_REF: ${{ github.base_ref }}
+                run: |
+                  if git ls-tree -r --name-only "origin/${BASE_REF}" | grep -q '\.proto$'; then
+                    echo "has_protos=true" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "::notice::origin/${BASE_REF} has no .proto files yet — nothing to check for breaking changes."
+                    echo "has_protos=false" >> "$GITHUB_OUTPUT"
+                  fi
+              # Breaking-change detection ONLY. buf-action's defaults also run lint
+              # and format, push to the BSR, and post a PR comment: lint and format
+              # are already gated (ci.yml's `buf lint`, pre-commit's `buf format`), a
+              # push needs BSR credentials this project may not have, and the comment
+              # needs a write-scoped token this read-only workflow does not have
+              # ("Resource not accessible by integration").
+              - uses: bufbuild/buf-action@v1
+                if: steps.base.outputs.has_protos == 'true'
+                with:
+                  # Install buf; the directional check below filters only additive changes.
+                  breaking: false
+                  breaking_against: "https://github.com/${{ github.repository }}.git#branch=${{ github.base_ref }}"
+                  lint: false
+                  format: false
+                  push: false
+                  archive: false
+                  pr_comment: false
+              - name: Check directional proto compatibility
+                if: steps.base.outputs.has_protos == 'true'
+                env:
+                  BASE_REF: ${{ github.base_ref }}
+                run: |
+                  # Keep RPC_SAME_IDEMPOTENCY_LEVEL enabled in buf.yaml. Only an UNKNOWN
+                  # baseline may gain a declaration; losing either shipped guarantee fails.
+                  set -euo pipefail
+                  rc=0
+                  findings=$(buf breaking --against ".git#branch=origin/${BASE_REF}" --error-format json) || rc=$?
+                  if [ "$rc" = 0 ]; then exit 0; fi
+                  if [ "$rc" != 100 ]; then
+                    printf '%s\n' "$findings" >&2
+                    exit "$rc"
+                  fi
+                  printf '%s\n' "$findings" | jq -se '
+                    length > 0 and all(.[];
+                      .type == "RPC_SAME_IDEMPOTENCY_LEVEL" and
+                      (.message | test("^RPC \"[^\"]+\" on service \"[^\"]+\" changed option \"idempotency_level\" from \"IDEMPOTENCY_UNKNOWN\" to \"(NO_SIDE_EFFECTS|IDEMPOTENT)\"\\.$")))
+                  ' >/dev/null || { printf '%s\n' "$findings" >&2; exit 1; }
+        
+          # buf says whether the protos still agree; this job says whether anyone still
+          # calls what the PR removes. It fails when prod received a call for a removed
+          # rpc in the last 14 days, and when the env's metrics cannot tell (they do
+          # not reach back far enough, or could not be read): neither is a pass. A PR
+          # that removes no rpc passes.
+          #
+          # Needs one repository secret: [redacted], a token with deploy:read,obs:read
+          # (the one pgo-refresh.yml uses). Until it is set the job only says so, and
+          # so it does on a PR from a fork, which GitHub gives no secrets.
+          #   gh secret set FORGE_OBS_TOKEN
+          #
+          # To remove an rpc that is still called, say why in a commit on the branch;
+          # the reason and who pushed it are in the job summary:
+          #   git commit --allow-empty -m "chore: drop GetUser" --trailer "Override-Removed-RPCs: <reason>"
+          removed-rpcs:
+            name: removed rpcs
+            runs-on: ubuntu-latest
+            timeout-minutes: 10
+            env:
+              # forge reads the control-plane credential from this one variable.
+              FORGE_CONTROL_PLANE_TOKEN: ${{ secrets.FORGE_OBS_TOKEN }}
+            steps:
+              - name: No FORGE_OBS_TOKEN, not checked
+                if: env.FORGE_CONTROL_PLANE_TOKEN == ''
+                run: echo "::notice::Not checked whether prod still receives calls for the rpcs this PR removes, because FORGE_OBS_TOKEN is not set (a PR from a fork never has it). Mint a token with deploy:read,obs:read and run gh secret set FORGE_OBS_TOKEN."
+              - uses: actions/checkout@v4
+                if: env.FORGE_CONTROL_PLANE_TOKEN != ''
+                with:
+                  fetch-depth: 0
+              - uses: actions/setup-go@v5
+                if: env.FORGE_CONTROL_PLANE_TOKEN != ''
+                with:
+                  go-version-file: go.mod
+              - name: Install forge
+                if: env.FORGE_CONTROL_PLANE_TOKEN != ''
+                run: |
+                  set -euo pipefail
+                  forge=github.com/reliant-labs/forge
+                  command -v jq >/dev/null || { echo "::error::jq is required to read go.mod (preinstalled on GitHub-hosted runners)"; exit 1; }
+                  mod=$(GOWORK=off go mod edit -json)
+                  replaced=$(jq -r --arg m "$forge" '.Replace[]? | select(.Old.Path == $m) | "\(.New.Path) \(.New.Version // "")"' <<<"$mod")
+                  if [ -n "$replaced" ]; then
+                    echo "::error file=go.mod::go.mod replaces $forge with ${replaced% } — CI cannot install that forge. Bridge a local forge checkout with an uncommitted go.work instead."
+                    exit 1
+                  fi
+                  if [ -n "$(jq -r --arg m "$forge" '.Require[]? | select(.Path == $m) | .Path' <<<"$mod")" ]; then
+                    v=$(GOWORK=off go list -m -f '{{.Version}}' "$forge")
+                  else
+                    v=$(sed -n 's/^forge_version:[[:space:]]*//p' forge.yaml | tr -d "\"' ")
+                  fi
+                  case "$v" in
+                    v*+*|""|dev|0.0.0)
+                      echo "::error file=go.mod::no installable forge version (got '$v') — require $forge in go.mod, or set forge_version in forge.yaml to a published version."
+                      exit 1 ;;
+                  esac
+                  # The signed release binary of that version (about 60 MB), downloaded and
+                  # verified once by scripts/forge.sh, which builds a version no release serves.
+                  bin=$(FORGE_PIN="$v" sh scripts/forge.sh --path)
+                  gobin=$(go env GOBIN)
+                  gobin=${gobin:-$(go env GOPATH)/bin}
+                  mkdir -p "$gobin"
+                  cp "$bin" "$gobin/forge"
+              - name: Check prod no longer calls the removed rpcs
+                if: env.FORGE_CONTROL_PLANE_TOKEN != ''
+                env:
+                  BASE_REF: ${{ github.base_ref }}
+                run: |
+                  set -euo pipefail
+                  # An older forge (a pin moved back) has no such command. A forge that
+                  # does not run at all fails here, and is no notice.
+                  verbs=$(forge obs --help)
+                  if ! grep -q '^  removed-rpcs ' <<<"$verbs"; then
+                    echo "::notice::Not checked whether prod still receives calls for the rpcs this PR removes: forge obs removed-rpcs needs forge v1.65.0 or later, and this job installed an older one. Raise forge_version in forge.yaml."
+                    exit 0
+                  fi
+                  args=(--base "origin/${BASE_REF}" --head HEAD)
+                  reason=$(git log --format='%(trailers:key=Override-Removed-RPCs,valueonly)' "origin/${BASE_REF}..HEAD" | sed '/^$/d' | paste -sd ';' -)
+                  if [ -n "$reason" ]; then
+                    args+=("--override-removed-rpcs=$reason")
+                  fi
+                  rc=0
+                  forge obs removed-rpcs prod "${args[@]}" | tee removed-rpcs.txt || rc=$?
+                  {
+                    echo "### forge obs removed-rpcs prod"
+                    echo '```'
+                    cat removed-rpcs.txt
+                    echo '```'
+                  } >>"$GITHUB_STEP_SUMMARY"
+                  exit "$rc"
+        
+        --- generate ---
+        # yours: scaffolded once, never touched again — forge will not overwrite this file.
+        # This CI workflow is a starting point you own — add jobs, secrets, and steps freely.
+        # Deleting it sticks (.forge/scaffolded/); `forge project rescaffold <path>` re-creates it.
+        # Source: internal/templates/ci/github/proto-breaking.yml.tmpl.
+        #
+        # Skipped on pushes to main — main is the baseline for compatibility.
+        name: Proto Breaking Change Detection
+        
+        on:
+          pull_request:
+            branches: [main]
+            paths:
+              - "proto/**"
+              - "buf.yaml"
+              - "buf.gen.yaml"
+        
+        permissions:
+          contents: read
+        
+        # Cancel the run in progress on a pull request only — the same rule as every
+        # forge workflow, so it stays right if this one ever runs on main, where a
+        # newer push supersedes only the pending run (ci.yml says why).
+        concurrency:
+          group: proto-breaking-${{ github.ref }}
+          cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+        
+        jobs:
+          buf-breaking:
+            name: buf breaking
+            runs-on: ubuntu-latest
+            timeout-minutes: 10
+            steps:
+              - uses: actions/checkout@v4
+                with:
+                  # The base branch's history, so the step below can ask whether it
+                  # has any protos to compare against.
+                  fetch-depth: 0
+              # There is nothing to break on the PR that INTRODUCES the first protos:
+              # buf fails with `Module "path: "proto"" had no .proto files` against a
+              # base that has none. That is not a breaking change, so the check passes
+              # with a notice instead of failing the first proto PR of every project.
+              - name: Check the base branch has protos
+                id: base
+                env:
+                  BASE_REF: ${{ github.base_ref }}
+                run: |
+                  if git ls-tree -r --name-only "origin/${BASE_REF}" | grep -q '\.proto$'; then
+                    echo "has_protos=true" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "::notice::origin/${BASE_REF} has no .proto files yet — nothing to check for breaking changes."
+                    echo "has_protos=false" >> "$GITHUB_OUTPUT"
+                  fi
+              # Breaking-change detection ONLY. buf-action's defaults also run lint
+              # and format, push to the BSR, and post a PR comment: lint and format
+              # are already gated (ci.yml's `buf lint`, pre-commit's `buf format`), a
+              # push needs BSR credentials this project may not have, and the comment
+              # needs a write-scoped token this read-only workflow does not have
+              # ("Resource not accessible by integration").
+              - uses: bufbuild/buf-action@v1
+                if: steps.base.outputs.has_protos == 'true'
+                with:
+                  # Install buf; the directional check below filters only additive changes.
+                  breaking: false
+                  breaking_against: "https://github.com/${{ github.repository }}.git#branch=${{ github.base_ref }}"
+                  lint: false
+                  format: false
+                  push: false
+                  archive: false
+                  pr_comment: false
+              - name: Check directional proto compatibility
+                if: steps.base.outputs.has_protos == 'true'
+                env:
+                  BASE_REF: ${{ github.base_ref }}
+                run: |
+                  # Keep RPC_SAME_IDEMPOTENCY_LEVEL enabled in buf.yaml. Only an UNKNOWN
+                  # baseline may gain a declaration; losing either shipped guarantee fails.
+                  set -euo pipefail
+                  rc=0
+                  findings=$(buf breaking --against ".git#branch=origin/${BASE_REF}" --error-format json) || rc=$?
+                  if [ "$rc" = 0 ]; then exit 0; fi
+                  if [ "$rc" != 100 ]; then
+                    printf '%s\n' "$findings" >&2
+                    exit "$rc"
+                  fi
+                  printf '%s\n' "$findings" | jq -se '
+                    length > 0 and all(.[];
+                      .type == "RPC_SAME_IDEMPOTENCY_LEVEL" and
+                      (.message | test("^RPC \"[^\"]+\" on service \"[^\"]+\" changed option \"idempotency_level\" from \"IDEMPOTENCY_UNKNOWN\" to \"(NO_SIDE_EFFECTS|IDEMPOTENT)\"\\.$")))
+                  ' >/dev/null || { printf '%s\n' "$findings" >&2; exit 1; }
+--- FAIL: TestCIWorkflows_NewAndGenerateRenderIdentically/default_scaffold (9.20s)
+--- FAIL: TestCIWorkflows_NewAndGenerateRenderIdentically (22.34s)
+::endgroup::
+::error::FAIL internal/cli TestCIWorkflows_NewAndGenerateRenderIdentically
+::error::FAIL internal/cli TestCIWorkflows_NewAndGenerateRenderIdentically/default_scaffold
+

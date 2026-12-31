@@ -26,3 +26,10 @@ SELECT 'conflicted' AS kind, '' AS variant, countIf(n_variants > 1) AS assigned,
        toUInt64(0) AS window_complete, toUInt64(0) AS window_complete_converted,
        min(assigned_at) AS first_at, max(assigned_at) AS last_at
 FROM units
+UNION ALL
+SELECT 'outcome' AS kind, '' AS variant, count() AS assigned, countIf(UserId = '') AS converted,
+       toUInt64(0) AS window_complete, toUInt64(0) AS window_complete_converted,
+       min(Timestamp) AS first_at, max(Timestamp) AS last_at
+FROM t_org.product_events
+WHERE EventName = {p8:String} AND Props[{p9:String}] = {p10:String}
+  AND Timestamp >= fromUnixTimestamp64Nano({p2:Int64}) AND Timestamp <= fromUnixTimestamp64Nano({p3:Int64}) AND EnvId = {p1:String}

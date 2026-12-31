@@ -267,7 +267,7 @@ called '^`hold` stays until the image has been pulled by digest without signing 
 called "^anonymous docker buildx imagetools inspect $ref config= token=\$" || fail "the pull check is not anonymous: $(cat "$CALLS")"
 called 'the image can be pulled without signing in\.$' || fail "public image: $(cat "$CALLS")"
 if [ "$COMPONENT" = forge-ml-remediator ]; then
-  called '^Merging this turns the remediation executor on by default' || fail "the ML pin does not say what it turns on"
+  called '^Merging this starts no remediation executor: ' || fail "the ML pin does not say what it changes"
 else
   ! called 'remediation executor' || fail "the pin names the ML executor"
 fi

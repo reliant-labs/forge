@@ -165,11 +165,17 @@ type Experiment struct {
 	Assigned    int64                   `json:"assigned"`
 	Pending     int64                   `json:"pending"`
 	// Conflicted units were assigned more than one variant and are in no arm.
-	Conflicted         int64                  `json:"conflicted"`
-	Arms               []ExperimentArm        `json:"arms"`
-	Comparisons        []ExperimentComparison `json:"comparisons"`
-	SRM                ExperimentSRM          `json:"srm"`
-	UndeclaredVariants []string               `json:"undeclared_variants,omitempty"`
+	Conflicted int64 `json:"conflicted"`
+	// OutcomeEvents are the goal events recorded in the readout window, and
+	// OutcomeEventsWithoutUnit those of them that name no unit, so they
+	// convert nobody. Unset when the control plane does not count them, which
+	// is not the same as zero.
+	OutcomeEvents            *int64                 `json:"outcome_events,omitempty"`
+	OutcomeEventsWithoutUnit *int64                 `json:"outcome_events_without_unit,omitempty"`
+	Arms                     []ExperimentArm        `json:"arms"`
+	Comparisons              []ExperimentComparison `json:"comparisons"`
+	SRM                      ExperimentSRM          `json:"srm"`
+	UndeclaredVariants       []string               `json:"undeclared_variants,omitempty"`
 	// The window counted: assignments in [ReadoutStart, ReadoutEnd).
 	ReadoutStart     time.Time `json:"readout_start,omitzero"`
 	ReadoutEnd       time.Time `json:"readout_end,omitzero"`
@@ -294,6 +300,8 @@ type wireReadout struct {
 	Conflicted                jsonInt          `json:"conflicted"`
 	Assigned                  jsonInt          `json:"assigned"`
 	Pending                   jsonInt          `json:"pending"`
+	OutcomeEvents             *jsonInt         `json:"outcomeEvents"`
+	OutcomeEventsWithoutUnit  *jsonInt         `json:"outcomeEventsWithoutUnit"`
 	UndeclaredVariants        []string         `json:"undeclaredVariants"`
 	ReadoutStart              *time.Time       `json:"readoutStart"`
 	ReadoutEnd                *time.Time       `json:"readoutEnd"`
@@ -338,6 +346,7 @@ func (w wireReadout) experiment(mode string) Experiment {
 		Verdict:     experimentstats.Verdict(protoEnum(w.Verdict, "CHANGE_READOUT_VERDICT_")),
 		Reason:      experimentstats.Reason(w.Reason),
 		BestVariant: w.BestVariant, Assigned: int64(w.Assigned), Pending: int64(w.Pending), Conflicted: int64(w.Conflicted),
+		OutcomeEvents: (*int64)(w.OutcomeEvents), OutcomeEventsWithoutUnit: (*int64)(w.OutcomeEventsWithoutUnit),
 		Arms: []ExperimentArm{}, Comparisons: []ExperimentComparison{},
 		SRM: ExperimentSRM{PValue: float64(w.Srm.PValue), ChiSquare: float64(w.Srm.ChiSquare), Failed: w.Srm.Failed,
 			Skipped: w.Srm.Skipped, UnplannedVariants: w.Srm.UnplannedVariants},

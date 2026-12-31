@@ -1689,6 +1689,13 @@ func runDeploy(ctx context.Context, envName string, opts deployOptions) error { 
 		}
 	}
 
+	// A policy or component this env declares and nothing runs: the deploy
+	// succeeds without it, so it says so. Not in the pre-write preflight,
+	// which the deploy itself follows.
+	if !opts.preflightOnly {
+		writeComponentImageWarnings(os.Stderr, fullEntities)
+	}
+
 	// Loud-by-default namespace mismatch guard: when KCL env_vars hardcode
 	// a project-prefixed `*.svc.cluster.local` reference that disagrees
 	// with the namespace we're about to deploy into, fail BEFORE any

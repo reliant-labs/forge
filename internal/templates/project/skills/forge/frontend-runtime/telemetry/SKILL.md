@@ -155,10 +155,23 @@ host or on a site the call names — `withAttribution(url, { sites:
 else is returned unchanged, so wrapping every outbound link never hands a
 campaign or a referrer to a third party.
 
+**The user on crash reports.** `setTelemetryUser(id)` is analytics' identity,
+so `off` drops it from errors too. An app with a separate crash-reporting switch
+also calls `setCrashReportUser(id)` from
+`@reliantlabs/forge-web-runtime/telemetry`: while the tier is `off`, errors and
+spans carry that id; in any other tier `setTelemetryUser` alone decides. It is
+never on a product event or `user_identified`, takes no `@`-shaped id, and
+error reports carry none under GPC / DNT (read again before each). Pass `null`
+on sign-out, and before `disableTelemetry()` when crash reporting goes off.
+
 **The org.** `setTelemetryOrg(orgId | null)` names the org later events are
 about (the `orgId` attribute, stored in `product_events.OrgId`). It follows the
 user id's rule: only in `identified` and `full`, never under GPC / DNT, never an
-email.
+email. It stamps every later span and error. To name an org on one product
+event alone (the app's current org is not the one the event is about, or errors
+and spans must not carry it), use `track(name, props, { org })`: same rule, it
+wins over the global org for that event, and a held event keeps it. An `orgId`
+prop does not work: prop keys are lowercase, so it is dropped.
 
 ## Page views and the signed-in user, automatically
 

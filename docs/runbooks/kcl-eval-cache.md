@@ -9,6 +9,19 @@ The end of `deploy.log` says what happened (the terminal does not):
 
 "not cacheable: 3 because …" names the reason an evaluation could not be shared, with the file.
 
+## Paths forge can follow
+
+An evaluation is shared only if every path its KCL reads is fixed text: literals, constants, `file.modpath()` and
+`file.workdir()`, with no `..`. "it reads a file at a path only the evaluation knows" names a file where one is not.
+Write the path out, or keep a computed name inside its directory:
+
+    _SQL = lambda name: str -> str {
+        file.read("alerts/" + name.replace("/", "") + ".sql")
+    }
+
+Forge then watches everything below `alerts/`. It needs exactly this form: the parameter typed `str`, the `replace` as
+above, a fixed directory before it, and fixed text such as `.sql` beside it. It is not recognized on Windows.
+
 ## The switch
 
 Set `FORGE_KCL_EVAL_CACHE` for the command. It applies to every evaluation of it.

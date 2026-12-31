@@ -140,7 +140,8 @@ says so: the grant is not checked there and the audit record is local.
 An env with data_access.component = forge.QueryComponent {} runs its cluster
 and external databases' queries in that component, which holds their
 credentials: forge reads no Secret and opens no port-forward. With a
-control_plane the control plane asks it. Without one, forge mints a ten-minute
+control_plane, forge asks the control plane, which does not call the component
+yet. Without one, forge mints a ten-minute
 token for your member ServiceAccount and reaches it through the Kubernetes API
 server; --member picks the member when you are more than one.
 

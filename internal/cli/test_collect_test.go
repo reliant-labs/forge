@@ -125,6 +125,9 @@ func coverageTar(t *testing.T, files ...string) []byte {
 // in a project whose forge.yaml opts in to coverage.
 func newCollectRun(t *testing.T, root string) string {
 	t.Helper()
+	// A lane that records nothing exports FORGE_TESTS=off, which turns
+	// collecting off too.
+	t.Setenv(testcapture.EnvTests, "")
 	if err := os.WriteFile(filepath.Join(root, "forge.yaml"), []byte("name: shop\ntests:\n  coverage: true\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

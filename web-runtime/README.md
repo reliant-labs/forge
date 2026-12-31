@@ -304,11 +304,33 @@ component can call them without importing the SDK. They are safe anywhere: no-op
 on the server, and calls made while the SDK chunk is still loading are held
 (at most 100) and replayed in order.
 
-- `track(name, props?)` — one `custom-action` span. At most 20 props; keys
-  `[a-z0-9_.]{1,64}`; values string, number or boolean; strings are redacted for
-  credential shapes and cut to 256 chars. Not for user content.
+- `track(name, props?, options?)` — one `custom-action` span. At most 20 props;
+  keys `[a-z0-9_.]{1,64}`; values string, number or boolean; strings are
+  redacted for credential shapes and cut to 256 chars. Not for user content.
+  Options: `{ state: true }` marks an event the page recorded on its own, and
+  `{ org }` names the org this one event is about (below).
 - `setTelemetryUser(id | null)` — the `userId` global attribute. Opaque id only,
-  never an email. `null` clears it.
+  never an email. `null` clears it. Under GPC / DNT no id is sent; a signal
+  switched on while the page runs clears the stamped id before the next error
+  is recorded, held errors included.
+- `setCrashReportUser(id | null)`, from
+  `@reliantlabs/forge-web-runtime/telemetry` — for an app whose crash reporting
+  has its own switch: names the user on errors and spans **while the analytics
+  tier is `off`** (mode `off` or `optOutOfAnalytics()`). No product event is
+  sent then, and it never emits `user_identified`. In every other tier
+  `setTelemetryUser`'s rules decide `userId` alone. Same id bounds, never an
+  `@`-shaped one. Under GPC / DNT error reports carry none; a signal switched
+  on in a running page clears it at the next error. It is separate from
+  `setTelemetryUser`: pass `null` on sign-out, and when crash reporting is
+  switched off (before `disableTelemetry()`, after which it is a no-op). Safe
+  before the SDK starts.
+- `setTelemetryOrg(id | null)` — the `orgId` global attribute, stored in
+  `product_events.OrgId`: the org every later span and error is about. For one
+  event alone, pass `track(name, props, { org })` instead: it wins over the
+  global org on that event, and nothing else carries it. An `orgId` prop is
+  dropped (keys are lowercase). Both are an opaque id, never an email, sent
+  only in the `identified` and `full` tiers and never under GPC / DNT. A held
+  event keeps the org it was recorded with.
 - `disableTelemetry()` — stops the replay recorder and silences `track`,
   `setTelemetryUser` and `reportException` until the next page load. It cannot
   recall spans already batched, and the SDK's auto-instrumentation has no off

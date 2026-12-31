@@ -158,6 +158,7 @@
   },
   "devDependencies": {
     "@bufbuild/protobuf": "^2.5.0",
+    "@bufbuild/protoc-gen-es": "2.15.0",
     "@connectrpc/connect": "^2.0.0",
     "@connectrpc/connect-web": "^2.3.0",
     "@hyperdx/otel-web": "0.20.0",

@@ -133,7 +133,7 @@ ML_REMEDIATOR_IMAGE: str = ""
 # writes it (docs/releasing.md, "The forge-query image"). EMPTY until the
 # first release publishes the image: an env that declares the component then
 # has to name an image itself, never a reference that cannot pull.
-FORGE_QUERY_IMAGE: str = ""
+FORGE_QUERY_IMAGE: str = "ghcr.io/reliant-labs/forge-query:v1.64.0@sha256:6e28f0ce5b7248cca63e435e1bb1399f2367bab4264df2497b9b4980df56ce2c"
 
 # The restore drill (cmd/forge-dbdrill): forge's own image, published as the
 # one above is (.github/workflows/release-dbdrill-image.yml; docs/releasing.md,

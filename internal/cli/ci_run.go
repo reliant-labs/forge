@@ -45,6 +45,7 @@ func newCIRunCmd() *cobra.Command {
 		env     string
 		token   string
 		jsonOut bool
+		strict  bool
 	)
 	cmd := &cobra.Command{
 		Use:   "run <run-id>",
@@ -65,9 +66,11 @@ the project's single declared control plane is used; with several, --env is
 required. A run can span envs, so the env only chooses where to ask.
 
 Exit codes (the hosted primitives' shared table):
-  0  every stage passed (skipped stages count as passed)
+  0  every stage passed (skipped stages count as passed; a check that was
+     not determined is named beside the verdict, see --strict)
   1  a stage failed or errored, or the request cannot be served (a run too
-     large to read as one timeline)
+     large to read as one timeline); with --strict also a run that passed
+     with a check that was not determined
   2  the control plane could not be read — unreachable, auth refused, or it
      does not serve run timelines
   5  a stage is still running: retry this command, the run has not finished
@@ -76,8 +79,15 @@ A run id nothing has written under is an EMPTY timeline and exits 5, never 0:
 an id nobody used is not a pass. The control plane answers another
 organisation's run id the same way, so this cannot be used to probe them.
 
+NOT DETERMINED: a release that already ran in an env can be let back in over a
+check that found no answer, a vulnerability scan that never ran for example.
+That check is skipped, so the run still passes. The verdict line names it, and
+--json lists it under "undetermined", which is empty when there is none.
+--strict makes such a run exit 1; "verdict" stays "passed".
+
 Examples:
   forge ci run "github:acme/app/12345/1"
+  forge ci run "$RUN_ID" --strict
   forge ci run "$RUN_ID" --env prod --json | jq -r '.stages[] | select(.status != "passed")'`,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -90,12 +100,13 @@ Examples:
 			if err != nil {
 				return err
 			}
-			return runCIRun(cmd.Context(), client, runID, jsonOut, cmd.OutOrStdout())
+			return runCIRun(cmd.Context(), client, runID, jsonOut, strict, cmd.OutOrStdout())
 		},
 	}
 	cmd.Flags().StringVar(&env, "env", "", "Env whose declared control plane to ask (default: the project's only one)")
 	cmd.Flags().StringVar(&token, "token", "", "Credential to use, ahead of the env var and the credentials file")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Emit the timeline as JSON (same exit codes as text mode)")
+	cmd.Flags().BoolVar(&strict, "strict", false, "Exit 1 when a run that passed holds a check that was not determined")
 	return cmd
 }
 
@@ -141,20 +152,26 @@ type ciRunDocument struct {
 	// Verdict is RunTimeline.Verdict — the value the exit code is derived
 	// from, carried so a consumer does not re-implement the ranking.
 	Verdict release.StageStatus `json:"verdict"`
+	// Undetermined is always present, empty when every check was determined.
+	Undetermined []release.UndeterminedCheck `json:"undetermined"`
 }
 
 // runCIRun reads, renders and decides. The verdict is computed once, before
 // either renderer runs, so text and --json cannot disagree.
-func runCIRun(ctx context.Context, client cloudCaller, runID string, jsonOut bool, out io.Writer) error {
+func runCIRun(ctx context.Context, client cloudCaller, runID string, jsonOut, strict bool, out io.Writer) error {
 	timeline, err := fetchRunTimeline(ctx, client, runID)
 	if err != nil {
 		return err
 	}
 	verdict := timeline.Verdict()
+	undetermined := timeline.Undetermined()
 	result := ciRunVerdictError(runID, verdict, len(timeline.Stages))
+	if result == nil && strict && len(undetermined) > 0 {
+		result = exitCodeError{code: exitWrong, msg: fmt.Sprintf("run %s passed with %s, and --strict refuses that", runID, notDetermined(len(undetermined)))}
+	}
 
 	if jsonOut {
-		doc := ciRunDocument{RunTimeline: timeline, Verdict: verdict}
+		doc := ciRunDocument{RunTimeline: timeline, Verdict: verdict, Undetermined: undetermined}
 		if doc.Stages == nil {
 			doc.Stages = []release.Stage{}
 		}
@@ -164,8 +181,16 @@ func runCIRun(ctx context.Context, client cloudCaller, runID string, jsonOut boo
 		}
 		return result
 	}
-	renderRunTimeline(out, timeline, verdict)
+	renderRunTimeline(out, timeline, verdict, undetermined)
 	return result
+}
+
+// notDetermined counts checks: "1 check not determined".
+func notDetermined(n int) string {
+	if n == 1 {
+		return "1 check not determined"
+	}
+	return fmt.Sprintf("%d checks not determined", n)
 }
 
 // ciRunVerdictError maps the verdict onto §3.A's table.
@@ -264,8 +289,9 @@ func stageFromWire(w wireRunStage) release.Stage {
 	return s
 }
 
-// renderRunTimeline prints the stage table and the verdict line.
-func renderRunTimeline(out io.Writer, t release.RunTimeline, verdict release.StageStatus) {
+// renderRunTimeline prints the stage table and the verdict line, with every
+// check that was not determined beside it.
+func renderRunTimeline(out io.Writer, t release.RunTimeline, verdict release.StageStatus, undetermined []release.UndeterminedCheck) {
 	fmt.Fprintf(out, "Run %s", t.Run.ID)
 	if t.Release != "" {
 		fmt.Fprintf(out, " — release %s", t.Release)
@@ -287,7 +313,18 @@ func renderRunTimeline(out io.Writer, t release.RunTimeline, verdict release.Sta
 		}
 		_ = tw.Flush()
 	}
-	fmt.Fprintf(out, "\nVerdict: %s\n", strings.ToUpper(string(verdict)))
+	fmt.Fprintf(out, "\nVerdict: %s", strings.ToUpper(string(verdict)))
+	if n := len(undetermined); n > 0 {
+		fmt.Fprintf(out, ", %s", notDetermined(n))
+	}
+	fmt.Fprintln(out)
+	for _, c := range undetermined {
+		fmt.Fprintf(out, "  %s was not determined, and a rollback was let in over it", c.Name)
+		if c.Reason != "" {
+			fmt.Fprintf(out, ": %s", c.Reason)
+		}
+		fmt.Fprintln(out)
+	}
 }
 
 func stageStarted(s release.Stage) string {

@@ -199,6 +199,80 @@ func TestDeclaredWorkloads_ReadsKind(t *testing.T) {
 	}
 }
 
+// TestDeclaredWorkloads_ReadsEveryWorkloadLiteral: a literal of a schema
+// derived from Workload, one inside a lambda, the root merged after the
+// closing brace and a build-only runtime are all read; a named literal that
+// is not a workload, and an example in a string, are not.
+func TestDeclaredWorkloads_ReadsEveryWorkloadLiteral(t *testing.T) {
+	got := DeclaredWorkloads(`schema APIWorkload(fw.Workload):
+    check:
+        name, "no name"
+
+schema EdgeWorkload(APIWorkload):
+    tier: str = "edge"
+
+api = APIWorkload {
+    ports = [
+        fw.Port {
+            name = "grpc"
+        }
+    ]
+    name = "demo-api"
+    kind = "service"
+    serves = ["billing"]
+} | _pod | config_gen.root_of("api")
+
+edge = EdgeWorkload {
+    name = "demo-edge"
+} | _pod \
+  | config_gen.root_of("edge")
+
+literal = fw.Workload {
+    name = "demo-literal"
+    root = "worker"
+}
+
+plain = fw.Workload {
+    name = "demo-plain"
+}
+other = _x | config_gen.root_of("api")
+
+image = fw.Workload {
+    name = "demo-image"
+    runtime = forge.BuildOnly {}
+}
+
+login = lambda role: str -> fw.Workload {
+    fw.Workload {
+        name = "demo-login"
+        args = ["dbrole", role]
+    }
+}
+
+variants = [forge.BuildVariant {
+    name = "${p[0]}-${p[1]}"
+} for p in _P]
+_doc = "fw.Workload { name = 'x' }"
+`)
+	if len(got) != 6 {
+		t.Fatalf("parsed %d workloads, want 6: %+v", len(got), got)
+	}
+	for name, want := range map[string]string{"demo-api": "api", "demo-edge": "edge", "demo-literal": "worker", "demo-plain": "", "demo-image": "", "demo-login": ""} {
+		if w, ok := got[name]; !ok || w.Root != want {
+			t.Errorf("%s = %+v (found %v), want root %q", name, w, ok, want)
+		}
+	}
+	if a := got["demo-api"]; a.Kind != WorkloadKindService || !a.ServesComponent("billing") || a.TopLevel {
+		t.Errorf("demo-api = %+v, want its kind and serves", a)
+	}
+	if !got["demo-image"].BuildOnly || got["demo-plain"].BuildOnly {
+		t.Errorf("build-only: demo-image %v, demo-plain %v", got["demo-image"].BuildOnly, got["demo-plain"].BuildOnly)
+	}
+	if l := got["demo-login"]; l.TopLevel || strings.Join(l.Args, " ") != "dbrole" || !got["demo-plain"].TopLevel {
+		t.Errorf("demo-login = %+v, want a nested literal running dbrole", l)
+	}
+}
+
 // TestServingWorkload_OwnSubcommandUnderAnotherName: a workload running a
 // component's own subcommand is that component's declaration, whatever it
 // is called — and only for that component.

@@ -70,8 +70,10 @@ const ruleComponentDriftNoCommand = "component-drift/no-such-command"
 // does not read as a declaration.
 var workloadNameInKCL = regexp.MustCompile(`(?m)^\s*name\s*=\s*"([^"]+)"\s*$`)
 
-// declaredWorkloadNames returns the workload names a workloads.k actually
-// declares.
+// declaredWorkloadNames returns every name a workloads.k gives something: a
+// component any of them names is not undeclared. It is loose on purpose, so
+// it does not say which entries ARE workloads (a forge.BuildVariant has a
+// name too); codegen.DeclaredWorkloads does.
 //
 // Docstrings and comments are stripped first (codegen.StripKCLProse — the
 // same rule the append path's duplicate check uses), because the scaffolded
@@ -127,6 +129,21 @@ func runsOwnSubcommandOfAny(w codegen.DeclaredWorkload, projectName string, comp
 	return false
 }
 
+// builtArtifact reports whether w is only built (`runtime = forge.BuildOnly
+// {}`: an image another tool deploys, a CLI's downloads, a desktop app).
+// Nothing runs it, so no component need match it. One building a Go command
+// the project no longer has is still stale.
+func builtArtifact(projectDir string, w codegen.DeclaredWorkload) bool {
+	if !w.BuildOnly {
+		return false
+	}
+	if w.BuildCmd == "" {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(projectDir, filepath.FromSlash(w.BuildCmd)))
+	return err == nil
+}
+
 // collectComponentDrift compares the project's discovered components against
 // the names declared in deploy/kcl/workloads.k.
 //
@@ -146,7 +163,10 @@ func runsOwnSubcommandOfAny(w codegen.DeclaredWorkload, projectName string, comp
 // is a component of that kind undeclared or such a process an orphan: that
 // is the reading that makes `forge scaffold` declare nothing for it. And a
 // workload that runs a command the project binary really has (ranger's
-// hand-written `extproc`) declares that command; it is not an orphan.
+// hand-written `extproc`) declares that command; it is not an orphan. Nor is
+// one bound to a composition root (`config_gen.root_of("worker")`, which
+// fails the render when there is no such root), or one that is only built
+// (builtArtifact).
 func collectComponentDrift(projectDir string, cfg *config.ProjectConfig) ([]componentDriftFinding, error) {
 	if cfg == nil {
 		return nil, nil
@@ -224,7 +244,7 @@ func collectComponentDrift(projectDir string, cfg *config.ProjectConfig) ([]comp
 	// the no-command check below reads the same words and finds it.
 	commands := codegen.BinaryCommandWords(projectDir, cfg.Name)
 	var orphans []string
-	for name := range declared {
+	for name, w := range runs {
 		if cfg.ModulePath == "" && !hasGoModule(projectDir) {
 			break
 		}
@@ -234,8 +254,8 @@ func collectComponentDrift(projectDir string, cfg *config.ProjectConfig) ([]comp
 		if composedBy[name] {
 			continue
 		}
-		if w, ok := runs[name]; ok && (runsBuiltinCommand(w, cfg.Name) || servesAnyOf(w, inCode) ||
-			runsOwnSubcommandOfAny(w, cfg.Name, components) || runsBinaryCommand(w, cfg.Name, commands)) {
+		if w.Root != "" || builtArtifact(projectDir, w) || runsBuiltinCommand(w, cfg.Name) || servesAnyOf(w, inCode) ||
+			runsOwnSubcommandOfAny(w, cfg.Name, components) || runsBinaryCommand(w, cfg.Name, commands) {
 			continue
 		}
 		orphans = append(orphans, name)
@@ -249,6 +269,8 @@ func collectComponentDrift(projectDir string, cfg *config.ProjectConfig) ([]comp
 	// binary has. Only a project composed with the graph is judged, and
 	// only once its cmd tree is on disk: its commands are its roots, the
 	// built-ins and its own (commands.go), all literal cobra `Use:` fields.
+	// Only a top-level binding is judged, and not one bound to a root, whose
+	// args are the root's.
 	if len(commands) > 0 && codegen.GraphComposition(projectDir) {
 		names := make([]string, 0, len(runs))
 		for name := range runs {
@@ -257,7 +279,7 @@ func collectComponentDrift(projectDir string, cfg *config.ProjectConfig) ([]comp
 		sort.Strings(names)
 		for _, name := range names {
 			w := runs[name]
-			if !codegen.ProjectBinaryRuns(cfg.Name, w.BuildCmd) || len(w.Args) == 0 ||
+			if !w.TopLevel || w.Root != "" || !codegen.ProjectBinaryRuns(cfg.Name, w.BuildCmd) || len(w.Args) == 0 ||
 				codegen.RunsBuiltinSubcommand(w.Args) || commands[w.Args[0]] {
 				continue
 			}

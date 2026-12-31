@@ -58,7 +58,9 @@ opts a project in to gating early (do this once you have cleaned the findings,
 so a regression cannot slip back in during the grace period), `{rule: warn}`
 extends the grace period for as long as you need, and `{rule: off}` drops the
 rule. The golangci-lint passes over files behind your build tags roll out the
-same way, under the key `golangci-build-tags`.
+same way, under the key `golangci-build-tags`, and so do the `forge-graph-*`
+rules on roots adopted beside a legacy composition, under
+`forge-graph-adopted-roots`.
 
 Adding a rule to forge? Add it to `gradableRules` and declare it in the rollout
 table with `IntroducedIn: nextRelease`, never a version: the release that ships

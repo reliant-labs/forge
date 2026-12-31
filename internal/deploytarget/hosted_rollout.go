@@ -160,6 +160,10 @@ type wireWorkloadRollout struct {
 	// reading healthy before any new pod serves (H1).
 	UpdatedReplicas int32 `json:"updatedReplicas,omitempty"`
 	DesiredReplicas int32 `json:"desiredReplicas,omitempty"`
+	// Reason is the control plane's one line explaining Phase.
+	Reason string `json:"reason,omitempty"`
+	// StoppedReason is set while the app is stopped and does not run the pin.
+	StoppedReason StopReason `json:"stoppedReason,omitempty"`
 }
 
 // wireRollout is controlplane.v1.DeployRollout.
@@ -291,7 +295,11 @@ func describeWorkloadRollout(w wireWorkloadRollout) string {
 // the gate must not let a degraded database fail a healthy release, but a
 // DEPLOY just published that database and owes the operator a word on
 // whether it came up.
-func rolloutPendingOf(plan []hostedPlanItem, rollout wireRollout) (pending []string, reasons map[string]string) {
+//
+// A STOPPED pinned item is not pending, because no waiting starts it. It is
+// returned in stopped, and keeps its reason for a wait that another item then
+// times out.
+func rolloutPendingOf(plan []hostedPlanItem, rollout wireRollout) (pending []string, reasons map[string]string, stopped []StoppedApp) {
 	pinned := make(map[string]wireWorkloadRollout, len(rollout.Workloads))
 	for _, w := range rollout.Workloads {
 		pinned[w.Name] = w
@@ -303,6 +311,9 @@ func rolloutPendingOf(plan []hostedPlanItem, rollout wireRollout) (pending []str
 	reasons = map[string]string{}
 	for _, item := range plan {
 		switch w, ok := pinned[item.Name]; {
+		case ok && w.StoppedReason.Stopped():
+			stopped = append(stopped, NewStoppedApp(w.Name, w.StoppedReason, w.Reason, w.LastError))
+			reasons[item.Name] = describeWorkloadRollout(w)
 		case ok && rolloutPhaseServing(w.Phase):
 		case ok:
 			pending = append(pending, item.Name)
@@ -320,7 +331,7 @@ func rolloutPendingOf(plan []hostedPlanItem, rollout wireRollout) (pending []str
 			}
 		}
 	}
-	return pending, reasons
+	return pending, reasons, stopped
 }
 
 // procListConvergences is controlplane.v1.DeployService/ListConvergences.

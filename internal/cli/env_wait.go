@@ -47,6 +47,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -195,6 +196,8 @@ type envWaitWorkloadJSON struct {
 	DesiredReplicas int32 `json:"desired_replicas"`
 	// Reason is the control plane's one line explaining the row's phase.
 	Reason string `json:"reason,omitempty"`
+	// StoppedReason is why the app is stopped, set only while it is.
+	StoppedReason string `json:"stopped_reason,omitempty"`
 }
 
 // envWaitForgeAppliedJSON is one runtime slot forge applies itself, as --json
@@ -268,6 +271,9 @@ type envWaitReport struct {
 	// waiting on a human action, with the action URL. Exit 7 when the
 	// wait ends there.
 	Queued *deployQueuedJSON `json:"queued,omitempty"`
+	// Stopped is set when every app is done or stopped, at least one of them
+	// stopped (phase apps_stopped). Exit 2 when the wait ends there.
+	Stopped *deployStoppedJSON `json:"stopped,omitempty"`
 	// Identity is the env's managed identity at the last read; absent when
 	// the env declares none. A declared one that is not ready holds the
 	// wait after the rollout succeeds (phase waiting_on_identity).
@@ -448,8 +454,14 @@ func waitForRollout(ctx context.Context, env string, opts envWaitOptions) (envWa
 
 		applyRolloutToReport(&report, rollout, opts.IncludeUnpinned)
 		phase := effectiveRolloutPhase(rollout, opts.IncludeUnpinned)
+		stopped := stoppedApps(env, rollout, phase, opts.UntilServing)
+		report.Stopped = stoppedDocument(stopped)
+		if stopped != nil {
+			phase = wirePhaseAppsStopped
+			report.Phase = wirePhaseAppsStopped
+		}
 		report.Identity = identity.observe(ctx)
-		if (phase == wireRolloutPhaseSucceeded || (opts.UntilServing && phase == wireRolloutPhaseStabilizing)) && identity.gating() {
+		if (phase == wireRolloutPhaseSucceeded || phase == wirePhaseAppsStopped || (opts.UntilServing && phase == wireRolloutPhaseStabilizing)) && identity.gating() {
 			// The release is serving; the env's identity is not. The wait
 			// is not done until both are.
 			phase = wirePhaseWaitingOnIdentity
@@ -474,7 +486,7 @@ func waitForRollout(ctx context.Context, env string, opts envWaitOptions) (envWa
 			// One line per change of the identity's state, so a slow
 			// creation reads as progress rather than as a hang.
 			if line := report.Identity.line(); line != lastIdentityLine {
-				fmt.Fprintf(progress, "  %s: rollout succeeded; waiting on %s\n", env, line)
+				fmt.Fprintf(progress, "  %s: rollout %s; waiting on %s\n", env, rolloutDone(report), line)
 				lastIdentityLine = line
 			}
 		}
@@ -506,6 +518,16 @@ func waitForRollout(ctx context.Context, env string, opts envWaitOptions) (envWa
 		}
 
 		switch phase {
+		case wirePhaseAppsStopped:
+			// No waiting starts a stopped app. The others still owe the
+			// --stable-for hold, as they do at SUCCEEDED.
+			if succeededAt.IsZero() {
+				succeededAt = time.Now()
+			}
+			if time.Since(succeededAt) >= opts.StableFor {
+				report.WaitedMS = time.Since(start).Milliseconds()
+				return report, asStopped(stopped)
+			}
 		case wireRolloutPhaseStabilizing:
 			// Serving the pin, inside the stability window. Done for a
 			// deploy; a gate keeps polling until SUCCEEDED.
@@ -730,10 +752,19 @@ func waitWorkloadsJSON(in []wireWorkloadRollout) []envWaitWorkloadJSON {
 			UpdatedReplicas: w.UpdatedReplicas,
 			DesiredReplicas: w.DesiredReplicas,
 			Reason:          w.Reason,
+			StoppedReason:   stoppedReasonOf(w),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// stoppedReasonOf is a row's stop reason by name, "" when it is not stopped.
+func stoppedReasonOf(w wireWorkloadRollout) string {
+	if !w.StoppedReason.Stopped() {
+		return ""
+	}
+	return stopReasonName(w.StoppedReason)
 }
 
 // waitForgeAppliedJSON reads only what a forge-applied row reports. Its phase
@@ -838,6 +869,14 @@ func newIdentityWatch(opts envWaitOptions, target waitTarget) *identityWatch {
 	return &identityWatch{read: identityReader(target.Client, target.EnvironmentID)}
 }
 
+// rolloutDone says what a rollout that only waits on the identity has reached.
+func rolloutDone(report envWaitReport) string {
+	if report.Stopped != nil {
+		return "reached every app that is not stopped"
+	}
+	return "succeeded"
+}
+
 // identityWaitError is a wait that ended with the rollout serving and the
 // env's managed identity not ready. A refused or failing identity is exit 1
 // (we looked and it is wrong); one still provisioning is exitTimedOut, like a
@@ -845,17 +884,17 @@ func newIdentityWatch(opts envWaitOptions, target waitTarget) *identityWatch {
 func identityWaitError(env string, report envWaitReport, id envIdentityReport, budget time.Duration) error {
 	if id.failing() {
 		return &exitCodeError{code: exitWrong, msg: fmt.Sprintf(
-			"rollout of %s to %s succeeded, but the environment's managed identity is not usable — %s\n"+
-				"  Inspect it with: forge cloud identity status %s", waitReleaseLabel(report), env, id.line(), env)}
+			"rollout of %s to %s %s, but the environment's managed identity is not usable — %s\n"+
+				"  Inspect it with: forge cloud identity status %s", waitReleaseLabel(report), env, rolloutDone(report), id.line(), env)}
 	}
 	after := ""
 	if budget > 0 {
 		after = " after " + budget.String()
 	}
 	return &exitCodeError{code: exitTimedOut, msg: fmt.Sprintf(
-		"rollout of %s to %s succeeded, and it is still waiting on its managed identity%s — %s\n"+
+		"rollout of %s to %s %s, and it is still waiting on its managed identity%s — %s\n"+
 			"  The identity was still provisioning, not failing. Retry the wait (`forge env status %s --wait --promotion %s`); do not re-promote.",
-		waitReleaseLabel(report), env, after, id.line(), env, waitPromotionID(report))}
+		waitReleaseLabel(report), env, rolloutDone(report), after, id.line(), env, waitPromotionID(report))}
 }
 
 // queuedRolloutError is a wait that ended on a HELD promotion: exit 7, and the
@@ -939,6 +978,10 @@ func emitWatchLine(report envWaitReport, at time.Time, phase string) {
 	fmt.Fprintln(jsonStdout(), string(raw))
 }
 
+func anyStopped(rows []envWaitWorkloadJSON) bool {
+	return slices.ContainsFunc(rows, func(w envWaitWorkloadJSON) bool { return w.StoppedReason != "" })
+}
+
 // renderEnvWaitText is the human report.
 func renderEnvWaitText(out io.Writer, report envWaitReport) {
 	fmt.Fprintf(out, "\nRollout of %s to %s: %s\n", waitReleaseLabel(report), report.Env, strings.ToUpper(report.Phase))
@@ -948,7 +991,7 @@ func renderEnvWaitText(out io.Writer, report envWaitReport) {
 	if report.Reason != "" {
 		fmt.Fprintf(out, "  %s\n", report.Reason)
 	}
-	if report.Phase == rolloutPhaseName(wireRolloutPhaseStabilizing) {
+	if report.Phase == rolloutPhaseName(wireRolloutPhaseStabilizing) && !anyStopped(report.Workloads) {
 		// Live is the news; say what STABILIZING still means, so nobody
 		// reads it as "not done yet" and waits on a deploy that is.
 		// No duration: the window is the control plane's, not this binary's.

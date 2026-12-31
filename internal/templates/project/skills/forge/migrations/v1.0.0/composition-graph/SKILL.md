@@ -117,7 +117,7 @@ worse than none. Clear each item, then run it again.
 
 It deletes only what forge scaffolded or generated, compared token by token
 (comments and layout aside): a command, function or generated file you wrote or
-edited is listed instead. Through v1.63.0 it deleted a hand-written command in
+edited is listed instead. Through v1.64.0 it deleted a hand-written command in
 those three directories without saying so, when the command returned its
 `&cobra.Command{…}` directly or added only `Args`, `Aliases`, `Example`,
 `Hidden` or other help text. If you converted with one of those versions, check

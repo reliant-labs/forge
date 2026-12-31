@@ -319,6 +319,12 @@ func helmTemplate(ctx context.Context, spec HelmChartSpec) (string, error) {
 func runHelmTemplate(ctx context.Context, spec HelmChartSpec, args []string, attempts int) (out, stderr string, err error) {
 	var env []string // nil: this process's own
 	withList := ""   // what helm said when it ran with the list
+	var repoConfigDir string
+	defer func() {
+		if repoConfigDir != "" {
+			_ = os.RemoveAll(repoConfigDir)
+		}
+	}()
 	for attempt := 1; ; attempt++ {
 		cmd := exec.CommandContext(ctx, "helm", args...)
 		cmd.Env = env
@@ -334,7 +340,7 @@ func runHelmTemplate(ctx context.Context, spec HelmChartSpec, args []string, att
 			if terr != nil {
 				return "", stderr, err
 			}
-			defer func() { _ = os.RemoveAll(dir) }()
+			repoConfigDir = dir
 			// Helm reads a list that does not exist as an empty one.
 			env = append(os.Environ(), "HELM_REPOSITORY_CONFIG="+filepath.Join(dir, "repositories.yaml"))
 			withList = stderr

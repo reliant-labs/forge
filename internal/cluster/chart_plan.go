@@ -25,10 +25,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 	"k8s.io/apimachinery/pkg/api/resource"
 
+	"github.com/reliant-labs/forge/internal/phasehook"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -38,27 +40,66 @@ import (
 //
 // A chart it cannot observe is reported as unplanned rather than left out: the
 // plan must never read "this chart does not change" for one it could not read.
+//
+// Charts are observed chartPlanParallelism at a time; the plan lists them in
+// the order of specs, whichever finishes first.
 func PlanCharts(ctx context.Context, envContext string, specs []HelmChartSpec) release.ChartPlan {
+	plans := make([]release.ChartPlan, len(specs))
+	slots := make(chan struct{}, chartPlanParallelism)
+	var wg sync.WaitGroup
+	for i, spec := range specs {
+		slots <- struct{}{}
+		// The chart is the span's target, not its name: names are sent in the
+		// deploy trace, targets stay local. Its context is not handed on, since
+		// every chart's span has the same name to nest under.
+		_, span := phasehook.Start(ctx, "chart")
+		span.Target(spec.Name)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			plans[i] = observeChart(ctx, envContext, spec)
+			// A chart that could not be planned is a finding, not a failed phase.
+			span.End(nil)
+		}()
+	}
+	wg.Wait()
 	var out release.ChartPlan
-	for _, spec := range specs {
-		kctx := strings.TrimSpace(chartContext(envContext, spec))
-		if kctx == "" {
-			out.Unplanned = append(out.Unplanned, release.ChartUnplanned{Chart: spec.Name, Reason: "no kubectl context to read it from"})
-			continue
-		}
-		charts, err := renderSelectedCharts(ctx, []HelmChartSpec{spec})
+	for _, p := range plans {
+		out.Changes = append(out.Changes, p.Changes...)
+		out.Unplanned = append(out.Unplanned, p.Unplanned...)
+	}
+	return out
+}
+
+// chartPlanParallelism bounds the charts observed at once. A chart runs one
+// helm render or one kubectl read at a time, so this is also the most child
+// processes the plan keeps running, on a machine a deploy often shares with
+// builds.
+const chartPlanParallelism = 3
+
+// observeChart is what applying spec would change.
+func observeChart(ctx context.Context, envContext string, spec HelmChartSpec) (out release.ChartPlan) {
+	unplanned := func(reason string) {
+		out.Unplanned = append(out.Unplanned, release.ChartUnplanned{Chart: spec.Name, Reason: reason})
+	}
+	kctx := strings.TrimSpace(chartContext(envContext, spec))
+	if kctx == "" {
+		unplanned("no kubectl context to read it from")
+		return out
+	}
+	charts, err := renderSelectedCharts(ctx, []HelmChartSpec{spec})
+	if err != nil {
+		unplanned(err.Error())
+		return out
+	}
+	for _, rc := range charts {
+		changes, err := planChart(ctx, kctx, rc, kubectlChartReader{})
 		if err != nil {
-			out.Unplanned = append(out.Unplanned, release.ChartUnplanned{Chart: spec.Name, Reason: err.Error()})
+			unplanned(err.Error())
 			continue
 		}
-		for _, rc := range charts {
-			changes, err := planChart(ctx, kctx, rc, kubectlChartReader{})
-			if err != nil {
-				out.Unplanned = append(out.Unplanned, release.ChartUnplanned{Chart: spec.Name, Reason: err.Error()})
-				continue
-			}
-			out.Changes = append(out.Changes, changes...)
-		}
+		out.Changes = append(out.Changes, changes...)
 	}
 	return out
 }

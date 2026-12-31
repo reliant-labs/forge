@@ -273,6 +273,10 @@ func mergeOwned(existing, applied map[string]any, prevOwned []any) (merged map[s
 
 func runFakeKubectl(statePath string, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) >= 2 && args[0] == "--context" {
+		// One state per context: each is a cluster of its own.
+		if os.Getenv("FORGE_FAKE_CONTEXTS") != "" {
+			statePath += "." + args[1]
+		}
 		args = args[2:]
 	}
 	if len(args) == 0 {

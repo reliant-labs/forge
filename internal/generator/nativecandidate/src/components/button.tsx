@@ -37,9 +37,14 @@ export default function Button({ children, variant = "primary", size = "md", ful
   const palette = colors[useColorScheme() ?? "light"];
   const isDisabled = !!(disabled || isLoading);
   const indicator = variant === "primary" ? palette.primaryForeground : variant === "danger" ? palette.destructiveForeground : variant === "secondary" ? palette.mutedForeground : palette.foreground;
+  // Fade neither the primary label nor its fill when pressed: group opacity can
+  // reduce their contrast even if the resting palette meets 4.5:1.
+  const pressFeedback = variant === "primary"
+    ? { backgroundColor: palette.primaryPressed, borderColor: palette.primaryPressed }
+    : { opacity: 0.7 };
   return <Pressable {...rest} accessibilityRole={rest.accessibilityRole ?? "button"} accessibilityState={{ ...accessibilityState, disabled: isDisabled, busy: !!isLoading }} disabled={isDisabled}
     className={`flex-row items-center justify-center rounded-md border ${variants[variant]} ${sizes[size].container} ${fullWidth ? "self-stretch" : ""}`}
-    style={({ pressed }) => [pressed && !isDisabled && { opacity: 0.7 }, isDisabled && { opacity: 0.5 }, style]}>
+    style={({ pressed }) => [pressed && !isDisabled && pressFeedback, isDisabled && { opacity: 0.5 }, style]}>
     {isLoading ? <ActivityIndicator size="small" color={indicator} style={{ marginRight: 8 }} /> : null}
     {typeof children === "string" ? <Text className={`font-semibold ${sizes[size].label} ${labels[variant]}`} style={textStyle}>{children}</Text> : <View className="flex-row items-center">{children}</View>}
   </Pressable>;

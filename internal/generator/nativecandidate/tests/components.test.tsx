@@ -16,10 +16,9 @@ test("button preserves props and enforces actual disabled/busy state with press 
   const tree = render(<Button onPress={onPress} accessibilityLabel="Save record" accessibilityState={{ selected: true, disabled: false, busy: false }} isLoading>Save</Button>);
   const button = tree.root.findByType("Pressable" as any);
   expect(button.props).toMatchObject({ accessibilityLabel: "Save record", accessibilityRole: "button", disabled: true, accessibilityState: { selected: true, disabled: true, busy: true }, onPress });
-  expect(button.props.style({ pressed: true })).toContainEqual({ opacity: 0.5 });
-  expect(button.props.style({ pressed: true })).not.toContainEqual({ opacity: 0.7 });
-  const enabled = render(<Button>Save</Button>).root.findByType("Pressable" as any);
-  expect(enabled.props.style({ pressed: true })).toContainEqual({ opacity: 0.7 });
+  expect(button.props.style({ pressed: true }).filter(Boolean)).toEqual([{ opacity: 0.5 }]);
+  const secondary = render(<Button variant="secondary">Save</Button>).root.findByType("Pressable" as any);
+  expect(secondary.props.style({ pressed: true })).toContainEqual({ opacity: 0.7 });
 });
 
 test("input retains label, caller props, theme placeholder and scales without fixed height", () => {
@@ -42,15 +41,60 @@ function themeColor(scheme: "light" | "dark", token: string): string {
   return hex;
 }
 
-function luminance(hex: string): number {
+function rgb(hex: string): number[] {
+  if (!/^#[\da-f]{6}$/i.test(hex)) throw new Error(`Expected opaque sRGB hex, got ${hex}`);
+  return [1, 3, 5].map(start => parseInt(hex.slice(start, start + 2), 16) / 255);
+}
+
+function over(front: number[], back: number[], opacity: number): number[] {
+  return front.map((channel, index) => channel * opacity + back[index] * (1 - opacity));
+}
+
+function luminance(rgb: number[]): number {
   const weights = [0.2126, 0.7152, 0.0722];
   return weights.reduce((sum, weight, index) => {
-    const start = 1 + 2 * index;
-    const srgb = parseInt(hex.slice(start, start + 2), 16) / 255;
+    const srgb = rgb[index];
     const linear = srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
     return sum + weight * linear;
   }, 0);
 }
+
+function contrast(a: number[], b: number[]): number {
+  const x = luminance(a);
+  const y = luminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+function primaryAppearance(scheme: "light" | "dark", pressed: boolean) {
+  (globalThis as any).__scheme = scheme;
+  const tree = render(<Button>Continue</Button>);
+  const button = tree.root.findByType("Pressable" as any);
+  const label = tree.root.findByType("Text" as any);
+  const fillToken = button.props.className.match(/(?:^|\s)bg-([\w-]+)(?:\s|$)/)?.[1];
+  const labelToken = label.props.className.match(/(?:^|\s)text-([\w-]+-foreground)(?:\s|$)/)?.[1];
+  if (!fillToken || !labelToken) throw new Error("Missing primary button fill or label utility");
+  const { opacity = 1, backgroundColor } = Object.assign({}, ...button.props.style({ pressed }).filter(Boolean));
+  const surface = rgb(themeColor(scheme, "background"));
+  // Model translucent group compositing over the theme surface, not a native screenshot.
+  return {
+    fill: over(rgb(backgroundColor ?? themeColor(scheme, fillToken)), surface, opacity),
+    label: over(rgb(themeColor(scheme, labelToken)), surface, opacity),
+  };
+}
+
+test.each([
+  ["light", false], ["light", true], ["dark", false], ["dark", true],
+] as const)("primary button label meets 4.5:1 in %s appearance (pressed = %s)", (scheme, pressed) => {
+  const { label, fill } = primaryAppearance(scheme, pressed);
+  expect(contrast(label, fill)).toBeGreaterThanOrEqual(4.5);
+});
+
+test.each(["light", "dark"] as const)("primary button has a distinct pressed fill in %s appearance", scheme => {
+  const resting = primaryAppearance(scheme, false);
+  const pressed = primaryAppearance(scheme, true);
+  // Guard the intended palette change; this is not an accessibility standard for state differences.
+  expect(contrast(resting.fill, pressed.fill)).toBeGreaterThanOrEqual(1.25);
+});
 
 test.each([
   ["light", true], ["light", false], ["dark", true], ["dark", false],
@@ -63,9 +107,7 @@ test.each([
   expect(input.props.className.split(/\s+/)).toContain(`bg-${surface}`);
   // Source token contrast for editable placeholder text, not a native render claim.
   if (editable) {
-    const fg = luminance(placeholder);
-    const bg = luminance(themeColor(scheme, surface));
-    expect((Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(rgb(placeholder), rgb(themeColor(scheme, surface)))).toBeGreaterThanOrEqual(4.5);
   }
   const overridden = render(<Input label="Name" placeholder="Enter a name" editable={editable} placeholderTextColor="#00ff00" />).root.findByType("TextInput" as any);
   expect(overridden.props).toMatchObject({ placeholderTextColor: "#00ff00", accessibilityLabel: "Name" });

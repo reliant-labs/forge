@@ -1568,9 +1568,12 @@ func (s *hostedStore) HeldVersions(ctx context.Context, want map[string]struct{}
 // PromotedReleases reads the releases of want that were ever promoted to env,
 // through every page of them, not List's newest 500.
 //
-// It resolves a version as Get does: this project's release, else the one cut
-// before releases carried a project (project ""), which the listing includes.
-// A release it cannot decode is left out, so Get reports why.
+// A version can name two releases: this project's, and one cut before releases
+// carried a project (project ""), which the listing includes. With both
+// promoted to env, this project's is answered, as Get answers it. With only
+// the older one promoted, that one is: it is what env applied, where Get, which
+// knows no env, answers this project's. A release that cannot be decoded is
+// left out, so Get reports why.
 func (s *hostedStore) PromotedReleases(ctx context.Context, env string, want map[string]bool) (map[string]*release.Release, error) {
 	id, err := s.envID(ctx, env)
 	if err != nil {

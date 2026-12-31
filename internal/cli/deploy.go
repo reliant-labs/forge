@@ -750,6 +750,12 @@ func dispatchDeployCmd(ctx context.Context, envName string, f deployCmdFlags) (e
 	// out.
 	run.openLog(session)
 	defer func() { run.finish(ctx, err, attempt) }()
+	kclEvals := kclEvalCacheFrom(ctx)
+	defer func() {
+		if line := kclEvals.summary(); line != "" && run != nil {
+			run.note("[deploy] " + line + "\n")
+		}
+	}()
 	if err := refuseDeployRenderOptions(envName, f.renderOptions); err != nil {
 		return err
 	}
@@ -1681,6 +1687,13 @@ func runDeploy(ctx context.Context, envName string, opts deployOptions) error { 
 		if err := refuseFluxDeliveryApply(envName, fullEntities); err != nil {
 			return err
 		}
+	}
+
+	// A policy or component this env declares and nothing runs: the deploy
+	// succeeds without it, so it says so. Not in the pre-write preflight,
+	// which the deploy itself follows.
+	if !opts.preflightOnly {
+		writeComponentImageWarnings(os.Stderr, fullEntities)
 	}
 
 	// Loud-by-default namespace mismatch guard: when KCL env_vars hardcode

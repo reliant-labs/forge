@@ -298,7 +298,8 @@ _query_component_objects = lambda b: Bundle -> [any] {
     _c = _query_component(b)
     _env = labels_lib.env_value(b.env)
     assert b.project and _env, "data_access.component needs Bundle.project and an env: a caller's token is minted for forge-query:<project>/<env>"
-    assert _c.image, "data_access.component: this forge release pins no forge-query image yet. Set image = \"<registry>/forge-query@sha256:...\" on the forge.QueryComponent"
+    _image = _c.image or FORGE_QUERY_IMAGE
+    assert _image, "data_access.component: this forge release pins no forge-query image yet. Set image = \"<registry>/forge-query@sha256:...\" on the forge.QueryComponent"
     _place = _query_placement(b)
     _ns = _place.namespace
     _labels = {
@@ -366,7 +367,7 @@ _query_component_objects = lambda b: Bundle -> [any] {
                         securityContext = {runAsNonRoot = True, runAsUser = 65532, runAsGroup = 65532, seccompProfile.type = "RuntimeDefault"}
                         containers = [{
                             name = _QUERY_NAME
-                            image = _c.image
+                            image = _image
                             args = ["serve"]
                             env = [{name = "POD_NAMESPACE", valueFrom.fieldRef.fieldPath = "metadata.namespace"}]
                             ports = [{name = "https", containerPort = _QUERY_PORT}]
@@ -427,5 +428,5 @@ _query_component_objects = lambda b: Bundle -> [any] {
             _proxy_rule
         ], _query_binding_subject(s)) for m, s in _c.members], []) \
         + sum([_bound("${_QUERY_NAME}-delegate-proxy-${i}", [_proxy_rule], _query_binding_subject(s)) for i, s in _c.delegates], []) \
-        + _query_ensure_objects(b, _ns, _labels, _c.image)
+        + _query_ensure_objects(b, _ns, _labels, _image)
 }

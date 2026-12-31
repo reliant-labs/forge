@@ -21,6 +21,39 @@ with the setup to add by hand; other Compose customizations are preserved.`,
 		tier2:      true,
 		rewrite:    rewriteClickStackBootstrapTimeout,
 	})
+	registerTemplateFix(templateFix{
+		name:    "clickstack-supervisor-check",
+		version: releasekey.Next,
+		short:   "Stop the local ClickStack from starting a second collector supervisor beside the running one",
+		long: `Correct the check an edited docker-compose.yml's ClickStack wrapper makes
+before it starts the collector supervisor again: "pgrep -x opampsupervisor" never
+finds the running one. An edited check is listed with the line to change by hand;
+other Compose customizations are preserved.`,
+		candidates: globCandidates("docker-compose.yml"),
+		ready:      templateContains(templates.ProjectTemplates(), "docker-compose.yml.tmpl", clickStackSupervisorCheck),
+		tier2:      true,
+		rewrite:    rewriteClickStackSupervisorCheck,
+	})
+}
+
+const clickStackSupervisorCheckOld = "            if ! pgrep -x opampsupervisor >/dev/null; then\n"
+
+const clickStackSupervisorCheck = `            # Matched by full path from the start of the command line, the
+            # entrypoint that seeds the schema first included: busybox's
+            # ` + "`pgrep -x`" + ` compares the whole path, so the bare name never
+            # matches and every pass starts a second supervisor.
+            if ! pgrep -f '^(/bin/sh )?(/otel-entrypoint.sh )?/usr/local/bin/opampsupervisor' >/dev/null; then
+`
+
+func rewriteClickStackSupervisorCheck(_ string, src []byte) (out []byte, note, next string) {
+	s := string(src)
+	if strings.Count(s, clickStackSupervisorCheckOld) == 1 {
+		return []byte(strings.Replace(s, clickStackSupervisorCheckOld, clickStackSupervisorCheck, 1)), "find the running ClickStack collector supervisor by its full path", ""
+	}
+	if strings.Contains(s, "pgrep -x opampsupervisor") {
+		return nil, "", "`pgrep -x opampsupervisor` never finds the running supervisor; ask for it by its full path instead:\n" + clickStackSupervisorCheck
+	}
+	return nil, "", ""
 }
 
 const clickStackBootstrapAnchor = "        FORGE_BIND\n        (\n          until curl -fs http://localhost:8000/health"

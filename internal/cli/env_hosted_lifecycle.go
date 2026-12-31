@@ -779,7 +779,7 @@ An env that is not hosted is refused.`)
 }
 
 func newEnvDeleteCmd() *cobra.Command {
-	var yes, keepData bool
+	var yes, keepData, codeStdin bool
 	var token, endpoint, id string
 	cmd := &cobra.Command{
 		Use:   "delete <environment> | --id <environment-id>",
@@ -818,6 +818,13 @@ Before asking for confirmation it shows what will be deleted: the env's id,
 project, control plane, deployments and bound custom domains. The control
 plane refuses to delete an env while a custom domain is bound to it.
 
+A control plane may ask for more before it deletes a PROTECTED env: an org owner
+or admin, signed in as themselves, with a one-time code it emails them. forge
+asks for that code here. With no terminal (or CI=1) it says where the code went
+and exits 9; re-run with the code on stdin, never in the command itself:
+
+  forge env delete prod --yes --code-stdin < /secure/code
+
 Only hosted environments: for a local stack use ` + "`forge env down`" + `, which never
 deletes anything on a control plane and which this command never uses.`,
 		Args: cobra.RangeArgs(0, 1),
@@ -834,6 +841,16 @@ deletes anything on a control plane and which this command never uses.`,
 			subject := env
 			if subject == "" {
 				subject = id
+			}
+			var code string
+			if codeStdin {
+				if !yes {
+					return errors.New("--code-stdin requires --yes, so that stdin is reserved for the code")
+				}
+				var err error
+				if code, err = readStepUpCode(lifecycleStdin); err != nil || code == "" {
+					return errors.New("could not read a code from stdin\nfix: supply the emailed code on one line with --code-stdin")
+				}
 			}
 			// Fail fast, before any network: a non-interactive run without
 			// --yes must never hang on a prompt.
@@ -854,12 +871,21 @@ deletes anything on a control plane and which this command never uses.`,
 			if t.Name != "" {
 				env = t.Name
 			}
+			retry := "env delete " + env
+			if id != "" {
+				retry = "env delete --id " + id
+			}
+			if endpoint != "" {
+				retry += " --endpoint " + endpoint
+			}
 			return runEnvDelete(cmd.Context(), t.Client, t.EnvironmentID, env,
-				envDeleteOptions{Yes: yes, KeepData: keepData, Project: t.Project, Endpoint: t.Endpoint, Claimable: t.Claimable}, lifecycleStdin, cmd.OutOrStdout())
+				envDeleteOptions{Yes: yes, KeepData: keepData, Project: t.Project, Endpoint: t.Endpoint, Claimable: t.Claimable,
+					Code: code, Interactive: lifecycleInteractive(), Retry: retry}, lifecycleStdin, cmd.OutOrStdout())
 		},
 	}
 	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm the deletion without the typed-name prompt (required when non-interactive)")
 	cmd.Flags().BoolVar(&keepData, "keep-data", false, "Keep the environment's managed databases (retained, still billed as storage) instead of destroying them")
+	cmd.Flags().BoolVar(&codeStdin, "code-stdin", false, "Read the emailed one-time code for a protected environment from stdin (requires --yes)")
 	cmd.Flags().StringVar(&token, "token", "", "Credential to use, ahead of the env var and the credentials file")
 	cmd.Flags().StringVar(&endpoint, "endpoint", "", "Control plane holding an env that is no longer declared under deploy/kcl/: one this project is bound to (.forge/hosted-projects.json) or Reliant cloud; https, or http to localhost only (default: the one this project is bound to)")
 	cmd.Flags().StringVar(&id, "id", "", "Delete the hosted environment with this control-plane id (an env no longer declared under deploy/kcl/); a name given beside it must match")
@@ -943,6 +969,12 @@ type envDeleteOptions struct {
 	// Claimable is lifecycleTarget.Claimable: the delete runs on the
 	// anonymous credential of an unclaimed deploy.
 	Claimable bool
+	// Code is the emailed code for a protected env, when the run was given
+	// it; Interactive says whether forge may ask for it. Retry is the command
+	// that asks for this delete again ("env delete prod"); "" names the env.
+	Code        string
+	Interactive bool
+	Retry       string
 }
 
 func runEnvDelete(ctx context.Context, c cloudCaller, envID, env string, opts envDeleteOptions, in io.Reader, out io.Writer) error {
@@ -976,7 +1008,8 @@ func runEnvDelete(ctx context.Context, c cloudCaller, envID, env string, opts en
 	if opts.KeepData {
 		req["keepData"] = true
 	}
-	if err := c.Call(ctx, procDeleteEnvironment, req, &struct{}{}); err != nil {
+	del := func() error { return c.Call(ctx, procDeleteEnvironment, req, &struct{}{}) }
+	if err := deleteEnvWithStepUp(ctx, c, envID, env, opts, ds, in, out, del); err != nil {
 		return fmt.Errorf("forge env delete %s: %w", env, err)
 	}
 	// The control plane records the teardown and its converger performs it,

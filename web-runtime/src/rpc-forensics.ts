@@ -20,6 +20,9 @@
 //   string named like an id           the value, cut to MAX_VALUE_CHARS
 //     (`id`, `ids`, `uuid`, `*_id`, `*_ids`, `*_uuid`, `*Id`, `*ID`,
 //     `*Ids`, `*IDs`, `*Uuid`, `*UUID`)
+//   ...whose value looks like personal "[len=N]": an email in `customer_id`, an
+//     data or a credential            IP address, a token, any unbroken run of
+//     (looksPersonal)                 40 or more characters
 //   ...whose name also names a secret "[len=N]": `session_id`, `apiKeyId`,
 //                                     `otp_id` are credentials, not handles
 //   any other string                  "[len=N]": its length only
@@ -72,6 +75,8 @@ import {
   type ReflectMap,
   type ReflectMessage,
 } from "@bufbuild/protobuf/reflect";
+
+import { redactSecrets } from "./track.js";
 
 /** Attribute values a span event accepts. */
 export type ForensicsValue = string | number | boolean;
@@ -274,6 +279,46 @@ function recordsIdValue(name: string): boolean {
   return isIdShaped(name) && !isSecretNamed(name);
 }
 
+// How much of an id value looksPersonal reads: any address that starts in the
+// MAX_VALUE_CHARS that are kept (64 of local part, 255 of domain) ends in it.
+const SCAN_CHARS = 512;
+
+// An email address, its domain in any script. Letters outside ASCII are a
+// plain range, not `\p{L}`: Hermes (React Native) may not parse a property
+// escape, and a regex literal it cannot parse breaks the whole bundle.
+const EMAIL_RE =
+  /[^\s@<>()"',;:][<>()"',;:]*@(?:[A-Za-z0-9\u0080-\uffff-]+\.)+(?:xn--|[A-Za-z\u0080-\uffff]{2})/;
+const IPV4_RE =
+  /\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b/;
+
+function isIPv6(value: string): boolean {
+  const halves = value.replace(/^\[|\]$/g, "").split("::");
+  if (halves.length > 2) {
+    return false;
+  }
+  const groups = halves.flatMap((h) => (h === "" ? [] : h.split(":")));
+  return (
+    groups.every((g) => /^[0-9a-f]{1,4}$/i.test(g)) &&
+    (halves.length === 2 ? groups.length < 8 : groups.length === 8)
+  );
+}
+
+/**
+ * Whether an id field's value is something other than an id: an email, an IP
+ * address or a credential (redactSecrets' shapes, any unbroken run of 40 or
+ * more characters among them). The server's rule is ForensicIDValue in
+ * pkg/observe, tested against the same table.
+ */
+function looksPersonal(value: string): boolean {
+  const head = value.slice(0, SCAN_CHARS);
+  return (
+    EMAIL_RE.test(head) ||
+    IPV4_RE.test(head) ||
+    isIPv6(head) ||
+    redactSecrets(head) !== head
+  );
+}
+
 /**
  * classifyRequest returns the forensics attributes of a request message under
  * the rules in the header, keyed `forensics.arg.<path>`. Never throws: a
@@ -379,7 +424,7 @@ function classifyLeaf(
   switch (field.scalar) {
     case ScalarType.STRING: {
       const s = String(value);
-      return recordsIdValue(field.name)
+      return recordsIdValue(field.name) && !looksPersonal(s)
         ? s.slice(0, MAX_VALUE_CHARS)
         : `[len=${s.length}]`;
     }

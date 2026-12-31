@@ -17,16 +17,18 @@
 //     compose.go), graph_gen.go holding exactly what those roots reach
 //     (outOfMixedReach), and roots_gen.go's command per root once the command
 //     tree declares runRoot;
-//   - routes_gen.go holds the route sets of every service, reached or not. It
+//   - routes_gen.go holds the route sets and services those roots reach, or
+//     owned internal/app code names, and is not written when there are none. It
 //     declares nothing the legacy mount surface does: no Inventory, and its
 //     MountOptions is RouteOptions until the project converts;
 //   - no default Server root is generated: the legacy server is the server;
 //   - a root may reach nothing that builds the legacy composition
-//     (validateMixedReach), so no command constructs both.
+//     (validateMixedReach), so no command constructs both;
+//   - deploy/kcl's ROOTS and the config package's roots_gen.go hold the
+//     adopted roots alone. A workload bound to one gets the env it reaches;
+//     a workload on a legacy command keeps the env it had.
 //
-// Not yet projected for adopted roots: deploy/kcl's ROOTS and
-// pkg/config/roots_gen.go (a workload keeps the legacy env until the
-// project is in graph mode). The last step is `forge fix composition-graph`.
+// The last step is `forge fix composition-graph`.
 
 package codegen
 
@@ -36,6 +38,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -422,4 +425,95 @@ func namesLegacyComposition(fd *ast.FuncDecl) string {
 		return found == ""
 	})
 	return found
+}
+
+// namedRoutes is the route-set nodes, and the services mounted through
+// RouteOptions, that the project's own internal/app code names.
+func (m *graphModel) namedRoutes(projectDir string) (map[string]bool, error) {
+	routes := map[string]string{}
+	for _, av := range m.routesView.Audiences {
+		routes[av.Name], routes[av.Name+"Deps"], routes["New"+av.Name] = av.Name, av.Name, av.Name
+	}
+	mounts := map[string]string{}
+	fields := map[string]string{}
+	for _, sv := range m.routesView.Services {
+		mounts["Mount"+sv.FieldName] = m.compNode[sv.FieldName].Name
+		fields[sv.FieldName] = m.compNode[sv.FieldName].Name
+	}
+	sources := map[string][]byte{MixedComposeFile: []byte(m.compose)}
+	appDir := filepath.Join(projectDir, "internal", "app")
+	entries, err := os.ReadDir(appDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		n := e.Name()
+		if e.IsDir() || !strings.HasSuffix(n, ".go") || strings.HasSuffix(n, "_gen.go") || n == MixedComposeFile {
+			continue
+		}
+		if sources[n], err = os.ReadFile(filepath.Join(appDir, n)); err != nil {
+			return nil, err
+		}
+	}
+	named := map[string]bool{}
+	var mounted []string
+	usesOptions := false
+	for n, src := range sources {
+		file, err := parser.ParseFile(token.NewFileSet(), n, src, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, fmt.Errorf("parse internal/app/%s: %w", n, err)
+		}
+		ast.Inspect(file, func(x ast.Node) bool {
+			// Options fields also retain their service, without a mount call.
+			var field string
+			switch x := x.(type) {
+			case *ast.SelectorExpr:
+				field = x.Sel.Name
+			case *ast.KeyValueExpr:
+				if id, ok := x.Key.(*ast.Ident); ok {
+					field = id.Name
+				}
+			}
+			if c, ok := fields[field]; ok {
+				mounted = append(mounted, c)
+			}
+			id, ok := x.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			if r, ok := routes[id.Name]; ok {
+				named[r] = true
+			}
+			if c, ok := mounts[id.Name]; ok {
+				mounted = append(mounted, c)
+			}
+			usesOptions = usesOptions || id.Name == m.routesView.OptionsType()
+			return true
+		})
+	}
+	// Options can be declared in one file and mounted through in another.
+	// Loading may lack types on the first generate, so conservatively keep
+	// every named mount when the package uses graph options, even if a mount
+	// might belong to the legacy surface.
+	if usesOptions {
+		named[m.routesView.OptionsType()] = true
+		for _, c := range mounted {
+			named[c] = true
+		}
+	}
+	return named, nil
+}
+
+// unreachedMethodWarnings names the constructor methods left in
+// MixedComposeFile for nodes no adopted root reaches any more. The graph has
+// no accessors for what those nodes use, so such a method may not compile.
+func (m *graphModel) unreachedMethodWarnings() []string {
+	var out []string
+	for _, x := range composeMethodNames(m.compose) {
+		if _, ok := m.unbuilt[x]; ok {
+			out = append(out, fmt.Sprintf("internal/app/%s: new%s constructs a node no adopted root reaches — delete the method (generate writes it again when a root reaches the node)", MixedComposeFile, x))
+		}
+	}
+	sort.Strings(out)
+	return out
 }

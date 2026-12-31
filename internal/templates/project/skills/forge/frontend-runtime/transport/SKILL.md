@@ -107,7 +107,9 @@ not (`pin`, `userPIN`, `cvv2`, `security_code`; not `spinner`, `shipping`,
 a quantity and keeps its value (`max_tokens`, `session_count`,
 `num_sessions`); a trailing `num` is not (`pin_num` records its digit count),
 nor is an id-shaped secret name (`max_session_id` records its digit count),
-and a string named like a quantity still records its length. `uuid`, `*_uuid` and `*Uuid` are id-shaped like `id`. A secret-named
+and a string named like a quantity still records its length. `uuid`, `*_uuid` and `*Uuid` are id-shaped like `id`. An id whose value looks
+like an email, an IP address or a credential (any unbroken run of 40 or more
+characters included) is `"[len=N]"` too. A secret-named
 bool or enum keeps its value (`mfa_enabled`). The
 server records the same names the same way. Every other string and
 bytes as `"[len=N]"`; repeated and map fields as `"[count=N]"`; times

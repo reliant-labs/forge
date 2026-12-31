@@ -87,6 +87,19 @@ func TestClaimableDeploy_OutputIsQuietAndLeavesDockerConfigAlone(t *testing.T) {
 	// depend on test order (a focused run prints it; CI's shard may not).
 	const portNote = "[devstack] env \"prod\" declares no local cluster or host process: allocate_port resolves to its base port and no port block is claimed\n"
 	remaining = strings.Replace(remaining, portNote, "", 1)
+	// The fixture has no lockfile, so its site gets no SBOM, and an anonymous
+	// cut says so because the env's provenance_sbom refuses such a release
+	// (d64234a9f). Require that one line and budget it separately too.
+	var sbomNotes int
+	for _, line := range strings.SplitAfter(remaining, "\n") {
+		if strings.HasPrefix(line, "[build] warning: release ") && strings.Contains(line, " has no SBOM for ") {
+			remaining = strings.Replace(remaining, line, "", 1)
+			sbomNotes++
+		}
+	}
+	if sbomNotes != 1 {
+		t.Errorf("want exactly one no-SBOM warning, got %d:\n%s", sbomNotes, all)
+	}
 	// Every writing deploy ends with its phase table (deploy_record.go),
 	// asked for by the owner so a slow deploy says where its time went.
 	// Require it, and budget it separately like the origin note: it lists

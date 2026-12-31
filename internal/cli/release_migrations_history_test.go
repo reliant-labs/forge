@@ -88,17 +88,21 @@ func historyOneByOne(t *testing.T, projectDir, env string, ledger envLedger) (ap
 
 // The history is read in pages: how many calls it takes depends on the pages,
 // not on the releases, and it is what a Get per release gives, whatever the
-// pages leave out.
+// pages leave out. The one difference is a version two releases hold of which
+// prod applied only the older: Get cannot tell, the pages can.
 func TestAppliedMigrationHistoryReadsPages(t *testing.T) {
 	// twice is a version both this project and the pre-project namespace hold,
 	// each promoted; Get answers the project's.
+	legacy := migrationManifestOf("20240101000000_legacy.up.sql")
+	addLegacy := func(fake *fakeDeployService, age time.Duration) {
+		fake.legacyReleases = map[string]wireRelease{"v0149": {
+			ID: "rel-legacy", Version: "v0149", CreatedAt: fake.releases["v0149"].CreatedAt.Add(-age), Artifacts: []wireArtifact{}, RecordOnly: true,
+			Migrations: legacy,
+		}}
+	}
 	twice := func(age time.Duration) func(*fakeDeployService) {
 		return func(fake *fakeDeployService) {
-			own := fake.releases["v0149"]
-			fake.legacyReleases = map[string]wireRelease{"v0149": {
-				ID: "rel-legacy", Version: "v0149", CreatedAt: own.CreatedAt.Add(-age), Artifacts: []wireArtifact{}, RecordOnly: true,
-				Migrations: migrationManifestOf("20240101000000_legacy.up.sql"),
-			}}
+			addLegacy(fake, age)
 			promoteSeeded(fake, "v0149", "rel-legacy")
 		}
 	}
@@ -107,6 +111,9 @@ func TestAppliedMigrationHistoryReadsPages(t *testing.T) {
 		releases    int
 		change      func(*fakeDeployService)
 		pages, gets int
+		// newest, when set, is the manifest the newest release must have where
+		// a Get per release gives another.
+		newest *release.MigrationManifest
 	}{
 		{name: "150 releases", releases: 150, pages: 2},
 		{name: "650 releases, past List's newest 500", releases: 650, pages: 7},
@@ -120,6 +127,11 @@ func TestAppliedMigrationHistoryReadsPages(t *testing.T) {
 			}},
 		{name: "one version in the project and before projects, the project's newer", releases: 150, pages: 2, change: twice(time.Hour)},
 		{name: "one version in the project and before projects, the project's older", releases: 150, pages: 2, change: twice(-time.Hour)},
+		{name: "one version in the project and before projects, only the older release promoted", releases: 150, pages: 2, newest: legacy,
+			change: func(fake *fakeDeployService) {
+				addLegacy(fake, time.Hour)
+				fake.promotions[historyEnvID][149].ReleaseID = "rel-legacy"
+			}},
 		{name: "pages that cannot be read", releases: 150, pages: 0, gets: 150,
 			change: func(fake *fakeDeployService) { fake.failListReleases = true }},
 	} {
@@ -144,8 +156,14 @@ func TestAppliedMigrationHistoryReadsPages(t *testing.T) {
 				t.Errorf("made %d GetRelease calls, want %d", got, tc.gets)
 			}
 			wantApplied, wantUnrecorded := historyOneByOne(t, dir, "prod", ledger)
+			if tc.newest != nil {
+				if wantApplied[0].Release != "v0149" || reflect.DeepEqual(wantApplied[0].Manifest, *tc.newest) {
+					t.Fatalf("a Get of v0149 answers the promoted release, so this case proves nothing")
+				}
+				wantApplied[0].Manifest = *tc.newest
+			}
 			if !reflect.DeepEqual(applied, wantApplied) {
-				t.Errorf("applied (%d) differs from a Get per release (%d)", len(applied), len(wantApplied))
+				t.Errorf("applied (%d releases) is not what prod applied (%d)", len(applied), len(wantApplied))
 			}
 			if !reflect.DeepEqual(unrecorded, wantUnrecorded) {
 				t.Errorf("unrecorded = %v, want %v", unrecorded, wantUnrecorded)

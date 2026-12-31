@@ -153,7 +153,7 @@ each argument, classified at GENERATION time, deny by default:
 |---|---|
 | ints, uints, floats, bools (and local named types over them) | the value — except a number with a secret name (below: `pin`, `cvv`, `security_code`, `sessionID`) that is not a quantity, ID-shaped or not: `[len=N]`, its digit count |
 | `time.Time`, `time.Duration`, proto `Timestamp` / `Duration` | `[type=Time]`, `[type=Duration]`, `[type=Timestamp]` — never the value: an exact time in a request is user content |
-| a string named like an ID (`id`, `ids`, `uuid`, `*ID`, `*Id`, `*IDs`, `*_id`, `*_uuid`, `*Uuid`, `*UUID`) — unless the name is secret | the value, at most 128 bytes |
+| a string named like an ID (`id`, `ids`, `uuid`, `*ID`, `*Id`, `*IDs`, `*_id`, `*_uuid`, `*Uuid`, `*UUID`) — unless the name is secret | the value, at most 128 bytes; `[len=N]` when the value looks like an email, an IP address or a credential (`observe.ForensicIDValue`), an unbroken run of 40 or more characters included: a SHA-256 cannot be told from a token |
 | any other string, `[]byte` | `[len=42]` — the length only |
 | a slice, array, map or variadic | `[count=3]` — the element count only |
 | a pointer to a proto message from a `gen/` import (or a protobuf well-known type) | dotted field paths, `forensics.arg.<param>.<field>`, under the same rules by field name, 3 levels deep (deeper: `[message]`); a `[debug_redact = true]` field is never read and leaves no key |
@@ -183,6 +183,9 @@ parameter.
 
 The encoding is the browser runtime's (`@reliantlabs/forge-web-runtime`), so a
 failed RPC's client-side and server-side forensics read the same way.
+
+Read them with `forge obs trace <trace-id> <env>`: a line under the span, and
+`forensics{}` on `errors[]` and the tree in `--json`.
 
 At most 32 arguments/fields per event (`forensics.truncated=true` beyond),
 and at most 5 events per op per process, then one a minute. The capture runs

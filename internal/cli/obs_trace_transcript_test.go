@@ -382,6 +382,33 @@ func TestObsTraceTranscript(t *testing.T) {
 	}
 }
 
+// A transcript is metadata only: the arguments a tool call's span recorded
+// (the span tree's forensics) never reach it, as text or as transcript{}.
+func TestObsTraceTranscriptLeavesOutRecordedArguments(t *testing.T) {
+	res, err := genaiTraceBackend{start: obsNow}.Trace(context.Background(), obsbackend.TraceRequest{TraceID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encode := func() string {
+		b, err := json.Marshal(buildTranscript(res.Spans, obsNow))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	before := encode()
+	for i := range res.Spans {
+		res.Spans[i].Events = append(res.Spans[i].Events, obsbackend.SpanEvent{Name: "forge.forensics",
+			Attributes: map[string]string{"forensics.reason": "error", "forensics.arg.orderID": "ord_1042"}})
+	}
+	if obsbackend.SpanForensics(res.Spans[0]) == nil {
+		t.Fatal("the spans carry no forensics; the case exercises nothing")
+	}
+	if after := encode(); after != before {
+		t.Errorf("recorded arguments changed the transcript:\n%s\nwas\n%s", after, before)
+	}
+}
+
 // A transcript of a truncated read says so: steps past the read are missing.
 func TestObsTraceTranscriptSaysWhenTheReadWasTruncated(t *testing.T) {
 	start := obsNow.Add(-10 * time.Minute)

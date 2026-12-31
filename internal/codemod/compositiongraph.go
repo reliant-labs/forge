@@ -378,15 +378,20 @@ func declName(d ast.Decl) string {
 		}
 		return x.Name.Name
 	case *ast.GenDecl:
+		// Every name of a group: one is no stand-in for the rest.
+		var names []string
 		for _, s := range x.Specs {
 			switch sp := s.(type) {
 			case *ast.TypeSpec:
-				return "type " + sp.Name.Name
+				names = append(names, sp.Name.Name)
 			case *ast.ValueSpec:
-				if len(sp.Names) > 0 {
-					return x.Tok.String() + " " + sp.Names[0].Name
+				for _, n := range sp.Names {
+					names = append(names, n.Name)
 				}
 			}
+		}
+		if len(names) > 0 {
+			return x.Tok.String() + " " + strings.Join(names, ", ")
 		}
 	}
 	return "declaration"
@@ -414,14 +419,23 @@ func (p *cgPlan) planProviders() {
 			p.block(f, fld.Pos(), "Infra embeds %s: make what it provides a provider func in providers.go", exprString(f, fld.Type))
 		}
 	}
-	stock := map[string]bool{"type Infra": true, "(Infra).DefaultClient": true, "(Infra).transport": true, "OpenInfra": true, "openDatabase": true}
+	p.blockSideEffects(f)
 	for _, d := range f.ast.Decls {
-		if isImports(d) || blankVar(d) || stock[declName(d)] {
+		if isImports(d) || blankVar(d) || declName(d) == "type Infra" {
+			continue
+		}
+		if forms, ok := stockProviders[declName(d)]; ok {
+			if declName(d) == "OpenInfra" && !stockOpenInfraParams(d.(*ast.FuncDecl)) {
+				continue // blocked below
+			}
+			if !isForm(code(f, d), forms...) {
+				p.block(f, d.Pos(), "%s is not as forge scaffolded it, and %s is re-scaffolded for the graph: make what you added a provider (`func New<X>(<X>Deps) (T, error)`) in a file of its own in internal/app, and restore the rest", declName(d), f.rel)
+			}
 			continue
 		}
 		p.block(f, d.Pos(), "%s: %s is re-scaffolded for the graph, so this declaration needs a file of its own in internal/app first (a provider, if it opens something: `func New<X>(<X>Deps) (T, error)`)", declName(d), f.rel)
 	}
-	if _, fd := p.findFunc("OpenInfra", false); fd != nil && (fd.Type.Params.NumFields() != 3 || hasVariadic(fd)) {
+	if _, fd := p.findFunc("OpenInfra", false); fd != nil && !stockOpenInfraParams(fd) {
 		p.block(f, fd.Pos(), "OpenInfra takes options (%s): what each option switches on is a component a root reaches or not — declare roots, and make what the option guarded a provider only those roots reach", exprString(f, fd.Type.Params))
 	}
 	p.remove(f.rel, f.rel == "internal/app/providers.go")
@@ -439,6 +453,10 @@ func upperFirst(s string) string {
 		return s
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+func stockOpenInfraParams(fd *ast.FuncDecl) bool {
+	return fd.Type.Params.NumFields() == 3 && !hasVariadic(fd)
 }
 
 func hasVariadic(fd *ast.FuncDecl) bool {
@@ -533,9 +551,12 @@ func (p *cgPlan) planCompose() {
 		carried = append(carried, exprString0(f, d))
 	}
 
+	p.blockSideEffects(f)
+
 	conventional := len(carried) == 0
 	for _, n := range nodes {
-		conventional = conventional && n.conventional
+		// A constructor or a wrapper the author chose is carried over.
+		conventional = conventional && n.conventional && n.ctor == "New" && n.wrap == ""
 	}
 	if conventional {
 		p.remove(f.rel, f.rel == "internal/app/compose.go")
@@ -598,8 +619,8 @@ func (p *cgPlan) readConstructions(f *cgFile, fd *ast.FuncDecl, infraName, compN
 				n.fallible = true
 				pending[local.Name] = n
 				if i+1 < len(list) {
-					if _, isIf := list[i+1].(*ast.IfStmt); isIf {
-						i++ // the `if err != nil { return … }` guard
+					if stockGuard(list[i+1], f) {
+						i++
 					}
 				}
 				continue
@@ -934,57 +955,25 @@ func (p *cgPlan) planLifecycle() {
 			return
 		}
 	}
+	p.blockSideEffects(f)
 	for _, d := range f.ast.Decls {
 		if isImports(d) || blankVar(d) {
 			continue
 		}
 		name := declName(d)
-		switch name {
-		case "type OperatorEntry", "type operatorMarker", "(operatorMarker).Name", "(OperatorEntry).Marker",
-			"(Components).AllWorkers", "(Components).AllOperators", "HasOperators":
-			continue
-		case "RunOperators":
+		if name == "RunOperators" {
+			before := len(p.blocked)
 			p.checkRunOperators(f, d.(*ast.FuncDecl))
-			continue
+			if len(p.blocked) > before {
+				continue
+			}
 		}
-		fd, ok := d.(*ast.FuncDecl)
-		if ok && recvType(fd) == "Components" && strings.HasPrefix(fd.Name.Name, "Worker") && isWrapWorker(fd) {
-			continue
-		}
-		if ok && recvType(fd) == "Components" && strings.HasPrefix(fd.Name.Name, "Operator") && isOperatorEntry(fd) {
+		if stockLifecycle(f, d) {
 			continue
 		}
 		p.block(f, d.Pos(), "%s is supervision forge did not scaffold (a lease, a wrapper, a custom accessor): the graph supervises each worker node from its own Run/Drain/Close — make the wrapper a component of its own (`type LeasedX struct{…}` with Run) a root reaches", name)
 	}
 	p.remove(f.rel, false)
-}
-
-func isWrapWorker(fd *ast.FuncDecl) bool {
-	if fd.Body == nil || len(fd.Body.List) != 1 {
-		return false
-	}
-	ret, ok := fd.Body.List[0].(*ast.ReturnStmt)
-	if !ok || len(ret.Results) != 1 {
-		return false
-	}
-	c, ok := ret.Results[0].(*ast.CallExpr)
-	if !ok || len(c.Args) != 2 {
-		return false
-	}
-	sel, ok := c.Fun.(*ast.SelectorExpr)
-	return ok && sel.Sel.Name == "WrapWorker"
-}
-
-func isOperatorEntry(fd *ast.FuncDecl) bool {
-	if fd.Body == nil || len(fd.Body.List) != 1 {
-		return false
-	}
-	ret, ok := fd.Body.List[0].(*ast.ReturnStmt)
-	if !ok || len(ret.Results) != 1 {
-		return false
-	}
-	cl, ok := ret.Results[0].(*ast.CompositeLit)
-	return ok && isIdent(cl.Type, "OperatorEntry") && len(cl.Elts) == 3
 }
 
 func (p *cgPlan) checkRunOperators(f *cgFile, fd *ast.FuncDecl) {

@@ -121,9 +121,7 @@ type Forensics struct {
 }
 
 // forensicShape matches recorder shapes, and forensicEnumName proto enum
-// names. Past 40 characters both can look like a long opaque run. Historical
-// ID values can mimic either, so exempt them only from that heuristic, never
-// from the email, IP or credential checks.
+// names. Past 40 characters both can look like a long opaque run.
 var (
 	forensicShape    = regexp.MustCompile(`^\[(?:(?:len|count)=\d+|message|type=[^@\]]+(?:\][^@\]]*)*)\]$`)
 	forensicEnumName = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,18}(?:_[A-Z0-9]{1,19})+$`)
@@ -133,7 +131,7 @@ var (
 // component spans and the browser's RPC spans both carry; nil when it has
 // none. The recorder trusts an ID field by its name, and events recorded
 // before it checked the value too may hold an email there, so each value goes
-// through the recorder's own rule again (observe.ForensicIDValue).
+// through the recorder's own rule again (forensicArgument).
 func SpanForensics(s Span) *Forensics {
 	for _, e := range s.Events {
 		if e.Name != observe.EventForensics {
@@ -148,21 +146,31 @@ func SpanForensics(s Span) *Forensics {
 			if f.Arguments == nil {
 				f.Arguments = map[string]string{}
 			}
-			if forensicShape.MatchString(v) || forensicEnumName.MatchString(v) {
-				// Also check the type payload on its own: IPv6 detection
-				// parses a whole address, not an address inside a shape.
-				payload := strings.TrimSuffix(strings.TrimPrefix(v, "[type="), "]")
-				if observe.LooksLikePIIExceptOpaqueRun(v) || observe.LooksLikePIIExceptOpaqueRun(payload) {
-					v = "[len=" + strconv.Itoa(len(v)) + "]"
-				}
-			} else {
-				v = observe.ForensicIDValue(v)
-			}
-			f.Arguments[name] = v
+			f.Arguments[name] = forensicArgument(name, v)
 		}
 		return f
 	}
 	return nil
+}
+
+// forensicArgument is what the reader shows of a stored argument. The email, IP
+// and credential checks apply to every value: an ID recorded before the
+// recorder checked it can be written like a recorder shape or an enum name.
+// Those two are exempt from the long-opaque-run check alone, and only under a
+// name that never had a string's own value recorded; under an ID's name
+// "[type=<40 characters>]" may be a token somebody sent.
+func forensicArgument(name, v string) string {
+	// The type payload on its own too: IPv6 detection parses a whole
+	// address, not an address inside a shape.
+	payload := strings.TrimSuffix(strings.TrimPrefix(v, "[type="), "]")
+	if observe.LooksLikePIIExceptOpaqueRun(v) || observe.LooksLikePIIExceptOpaqueRun(payload) {
+		return "[len=" + strconv.Itoa(len(v)) + "]"
+	}
+	field := name[strings.LastIndex(name, ".")+1:]
+	if !observe.ForensicIDShapedName(field) && (forensicShape.MatchString(v) || forensicEnumName.MatchString(v)) {
+		return v
+	}
+	return observe.ForensicIDValue(v)
 }
 
 // String is the event on one line, the arguments in name order: "arguments
@@ -171,7 +179,8 @@ func (f *Forensics) String() string {
 	line := "arguments (" + f.Reason + "):"
 	for _, k := range slices.Sorted(maps.Keys(f.Arguments)) {
 		v := f.Arguments[k]
-		if !forensicShape.MatchString(v) && (v == "" || strings.ContainsFunc(v, func(r rune) bool { return !unicode.IsGraphic(r) || strings.ContainsRune(` "=`, r) })) {
+		unprintable := strings.ContainsFunc(v, func(r rune) bool { return !unicode.IsGraphic(r) })
+		if v == "" || unprintable || !forensicShape.MatchString(v) && strings.ContainsAny(v, ` "=`) {
 			v = strconv.Quote(v)
 		}
 		line += " " + k + "=" + v

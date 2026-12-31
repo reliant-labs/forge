@@ -84,8 +84,8 @@ func TestSpanForensics(t *testing.T) {
 	if f.Reason != "error" || !f.Truncated || !maps.Equal(f.Arguments, want) {
 		t.Errorf("forensics = %+v, want arguments %v", f, want)
 	}
-	// Historical IDs can impersonate recorder shapes or enum names. Only
-	// the opaque-run heuristic may be bypassed, not specific PII checks.
+	// Historical IDs can impersonate recorder shapes or enum names: under an
+	// ID's name neither escapes any check, the opaque-run one included.
 	for _, value := range []string{
 		"[type=jane@example.com]", "[type=password=hunter2]",
 		"[type=192.168.1.20]", "[type=2001:db8::1]",
@@ -93,6 +93,8 @@ func TestSpanForensics(t *testing.T) {
 		"[type=postgres://user:password@host]",
 		"[type=eyJabcde.abcdefgh.abcdefgh]",
 		"AKIA1234567890ABCDEF_STATUS",
+		"[type=" + strings.Repeat("aB3", 14) + "]", "[type=2fd4e1c67a2d28fced849ee1bb76e7391b93eb12]",
+		"A1B2C3D4E5F6A7B8C9_D1E2F3A4B5C6D7E8F9_A1B2C3D4E5",
 	} {
 		t.Run(value, func(t *testing.T) {
 			f := SpanForensics(event(map[string]string{
@@ -115,6 +117,23 @@ func TestSpanForensics(t *testing.T) {
 		})
 	}
 
+	// Under any other name a stored value is exempt from the opaque-run check
+	// alone, and every ID-shaped spelling the recorders ever used is an ID.
+	token := "[type=" + strings.Repeat("aB3", 14) + "]"
+	for name, want := range map[string]string{
+		"req.opts": token, "customer_id.opts": token,
+		"id": "[len=49]", "req.ORDERID": "[len=49]", "req.pin_id": "[len=49]", "orderIds": "[len=49]", "req.order_uuid": "[len=49]",
+	} {
+		if got := SpanForensics(event(map[string]string{"forensics.arg." + name: token})).Arguments[name]; got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+	for _, v := range []string{"[type=password=hunter2]", "[type=192.168.1.20]", "[type=2001:db8::1]"} {
+		if got := SpanForensics(event(map[string]string{"forensics.arg.opts": v})).Arguments["opts"]; got != fmt.Sprintf("[len=%d]", len(v)) {
+			t.Errorf("opts = %q", got)
+		}
+	}
+
 	for _, tc := range []struct {
 		f    Forensics
 		want string
@@ -122,6 +141,8 @@ func TestSpanForensics(t *testing.T) {
 		{Forensics{Reason: "slow", Arguments: map[string]string{"n": "2", "note": "[len=42]", "id": "a b\x1b[2J", "at": "[type=Time]"}}, `arguments (slow): at=[type=Time] id="a b\x1b[2J" n=2 note=[len=42]`},
 		{Forensics{Reason: "error", Arguments: map[string]string{"id": ""}, Truncated: true}, `arguments (error): id="" … (more were not recorded)`},
 		{Forensics{Reason: "error"}, "arguments (error): none recorded"},
+		// A shape does not carry an escape sequence or a line break to the terminal.
+		{Forensics{Reason: "error", Arguments: map[string]string{"id": "[type=a\x1b[2J\nerrors: none]"}}, `arguments (error): id="[type=a\x1b[2J\nerrors: none]"`},
 	} {
 		if got := tc.f.String(); got != tc.want {
 			t.Errorf("%q, want %q", got, tc.want)

@@ -138,6 +138,9 @@ type StagePlan struct {
 	Name        string
 	FrontendDir string // absolute frontend source dir
 	InstallCmd  []string
+	// LockWarning says that package.json and the lockfile disagree, "" when
+	// they don't. See frontendLockWarning.
+	LockWarning string
 	BuildCmd    []string
 	BuildEnv    map[string]string
 	StagingDir  string // absolute assembled public root
@@ -265,6 +268,7 @@ func buildStagePlan(in StageInput) (StagePlan, error) {
 		Name:               in.Name,
 		FrontendDir:        frontendDir,
 		InstallCmd:         installCmd,
+		LockWarning:        frontendLockWarning(in.Name, frontendDir, in.DevRunner, installCmd),
 		BuildCmd:           buildCmd,
 		BuildEnv:           in.BuildEnv,
 		StagingDir:         staging,
@@ -289,6 +293,7 @@ func runStagePlan(ctx context.Context, runner commandRunner, plan StagePlan) (St
 	if err != nil {
 		return StageResult{}, fmt.Errorf("%s: %w", plan.Name, err)
 	}
+	printLockWarning(os.Stderr, plan.LockWarning)
 	if err := runFrontendBuild(ctx, runner, plan.Name, plan.FrontendDir, plan.InstallCmd, plan.BuildCmd, buildEnv); err != nil {
 		return StageResult{}, err
 	}
@@ -423,6 +428,7 @@ func assembleStaging(plan StagePlan) error {
 func printStagePlanBuild(w io.Writer, plan StagePlan) {
 	_, _ = fmt.Fprintf(w, "    build dir:    %s\n", plan.FrontendDir)
 	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec: %s\n", planCmd(plan.InstallCmd))
+	printLockWarning(w, plan.LockWarning)
 	if len(plan.BuildEnv) > 0 {
 		_, _ = fmt.Fprintf(w, "    build env:    %s\n", formatBuildEnv(plan.BuildEnv))
 	}
@@ -546,8 +552,32 @@ func buildTimeEnv(extraEnv map[string]string) map[string]string {
 // 'matches')"). A manager missing from PATH runs through corepack or
 // `npm exec` (frontenddeps.ExecArgv), as every other forge install does.
 func frontendInstallCmd(frontendDir, devRunner string) []string {
-	argv := frontenddeps.InstallArgv(frontendDir, devRunner, false)
+	argv := frontenddeps.DeployInstallArgv(frontendDir, devRunner)
 	return frontenddeps.ExecArgv(frontendDir, argv[0], argv[1:]...)
+}
+
+// frontendLockWarning is what a deploy says when it is about to install
+// versions the frontend's lockfile does not record, because its package.json
+// asks for others: which ones, and how to repair it. "" when the two agree,
+// when nothing is installed, and when they can't be compared offline (no
+// lockfile, yarn, npm's oldest format), which the install itself settles.
+func frontendLockWarning(name, frontendDir, devRunner string, installCmd []string) string {
+	if len(installCmd) == 0 {
+		return ""
+	}
+	drift, err := frontenddeps.DeployLockDrift(frontendDir, devRunner)
+	if err != nil || drift == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s: warning: package.json and %s disagree, so this deploy installs versions the lockfile doesn't record, "+
+		"and a later deploy of the same commit may install others: %s\n    fix: refresh the lockfile and commit it: %s",
+		name, drift.Lock.File, strings.Join(drift.Details, "; "), frontenddeps.LockRefreshCommand(drift.Lock, frontendDir))
+}
+
+func printLockWarning(w io.Writer, warning string) {
+	if warning != "" {
+		_, _ = fmt.Fprintf(w, "  %s\n", warning)
+	}
 }
 
 // frontendBuildCmds are a frontend's install and build argvs. Default: the

@@ -177,6 +177,9 @@ func TestApplyRenderedCharts_ClustersAtTheSameTime(t *testing.T) {
 	if got, want := f.applied("daemon"), []string{"b1", "b2"}; !slices.Equal(got, want) {
 		t.Errorf("daemon applied %v, want %v", got, want)
 	}
+	if b, err := os.ReadFile(filepath.Join(f.dir, "uid-reads")); err != nil || strings.Count(string(b), "\n") != 2 {
+		t.Errorf("read which cluster is which with %q (%v), want one read of each", b, err)
+	}
 	if got, want := sectionOrder(t, printed), []string{"a1", "b1", "a2", "b2", "a3"}; !slices.Equal(got, want) {
 		t.Errorf("sections %v, want %v:\n%s", got, want, printed)
 	}

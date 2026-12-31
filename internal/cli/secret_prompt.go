@@ -19,9 +19,9 @@ import (
 // right. At a terminal it used to be silent too: the command printed its
 // [render] lines and then sat waiting for input with nothing on screen saying
 // so, which reads as a hang, and whatever was typed was echoed. On a terminal
-// it now says what it is waiting for, and reads with no echo until Enter, like
-// any password prompt. A pasted newline is not Enter, so a multi-line value (a
-// PEM key) can still be pasted whole.
+// it now says what it is waiting for and reads with no echo. Enter submits
+// single-line input; bracketed pastes retain newlines. Without paste markers,
+// or with --multiline, Ctrl-D submits instead so unmarked pastes stay whole.
 
 // secretTerminal reports whether r is a terminal, and its descriptor. A seam:
 // tests drive the prompt without one.
@@ -34,34 +34,35 @@ var secretTerminal = func(r io.Reader) (int, bool) {
 	return fd, term.IsTerminal(fd)
 }
 
-// readTerminalHidden reads a terminal with echo off until Enter. A seam, for
-// the same reason.
-var readTerminalHidden = func(fd int, in io.Reader) ([]byte, error) {
+// readTerminalHidden reads a terminal with echo off. multiline requires an
+// explicit Ctrl-D (or Ctrl-Z) to submit. A seam, for the same reason.
+var readTerminalHidden = func(fd int, in io.Reader, multiline bool) ([]byte, error) {
 	state, err := term.MakeRaw(fd)
 	if err != nil {
 		return nil, fmt.Errorf("turn off echo on the terminal: %w", err)
 	}
 	defer func() { _ = term.Restore(fd, state) }()
-	return readHiddenInput(in)
+	return readHiddenInput(in, multiline)
 }
 
 // promptOnTerminal returns stdin unchanged unless it is a terminal. Then it
 // returns a reader that, on its first Read (after the render, when the value
 // is actually wanted), writes the prompt to prompt and reads the value with no
 // echo.
-func promptOnTerminal(stdin io.Reader, prompt io.Writer, key string) io.Reader {
+func promptOnTerminal(stdin io.Reader, prompt io.Writer, key string, multiline bool) io.Reader {
 	fd, ok := secretTerminal(stdin)
 	if !ok {
 		return stdin
 	}
-	return &promptedReader{in: stdin, fd: fd, prompt: prompt, key: key}
+	return &promptedReader{in: stdin, fd: fd, prompt: prompt, key: key, multiline: multiline}
 }
 
 type promptedReader struct {
-	in     io.Reader
-	fd     int
-	prompt io.Writer
-	key    string
+	in        io.Reader
+	fd        int
+	prompt    io.Writer
+	key       string
+	multiline bool
 
 	once sync.Once
 	buf  *bytes.Reader
@@ -75,8 +76,13 @@ func (p *promptedReader) Read(b []byte) (int, error) {
 		if marksPastes {
 			fmt.Fprint(p.prompt, pasteMarkersOn)
 		}
-		fmt.Fprintf(p.prompt, "Enter the value for %s (input hidden): ", p.key)
-		raw, err := readTerminalHidden(p.fd, p.in)
+		multiline := p.multiline || !marksPastes
+		ending := "Enter submits; unmarked multiline pastes require --multiline"
+		if multiline {
+			ending = "Ctrl-D or Ctrl-Z submits; Enter adds a newline"
+		}
+		fmt.Fprintf(p.prompt, "Enter the value for %s (input hidden; %s): ", p.key, ending)
+		raw, err := readTerminalHidden(p.fd, p.in, multiline)
 		if marksPastes {
 			fmt.Fprint(p.prompt, pasteMarkersOff)
 		}
@@ -104,12 +110,10 @@ const (
 )
 
 // readHiddenInput is the line discipline the raw terminal no longer applies:
-// Enter ends the value, and so does Ctrl-D (or Ctrl-Z), Ctrl-C abandons it, and
-// Backspace deletes the last character. A pasted line break (CR, LF or CRLF) is
-// a newline in the value: one between the paste markers, or, from a terminal
-// that sends none, one with more input right behind it in the same read, which
-// no typist produces. Everything else is the value.
-func readHiddenInput(in io.Reader) ([]byte, error) {
+// Ctrl-D (or Ctrl-Z) ends the value, Ctrl-C abandons it, and Backspace deletes
+// the last character. Enter submits only outside a bracketed paste and outside
+// multiline mode. Read boundaries never distinguish pastes from keystrokes.
+func readHiddenInput(in io.Reader, multiline bool) ([]byte, error) {
 	var (
 		out     []byte
 		buf     [4096]byte
@@ -118,7 +122,7 @@ func readHiddenInput(in io.Reader) ([]byte, error) {
 	)
 	for {
 		n, err := in.Read(buf[:])
-		for i, c := range buf[:n] {
+		for _, c := range buf[:n] {
 			// A pasted CRLF is one newline, not two.
 			if c == '\n' && lastCR {
 				lastCR = false
@@ -136,11 +140,7 @@ func readHiddenInput(in io.Reader) ([]byte, error) {
 					out = out[:len(out)-size]
 				}
 			case '\r', '\n':
-				rest := buf[i+1 : n]
-				if c == '\r' {
-					rest = bytes.TrimPrefix(rest, []byte("\n"))
-				}
-				if !pasting && len(rest) == 0 {
+				if !pasting && !multiline {
 					return out, nil
 				}
 				out = append(out, '\n')

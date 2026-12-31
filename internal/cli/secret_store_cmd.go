@@ -149,6 +149,7 @@ func requireSecretEnv(env, usage string) (string, error) {
 
 func newSecretSetCmd() *cobra.Command {
 	var fromFile, env string
+	var multiline bool
 	var store storeOptions
 	cmd := &cobra.Command{
 		Use:   "set --env <environment> <KEY>",
@@ -160,8 +161,13 @@ which is how a secret is rotated (there is no separate rotate command).
 
 The VALUE is read from stdin, never from argv — an argv value would land
 in shell history and in the process table. Pipe it, or run it at a terminal:
-it prompts, reads with no echo, and ends the value at Enter (the line breaks
-of a pasted multi-line value are kept):
+it prompts and reads with no echo. Enter submits; bracketed pastes keep their
+line breaks. For a terminal without bracketed paste support, use --multiline:
+Enter then adds a newline and Ctrl-D (or Ctrl-Z) submits. This mode is automatic
+on Windows or when the prompt is redirected. Use --multiline for any unmarked
+multi-line paste — read boundaries cannot distinguish it from typing:
+
+  forge secret set --env dev TLS_KEY --multiline
 
   printf '%s' "$TOKEN" | forge secret set --env dev STRIPE_SECRET_KEY
   forge secret set --env dev TLS_KEY --from-file ./key.pem
@@ -175,12 +181,13 @@ round-trip unchanged.`,
 			}
 			// On a terminal, say what is being waited for and read with no
 			// echo; a pipe is read as it always was.
-			stdin := promptOnTerminal(cmd.InOrStdin(), cmd.ErrOrStderr(), args[0])
+			stdin := promptOnTerminal(cmd.InOrStdin(), cmd.ErrOrStderr(), args[0], multiline)
 			return runSecretSetWith(cmd.Context(), envName, args[0], store, fromFile, stdin, cmd.OutOrStdout())
 		},
 	}
 	addSecretEnvFlag(cmd, &env)
 	cmd.Flags().StringVar(&fromFile, "from-file", "", "Read the value from a file instead of stdin")
+	cmd.Flags().BoolVar(&multiline, "multiline", false, "Read terminal input until Ctrl-D or Ctrl-Z, keeping unmarked pasted newlines")
 	addStoreFlags(cmd, &store)
 	return cmd
 }

@@ -335,7 +335,7 @@ jobs:
       - name: Build {{.Name}} image
         uses: docker/build-push-action@v6
         with:
-          context: {{.Path}}
+          context: {{if .RootDockerContext}}.{{else}}{{.Path}}{{end}}
           file: {{.Path}}/Dockerfile
           load: true
           tags: {{$.ProjectName}}/{{.Name}}:ci

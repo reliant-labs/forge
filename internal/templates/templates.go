@@ -497,6 +497,9 @@ func (d CIWorkflowData) withDefaults() interface{} {
 type FrontendCIConfig struct {
 	Name string
 	Path string
+	// RootDockerContext is set only for a Dockerfile that declares it needs
+	// the workspace root; adopted Dockerfiles retain their existing context.
+	RootDockerContext bool
 	// PackageManager owns the frontend's install: "pnpm", "npm" or "yarn".
 	// Empty means pnpm, the manager a scaffolded frontend pins.
 	PackageManager string

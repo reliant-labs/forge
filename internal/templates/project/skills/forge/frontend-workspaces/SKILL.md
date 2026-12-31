@@ -109,6 +109,25 @@ pnpm --filter mobile start # Expo
 pnpm -r typecheck
 ```
 
+### Building a Next.js image
+
+Generate and commit the root `pnpm-lock.yaml` with `pnpm install` before
+building. A new workspace Next.js Dockerfile uses the project root as its
+context, so shared packages and the root lock are available:
+
+```bash
+docker build -f frontends/web/Dockerfile .
+```
+
+The generated GitHub CI image step uses that same root context. Forge's
+normal frontend build runs the package manager directly; it does not use this
+Dockerfile. A separately declared `forge.DockerBuild` must use context `.` and
+name `frontends/web/Dockerfile` explicitly. Docker reads the adjacent
+`Dockerfile.dockerignore` in preference to the root `.dockerignore`; review it
+when adding sensitive files. Existing owned Dockerfiles and CI remain yours.
+`output: server` retains workspace dependencies in the image; standalone output
+is a smaller traced runtime.
+
 ## How the pieces fit together
 
 The `@<project>/hooks` package is **DOM-free** — its `tsconfig.json`

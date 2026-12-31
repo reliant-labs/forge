@@ -17,6 +17,7 @@ type call struct {
 	// procedure is an rpc's "/pkg.Service/Method"; function a component's
 	// "<import path>.<Interface>.<Method>". One is set.
 	procedure, function string
+	spanID              string
 	args                *obsbackend.Forensics
 	deps                []failedCall
 	// spans are the target's failing spans and those beneath them.
@@ -50,7 +51,7 @@ func locate(module string, issue obsbackend.GetIssueResult, trace obsbackend.Tra
 		if class == svcerr.ClassUser.String() || class == svcerr.ClassCanceled.String() || !t.related(s.SpanID, event) {
 			continue
 		}
-		c := call{procedure: serverProcedure(s), function: componentFunction(module, s), args: obsbackend.SpanForensics(s)}
+		c := call{procedure: serverProcedure(s), function: componentFunction(module, s), spanID: s.SpanID, args: obsbackend.SpanForensics(s)}
 		if c.procedure == "" && c.function == "" {
 			continue
 		}
@@ -67,15 +68,23 @@ func locate(module string, issue obsbackend.GetIssueResult, trace obsbackend.Tra
 	if len(out) == 0 && issue.LatestEvent != nil && issue.LatestEvent.Attributes[obsquery.LogKeyProcedure] != "" {
 		// The trace is gone, or names nothing that failed: the event is a log
 		// record, which names the rpc.
-		out = []call{{procedure: issue.LatestEvent.Attributes[obsquery.LogKeyProcedure]}}
+		out = []call{{procedure: issue.LatestEvent.Attributes[obsquery.LogKeyProcedure], spanID: event}}
 	}
 	for i, c := range out {
-		// Without a request on the server's span, a forge browser frontend
-		// that made the call may have recorded it.
-		for _, s := range trace.Spans {
-			if c.procedure != "" && out[i].args == nil && procedureOf(s) == c.procedure && s.Attributes["forge.rpc.client"] == "true" {
-				out[i].args = obsbackend.SpanForensics(s)
+		// Without a request on the server's span, the nearest browser
+		// ancestor that made this call may have recorded it. A sibling
+		// request to the same procedure is not this call's input.
+		id := c.spanID
+		for range len(t) + 1 {
+			s, ok := t[id]
+			if !ok || c.procedure == "" || out[i].args != nil {
+				break
 			}
+			if procedureOf(s) == c.procedure && s.Attributes["forge.rpc.client"] == "true" {
+				out[i].args = obsbackend.SpanForensics(s)
+				break
+			}
+			id = s.ParentID
 		}
 	}
 	return out

@@ -282,7 +282,7 @@ const tddPath = "github.com/reliant-labs/forge/pkg/tdd"
 // compile.
 func (t *target) load(root, dir string) (*types.Package, error) {
 	pkgs, err := packages.Load(&packages.Config{
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedImports | packages.NeedTypes | packages.NeedSyntax,
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedImports | packages.NeedDeps | packages.NeedTypes | packages.NeedSyntax,
 		Dir:  root, Env: goexec.Env(),
 	}, "./"+dir, tddPath)
 	if err != nil {

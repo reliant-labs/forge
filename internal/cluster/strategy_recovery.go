@@ -243,8 +243,6 @@ func applyWithStrategyRecovery(
 		return stdout, stderr, err
 	}
 	for _, t := range targets {
-		fmt.Printf("[deploy]   Reconciling rollout strategy of %s %q (created as RollingUpdate, now %v)\n",
-			t.Kind, t.Name, t.Strategy["type"])
 		if pErr := patch(t); pErr != nil {
 			// A patch failure is its own problem — surface it rather than the
 			// original validation error so the cause is visible.

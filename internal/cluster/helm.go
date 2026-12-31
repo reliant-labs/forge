@@ -1102,7 +1102,8 @@ func applyEarlyBatch(ctx context.Context, kctx, namespace, crds, namespaces stri
 	if len(names) == 0 {
 		return nil
 	}
-	fmt.Printf("Waiting for %d CRD(s) to be Established...\n", len(names))
+	out, _ := applyOutput(ctx)
+	fmt.Fprintf(out, "Waiting for %d CRD(s) to be Established...\n", len(names))
 	if err := waitCRDsEstablished(ctx, kctx, names, crdEstablishedTimeout); err != nil {
 		return fmt.Errorf("wait CRDs Established: %w", err)
 	}
@@ -1171,8 +1172,8 @@ func waitCRDsEstablished(ctx context.Context, kctx string, names []string, timeo
 		}
 		var stderr bytes.Buffer
 		cmd := kubectlCmd(ctx, kctx, args...)
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = io.MultiWriter(os.Stderr, &stderr)
+		out, errOut := applyOutput(ctx)
+		cmd.Stdout, cmd.Stderr = out, io.MultiWriter(errOut, &stderr)
 		err := cmd.Run()
 		if err == nil || !isCRDStatusPendingError(stderr.String()) || time.Now().After(deadline) {
 			return err
@@ -1210,8 +1211,7 @@ func waitChartDeploymentsAvailable(ctx context.Context, kctx, namespace string, 
 		"-n", namespace,
 		"--timeout="+timeout.String(),
 	)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout, cmd.Stderr = applyOutput(ctx)
 	return cmd.Run()
 }
 
@@ -1224,8 +1224,7 @@ func waitFluxInstanceReady(ctx context.Context, kctx, namespace, name string, ti
 		"-n", namespace,
 		"--timeout="+timeout.String(),
 	)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout, cmd.Stderr = applyOutput(ctx)
 	return cmd.Run()
 }
 
@@ -1249,7 +1248,8 @@ func applyRidingManifestsWithRetry(ctx context.Context, kctx, namespace, manifes
 			return err
 		}
 		if i < attempts-1 {
-			fmt.Printf("Webhook endpoint not ready yet (attempt %d/%d); retrying in %s...\n",
+			out, _ := applyOutput(ctx)
+			fmt.Fprintf(out, "Webhook endpoint not ready yet (attempt %d/%d); retrying in %s...\n",
 				i+1, attempts, delay)
 			select {
 			case <-ctx.Done():

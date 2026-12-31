@@ -19,6 +19,8 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
                               else null
     secret_checks             "declared" when the deploy checks Secrets by
                               owner and reads none, present only then
+    helm_chart_order          "per_cluster" when charts for different clusters
+                              are applied at the same time, present only then
     hub_converges             the delivery units the hub converges, present only
                               when declared (a list, possibly empty)
     clusters, cluster_target, kubeconfig_secrets, connected_clusters
@@ -5144,6 +5146,11 @@ render = lambda bundle: Bundle -> any {
         # it renders as before.
         if bundle.secret_checks == "declared":
             "secret_checks": bundle.secret_checks
+        # "per_cluster" applies charts for different clusters at the same time
+        # (Bundle.helm_chart_order). Absent otherwise, so an env that never
+        # set it renders as before.
+        if bundle.helm_chart_order == "per_cluster":
+            "helm_chart_order": bundle.helm_chart_order
         # The self-hosted delivery of an `applier = "flux"` env, resolved
         # (_render_flux_delivery). Absent for every other env.
         if bundle.applier == "flux":

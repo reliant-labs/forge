@@ -3,6 +3,7 @@ package stsresize
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,6 +49,48 @@ echo "fake kubectl: unexpected call: $verb $*" >&2
 exit 64
 `
 
+// fakeKubectlBin is the directory holding fakeKubectl, written once by
+// TestMain before any test runs. Written per test, a parallel test's fork
+// could inherit the file's open write descriptor; exec then fails with
+// ETXTBSY and sh goes on down PATH to a real kubectl.
+var fakeKubectlBin string
+
+// unreachableKubeconfig is the KUBECONFIG every script run gets: should a
+// real kubectl ever run in the fake's place, it reaches no cluster.
+const unreachableKubeconfig = `apiVersion: v1
+kind: Config
+clusters:
+- name: none
+  cluster:
+    server: https://127.0.0.1:1
+contexts:
+- name: none
+  context:
+    cluster: none
+current-context: none
+`
+
+func TestMain(m *testing.M) {
+	os.Exit(runWithFakeKubectl(m))
+}
+
+func runWithFakeKubectl(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "stsresize-kubectl-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	for name, content := range map[string]string{"kubectl": fakeKubectl, "kubeconfig": unreachableKubeconfig} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o755); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+	fakeKubectlBin = dir
+	return m.Run()
+}
+
 func requireScriptTools(t *testing.T) {
 	t.Helper()
 	if testing.Short() {
@@ -92,13 +135,6 @@ func runScript(t *testing.T, declared []*appsv1.StatefulSet, live []*appsv1.Stat
 	if err := os.WriteFile(filepath.Join(dir, "noexpand"), []byte(strings.Join(noExpand, "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(dir, "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "kubectl"), []byte(fakeKubectl), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	script := filepath.Join(dir, "resize.sh")
 	if err := os.WriteFile(script, []byte(Script), 0o644); err != nil {
 		t.Fatal(err)
@@ -116,7 +152,8 @@ func runScript(t *testing.T, declared []*appsv1.StatefulSet, live []*appsv1.Stat
 	}
 	cmd := exec.Command("sh", script)
 	cmd.Env = []string{
-		"PATH=" + bin + ":" + filepath.Dir(jq) + ":/usr/bin:/bin",
+		"PATH=" + fakeKubectlBin + ":" + filepath.Dir(jq) + ":/usr/bin:/bin",
+		"KUBECONFIG=" + filepath.Join(fakeKubectlBin, "kubeconfig"),
 		"FAKE_KUBECTL_DIR=" + dir,
 		"RESIZE_NAMESPACE=observability-data",
 		"RESIZE_DECLARED=" + declaredJSON,

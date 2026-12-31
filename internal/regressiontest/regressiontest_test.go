@@ -157,6 +157,12 @@ func TestGenerate(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, err)
 			continue
 		}
+		if tc.name == "connect_v1" && spec.Failure.Type != "*pgconn.PgError" {
+			t.Errorf("dependency error type lost: %+v", spec.Failure)
+		}
+		if tc.name == "component" && spec.Failure.Type != "runtime.errorString" {
+			t.Errorf("runtime error type lost: %+v", spec.Failure)
+		}
 		doc, err := json.MarshalIndent(spec, "", "  ")
 		if err != nil {
 			t.Fatal(err)
@@ -352,6 +358,26 @@ func TestSanitizer(t *testing.T) {
 	}
 }
 
+func TestGenerateNonFiniteFloats(t *testing.T) {
+	dir := shop(t)
+	for i, value := range []string{"NaN", "+Inf", "-Inf"} {
+		is := issue(fmt.Sprintf("float%d", i), &obsbackend.IssueEvent{SpanID: "s"})
+		spans := []obsbackend.Span{span("s", "", component(module+"/internal/floats.Service.Check", nil), event("forge.forensics", attrs{
+			"forensics.reason": "error", "forensics.arg.x": value, "forensics.arg.y": value, "forensics.arg.z": value,
+		}))}
+		_, file, err := Generate(dir, is, obsbackend.TraceResult{Spans: spans})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, file.Path), file.Content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := goTest(dir, "test", "./"+filepath.Dir(file.Path), "-run", "^TestRegression_"+shortID(is.Issue.ID)+"$"); err != nil {
+			t.Fatalf("%s: generated test failed: %v\n%s\n%s", value, err, out, file.Content)
+		}
+	}
+}
+
 // Only a recorded function with a telling error is a strong match.
 func TestFailureMatch(t *testing.T) {
 	for want, facts := range map[string][]Failure{
@@ -364,6 +390,32 @@ func TestFailureMatch(t *testing.T) {
 				t.Errorf("%+v is a %s match, want %s", f, got, want)
 			}
 		}
+	}
+}
+
+func TestLocateBrowserRequestAncestry(t *testing.T) {
+	client := func(id, value string) obsbackend.Span {
+		return span(id, "", attrs{"rpc.service": "a.B", "rpc.method": "C", "forge.rpc.client": "true"}, event("forge.forensics", attrs{
+			"forensics.reason": "error", "forensics.arg.quantity": value,
+		}))
+	}
+	spans := []obsbackend.Span{
+		client("other-client", "1"),
+		span("other-server", "other-client", attrs{"rpc.method": "a.B/C", "error_class": "server"}),
+		client("selected-client", "2"),
+		span("bridge", "selected-client", nil),
+		span("selected-server", "bridge", attrs{"rpc.method": "a.B/C", "error_class": "server"}),
+	}
+	is := issue("i", &obsbackend.IssueEvent{SpanID: "selected-server"})
+	got := locate(module, is, obsbackend.TraceResult{Spans: spans})
+	if len(got) != 1 || got[0].spanID != "selected-server" || got[0].args == nil || got[0].args.Arguments["quantity"] != "2" {
+		t.Fatalf("did not select the failing call's browser request: %+v", got)
+	}
+	// A missing parent is not permission to use another call's arguments.
+	spans[len(spans)-1].ParentID = "missing"
+	got = locate(module, is, obsbackend.TraceResult{Spans: spans})
+	if len(got) != 1 || got[0].args != nil {
+		t.Fatalf("used unrelated browser arguments: %+v", got)
 	}
 }
 

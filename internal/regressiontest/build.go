@@ -2,6 +2,7 @@ package regressiontest
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -209,7 +210,11 @@ func (b *builder) scalar(f field, v string) (expr, recorded string) {
 			return b.s.digits(min(length, 15), false), RecordedShape
 		}
 		if n, err := strconv.ParseFloat(v, f.bits); err == nil {
-			return kept(b.s.float(n))
+			expr, recorded = kept(b.s.float(n))
+			if math.IsNaN(n) || math.IsInf(n, 0) {
+				expr = f.typ + "(" + expr + ")"
+			}
+			return expr, recorded
 		}
 	case kindBool:
 		if v == "true" || v == "false" {

@@ -40,6 +40,7 @@ Every verb reads, except these, which change state:
   obs tokens create|rotate|revoke             an env's telemetry ingest tokens
   obs receivers create|delete|test            where the org's alerts are sent
   obs issue resolve|ignore|unresolve|assign|comment   an issue's triage state
+  obs maintenance declare                     declares planned maintenance, whose errors open no issues
   obs dashboards add-panel                    writes a dashboard file in this checkout
   obs checkin                                 sends a heartbeat's check-in on the env's telemetry
   obs statuspage incident open|update|resolve drafts status page incidents (a person publishes)
@@ -48,7 +49,8 @@ Every verb reads, except these, which change state:
 What a control-plane credential needs (a person's ` + "`forge login`" + ` is elevated as
 needed; a CI or agent token must carry the scope):
   reads                    obs:read
-  issue triage             obs:triage (obs:read does not imply it)
+  issue triage, and        obs:triage (obs:read does not imply it)
+  maintenance declare
   status page drafts       status:write (a published maintenance window is a
                            person's to change, in the console)
   init, tokens, receivers  a person who is a member of the org holding the
@@ -58,7 +60,7 @@ needed; a CI or agent token must carry the scope):
 	cmd.AddCommand(newObsProfileCmd())
 	cmd.AddCommand(newObsAlertsCmd())
 	cmd.AddCommand(newObsLogsCmd(), newObsTracesCmd(), newObsTraceCmd(), newObsEndpointsCmd(), newObsOpsCmd(), newObsBlastRadiusCmd(), newObsRemovedRPCsCmd(), newObsQueryCmd())
-	cmd.AddCommand(newObsIssuesCmd(), newObsIssueCmd())
+	cmd.AddCommand(newObsIssuesCmd(), newObsIssueCmd(), newObsMaintenanceCmd())
 	cmd.AddCommand(newObsSessionsCmd(), newObsSessionCmd(), newObsUsersCmd(), newObsTrafficCmd(), newObsVitalsCmd(), newObsExperimentsCmd())
 	cmd.AddCommand(newObsDoraCmd(), newObsSkewCmd())
 	cmd.AddCommand(newObsCheckCmd(), newObsChangesCmd(), newObsSloCmd())

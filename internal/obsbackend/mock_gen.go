@@ -2275,3 +2275,80 @@ func (m *MockStatusMaintenanceWriter) DraftMaintenanceUpdateCalls() []MockStatus
 
 // Compile-time check.
 var _ StatusMaintenanceWriter = (*MockStatusMaintenanceWriter)(nil)
+
+// forge:section MockMaintenanceDeclarer
+// forge:hash=bc12f288d59e11419950cda329d77afdaa0fb67e5873bd27957c89d6ee1c152a
+
+// MockMaintenanceDeclarer is a test mock for the MaintenanceDeclarer interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockMaintenanceDeclarer.<Method>Func not set" error.
+type MockMaintenanceDeclarer struct {
+	contractkit.Recorder
+	DeclareMaintenanceWindowFunc func(context.Context, DeclareMaintenanceWindowRequest) (MaintenanceWindow, error)
+	ListMaintenanceWindowsFunc   func(context.Context, ListMaintenanceWindowsRequest) (ListMaintenanceWindowsResult, error)
+}
+
+// DeclareMaintenanceWindow records the call and delegates to DeclareMaintenanceWindowFunc when set.
+func (m *MockMaintenanceDeclarer) DeclareMaintenanceWindow(ctx context.Context, req DeclareMaintenanceWindowRequest) (MaintenanceWindow, error) {
+	m.Recorder.Record("DeclareMaintenanceWindow", ctx, req)
+	if m.DeclareMaintenanceWindowFunc != nil {
+		return m.DeclareMaintenanceWindowFunc(ctx, req)
+	}
+	return MaintenanceWindow{}, contractkit.MockNotSet("MockMaintenanceDeclarer", "DeclareMaintenanceWindow")
+}
+
+// ListMaintenanceWindows records the call and delegates to ListMaintenanceWindowsFunc when set.
+func (m *MockMaintenanceDeclarer) ListMaintenanceWindows(ctx context.Context, req ListMaintenanceWindowsRequest) (ListMaintenanceWindowsResult, error) {
+	m.Recorder.Record("ListMaintenanceWindows", ctx, req)
+	if m.ListMaintenanceWindowsFunc != nil {
+		return m.ListMaintenanceWindowsFunc(ctx, req)
+	}
+	return ListMaintenanceWindowsResult{}, contractkit.MockNotSet("MockMaintenanceDeclarer", "ListMaintenanceWindows")
+}
+
+// MockMaintenanceDeclarerDeclareMaintenanceWindowCall is one recorded call of MockMaintenanceDeclarer.DeclareMaintenanceWindow, one
+// field per parameter.
+type MockMaintenanceDeclarerDeclareMaintenanceWindowCall struct {
+	Ctx context.Context
+	Req DeclareMaintenanceWindowRequest
+}
+
+// DeclareMaintenanceWindowCalls returns every recorded DeclareMaintenanceWindow call, oldest first, with
+// its arguments typed. It reads the same log as Calls("DeclareMaintenanceWindow").
+func (m *MockMaintenanceDeclarer) DeclareMaintenanceWindowCalls() []MockMaintenanceDeclarerDeclareMaintenanceWindowCall {
+	var out []MockMaintenanceDeclarerDeclareMaintenanceWindowCall
+	for _, c := range m.Recorder.Calls("DeclareMaintenanceWindow") {
+		var r MockMaintenanceDeclarerDeclareMaintenanceWindowCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(DeclareMaintenanceWindowRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// MockMaintenanceDeclarerListMaintenanceWindowsCall is one recorded call of MockMaintenanceDeclarer.ListMaintenanceWindows, one
+// field per parameter.
+type MockMaintenanceDeclarerListMaintenanceWindowsCall struct {
+	Ctx context.Context
+	Req ListMaintenanceWindowsRequest
+}
+
+// ListMaintenanceWindowsCalls returns every recorded ListMaintenanceWindows call, oldest first, with
+// its arguments typed. It reads the same log as Calls("ListMaintenanceWindows").
+func (m *MockMaintenanceDeclarer) ListMaintenanceWindowsCalls() []MockMaintenanceDeclarerListMaintenanceWindowsCall {
+	var out []MockMaintenanceDeclarerListMaintenanceWindowsCall
+	for _, c := range m.Recorder.Calls("ListMaintenanceWindows") {
+		var r MockMaintenanceDeclarerListMaintenanceWindowsCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Req, _ = c.Args[1].(ListMaintenanceWindowsRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Compile-time check.
+var _ MaintenanceDeclarer = (*MockMaintenanceDeclarer)(nil)

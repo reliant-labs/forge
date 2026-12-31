@@ -40,7 +40,8 @@ func planHostedSiteSBOM(ctx context.Context, in sbomCut, name string, site hoste
 			return noLockfile(in, site, fmt.Sprintf("; its published files were not read: %v", err))
 		}
 		if !records {
-			return noLockfile(in, site, "")
+			return noLockfile(in, site, "; it is a folder of files forge publishes without a build, so there is no package list to read, "+
+				"and the env's control plane does not record an SBOM of such a site for this organization")
 		}
 		plan, why := planPublishedSiteSBOM(ctx, in, name, site, art)
 		if why != "" {

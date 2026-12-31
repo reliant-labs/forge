@@ -329,6 +329,8 @@ revokes it.
 | `obs_check` (`project`, `env`, `release`, `promotion`, `window`)                                            | `forge obs check <env> --json`               | no                                  |
 | `obs_changes` (`project`, `env`, `since`, `limit`)                                                          | `forge obs changes <env> --json`             | no                                  |
 | `obs_digest` (`project`, `env`, `since`, `limit`)                                                           | `forge obs digest <env> --json`              | no                                  |
+| `obs_maintenance_list` (`project`, `env`, `since`)                                                          | `forge obs maintenance list <env> --json`    | no                                  |
+| `obs_maintenance_declare` (`project`, `env`, `from`, `to`, `reason`)                                        | `forge obs maintenance declare <env> --json` | declares a maintenance window       |
 | `releases_list` (`project`, `env`, `since`, `limit`, `health` default true; false skips health for polling) | `forge env releases list <env> --json`       | no                                  |
 | `release_show` (`project`, `env`, `ref`)                                                                    | `forge env releases show <env> <ref> --json` | no                                  |
 | `envs_list` (`project`)                                                                                     | the console's environments                   | no                                  |

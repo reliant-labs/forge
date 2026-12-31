@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -185,6 +186,8 @@ func TestHostedObsToolsRunTheirVerbOverTheControlPlane(t *testing.T) {
 		{"obs_check", map[string]any{"promotion": "p1"}},
 		{"obs_changes", map[string]any{"since": "2h", "limit": 3}},
 		{"obs_digest", map[string]any{"since": "24h", "limit": 5}},
+		{"obs_maintenance_list", map[string]any{"since": "7d"}},
+		{"obs_maintenance_declare", map[string]any{"from": "now", "to": time.Now().Add(time.Hour).Format(time.RFC3339), "reason": "drill"}},
 		{"releases_list", map[string]any{"since": "7d", "limit": 2}},
 		{"release_show", map[string]any{"ref": "v2"}},
 	}

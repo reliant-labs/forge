@@ -53,8 +53,16 @@ type fakeDeployService struct {
 	// order; legacyListReleases answers it without a cursor.
 	listReleasesLimits []int
 	legacyListReleases bool
-	calls              []string
-	auth               []string
+	// legacyReleases is version → a second release of that version, cut
+	// before releases carried a project (project "").
+	legacyReleases map[string]wireRelease
+	// shortReleasePages, when set, ends every ListReleases page after that
+	// many rows, as the server's byte bound does: short, and not the last.
+	shortReleasePages int
+	// failListReleases answers every ListReleases with an internal error.
+	failListReleases bool
+	calls            []string
+	auth             []string
 
 	// The hosted deploy half (EnsureEnvironment / RecordBundle / GetStatus).
 	// bodies records every request body in order so a test can assert the
@@ -369,6 +377,9 @@ func (f *fakeDeployService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// The server's rule: a version is looked up in the request's project,
 		// then among the releases cut before projects existed.
 		if p := f.releaseProjects[str("version")]; !ok || (p != "" && p != str("project")) {
+			rel, ok = f.legacyReleases[str("version")]
+		}
+		if !ok {
 			connectErr(w, http.StatusNotFound, "not_found", "release or environment")
 			return
 		}
@@ -414,11 +425,29 @@ func (f *fakeDeployService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// The server's semantics: newest first by (cut time, id); `limit`
 		// unset or 0 is 50 and at most 500; `beforeReleaseId` is a keyset
 		// cursor (strictly older); nextBeforeReleaseId is empty on the
-		// last page. legacyListReleases answers as a control plane that
+		// last page; `promotedToEnvironmentId` keeps the releases ever
+		// promoted there. legacyListReleases answers as a control plane that
 		// predates the cursor: one page, no next.
+		if f.failListReleases {
+			connectErr(w, http.StatusInternalServerError, "internal", "the ledger could not be read")
+			return
+		}
+		promoted := map[string]bool{}
+		for _, p := range f.promotions[str("promotedToEnvironmentId")] {
+			promoted[p.ReleaseID] = true
+		}
 		newest := make([]wireRelease, 0, len(f.releases))
-		for _, rel := range f.releases {
-			newest = append(newest, rel)
+		add := func(rel wireRelease) {
+			if str("promotedToEnvironmentId") == "" || promoted[rel.ID] {
+				newest = append(newest, rel)
+			}
+		}
+		for v, rel := range f.releases {
+			rel.Project = f.releaseProjects[v]
+			add(rel)
+		}
+		for _, rel := range f.legacyReleases {
+			add(rel)
 		}
 		sort.Slice(newest, func(i, j int) bool {
 			if !newest[i].CreatedAt.Equal(newest[j].CreatedAt) {
@@ -431,6 +460,9 @@ func (f *fakeDeployService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			limit = min(int(lim), 500)
 		}
 		f.listReleasesLimits = append(f.listReleasesLimits, limit)
+		if f.shortReleasePages > 0 {
+			limit = min(limit, f.shortReleasePages)
+		}
 		start := 0
 		if before := str("beforeReleaseId"); before != "" && !f.legacyListReleases {
 			start = len(newest) // foreign cursor ⇒ empty page

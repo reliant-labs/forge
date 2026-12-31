@@ -74,6 +74,33 @@ func TestRunLifecycle_StopWholeEnvCallsSetEnvironmentRunState(t *testing.T) {
 	}
 }
 
+// A stop that suspends a database says what starting it will delete. One that
+// suspends none, and a start, say nothing.
+func TestRunLifecycle_StopSaysWhatADatabaseLoses(t *testing.T) {
+	const withDatabase = `{"deployments":[
+ {"id":"dep_api","name":"api","tier":"DEPLOY_TIER_BACKEND"},
+ {"id":"dep_db","name":"shop","tier":"DEPLOY_TIER_DATABASE"}]}`
+	for name, tc := range map[string]struct {
+		reply, runState string
+		want            bool
+	}{
+		"stop with a database":    {withDatabase, runStateSuspended, true},
+		"stop without a database": {twoDeployments, runStateSuspended, false},
+		"start with a database":   {withDatabase, runStateRunning, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeLifecycleCaller{replies: map[string]string{"SetEnvironmentRunState": tc.reply}}
+			var out bytes.Buffer
+			if err := runLifecycleRunState(context.Background(), f, "env_1", tc.runState, lifecycleOptions{Env: "prod"}, &out); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(out.String(), "note: the data of shop is kept"); got != tc.want {
+				t.Errorf("note printed = %v, want %v:\n%s", got, tc.want, out.String())
+			}
+		})
+	}
+}
+
 func TestRunLifecycle_StartTargetResolvesNameToDeploymentID(t *testing.T) {
 	f := &fakeLifecycleCaller{replies: map[string]string{
 		"ListDeployments": twoDeployments,

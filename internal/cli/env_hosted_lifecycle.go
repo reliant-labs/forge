@@ -626,11 +626,34 @@ func runLifecycleRunState(ctx context.Context, c cloudCaller, envID string, runS
 
 	fmt.Fprintf(out, "%s requested for env %s%s; declared state is now:\n", verb, opts.Env, parenthesize(opts.Target))
 	writeDeploymentStates(out, after)
+	if runState == runStateSuspended {
+		noteStoppedRestorePoints(out, opts.Env, after)
+	}
 	if !opts.Wait {
 		fmt.Fprintf(out, "\nThe platform converges asynchronously. Watch it with `forge env %s %s --wait`, or `forge env status %s`.\n", verb, opts.Env, opts.Env)
 		return nil
 	}
 	return waitForRunState(ctx, c, envID, runState, opts, out)
+}
+
+// noteStoppedRestorePoints says, while the database can still be left stopped,
+// what starting it will cost: its backup window runs on during the stop, and
+// the platform deletes what is older once it runs again. Prints nothing when no
+// database was stopped.
+func noteStoppedRestorePoints(out io.Writer, env string, stopped []lifecycleDeployment) {
+	var names []string
+	for _, d := range stopped {
+		if d.Tier == "DEPLOY_TIER_DATABASE" {
+			names = append(names, d.Name)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	fmt.Fprintf(out, "\nnote: the data of %s is kept, but its backup window (7 days unless you set another) runs on while it is stopped.\n"+
+		"  Starting it deletes the restore points older than that; after a long stop few from before it are left.\n"+
+		"  If you may need an earlier state, run `forge env start %s` again soon and restore it. `forge db backups %s` shows how far back you can go.\n",
+		strings.Join(names, ", "), env, env)
 }
 
 // lifecycleCallError renders a refused stop/start. A billing refusal on start
@@ -757,6 +780,11 @@ func newEnvStopCmd() *cobra.Command {
 Suspending is never refused, keeps the environment and its data, and stops
 compute billing for what it suspends. Bring it back with `+"`forge env start`"+`.
 
+A database keeps its data, but its backup window (7 days unless you set
+another) runs on while it is stopped, and restore points older than that are
+deleted when it starts again. If you may need an earlier state, restore it
+before you stop.
+
 This acts on the CONTROL PLANE. It does not touch processes on this machine:
 that is `+"`forge env down`"+`. An env that is not hosted is refused.`)
 }
@@ -773,6 +801,9 @@ func newEnvStartCmd() *cobra.Command {
 The control plane refuses a resume the organization is not entitled to (for
 example a billing condition); nothing is started then, and the server's reason
 is printed with the fix.
+
+Starting a database deletes its restore points older than its backup window (7
+days unless you set another). After a long stop few from before it are left.
 
 This acts on the CONTROL PLANE. Locally running a stack is `+"`forge env up`"+`.
 An env that is not hosted is refused.`)

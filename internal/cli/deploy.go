@@ -750,6 +750,12 @@ func dispatchDeployCmd(ctx context.Context, envName string, f deployCmdFlags) (e
 	// out.
 	run.openLog(session)
 	defer func() { run.finish(ctx, err, attempt) }()
+	kclEvals := kclEvalCacheFrom(ctx)
+	defer func() {
+		if line := kclEvals.summary(); line != "" && run != nil {
+			run.note("[deploy] " + line + "\n")
+		}
+	}()
 	if err := refuseDeployRenderOptions(envName, f.renderOptions); err != nil {
 		return err
 	}

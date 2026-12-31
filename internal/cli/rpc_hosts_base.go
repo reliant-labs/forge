@@ -16,32 +16,32 @@ import (
 // rpcHostsAt reads the base declaration in isolation: a workload deleted by
 // this change may still be serving until deployment. Never render base KCL in
 // the proposed checkout, where its imports may already have changed.
-func rpcHostsAt(ctx context.Context, dir, base, env string) ([]obsbackend.RPCHost, error) {
+func rpcHostsAt(ctx context.Context, dir, base, env string) (hosts []obsbackend.RPCHost, unread []string, err error) {
 	if base == "" {
-		return nil, fmt.Errorf("the base commit is unknown")
+		return nil, nil, fmt.Errorf("the base commit is unknown")
 	}
 	tmp, err := os.MkdirTemp("", "forge-rpc-hosts-")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	root, err := os.OpenRoot(tmp)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = root.Close() }()
 	repoRoot, err := brGit(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cmd := exec.CommandContext(ctx, "git", "archive", "--format=tar", base)
 	cmd.Dir = strings.TrimSpace(repoRoot)
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	err = copyRPCHostTree(root, tar.NewReader(pipe))
 	_ = pipe.Close()
@@ -49,19 +49,19 @@ func rpcHostsAt(ctx context.Context, dir, base, env string) ([]obsbackend.RPCHos
 		err = waitErr
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	prefix, err := brGit(ctx, dir, "rev-parse", "--show-prefix")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	projectDir := filepath.Join(tmp, filepath.FromSlash(strings.TrimSpace(prefix)))
 	// Render directly, not through a context carrying the proposed render.
 	e, err := RenderKCL(ctx, projectDir, env)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	hosts := rpcHostsOf(e)
+	hosts = rpcHostsOf(e)
 	rules := newRPCHostRules(projectDir)
 	for i := range hosts {
 		h := &hosts[i]
@@ -72,16 +72,19 @@ func rpcHostsAt(ctx context.Context, dir, base, env string) ([]obsbackend.RPCHos
 		}
 		h.Context = ""
 	}
-	return hosts, nil
+	return hosts, rpcHostsUnread(e), nil
 }
 
-// Refuse links and submodules rather than silently render an incomplete base
-// declaration, or let a checkout-controlled link escape the scratch tree.
+// copyRPCHostTree writes the archive of a commit into root. Its symbolic links
+// are written last and must resolve inside it: one that leaves the commit's
+// tree, dangles or loops is an error, so the render that follows, which knows
+// nothing of root, cannot read a file the commit does not hold.
 func copyRPCHostTree(root *os.Root, tr *tar.Reader) error {
+	links := map[string]string{}
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
-			return nil
+			return linkRPCHostTree(root, links)
 		}
 		if err != nil {
 			return err
@@ -93,6 +96,8 @@ func copyRPCHostTree(root *os.Root, tr *tar.Reader) error {
 			if err := root.MkdirAll(h.Name, 0o755); err != nil {
 				return err
 			}
+		case tar.TypeSymlink:
+			links[h.Name] = h.Linkname
 		case tar.TypeReg:
 			if err := root.MkdirAll(filepath.Dir(h.Name), 0o755); err != nil {
 				return err
@@ -113,4 +118,22 @@ func copyRPCHostTree(root *os.Root, tr *tar.Reader) error {
 			return fmt.Errorf("cannot read base declaration with archive entry %q of type %d", h.Name, h.Typeflag)
 		}
 	}
+}
+
+func linkRPCHostTree(root *os.Root, links map[string]string) error {
+	for link, target := range links {
+		if err := root.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+			return err
+		}
+		if err := root.Symlink(filepath.FromSlash(target), link); err != nil {
+			return err
+		}
+	}
+	for link, target := range links {
+		// Follows the link, and refuses to leave root.
+		if _, err := root.Stat(link); err != nil {
+			return fmt.Errorf("the symbolic link %s does not lead to a file of the base commit (it points at %s): %w", link, target, err)
+		}
+	}
+	return nil
 }

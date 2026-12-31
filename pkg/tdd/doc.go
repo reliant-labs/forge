@@ -35,6 +35,10 @@
 //   - [NoServerFault] asserts that a call ends in no server fault and no
 //     panic: the assertion of `forge scaffold regression-test`.
 //
+//   - [WriteTwice] makes the same write twice and fails if the second call
+//     changes the database or ends in a server fault. forge scaffolds a test
+//     with it for each custom write declared idempotent.
+//
 //   - [WithTimeout] returns a context.Context with the given deadline and
 //     a cleanup func, suitable for table-row Setup hooks.
 //

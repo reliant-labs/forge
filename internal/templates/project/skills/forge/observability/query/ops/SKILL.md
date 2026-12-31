@@ -128,16 +128,23 @@ lists every rpc marked `option deprecated = true;` with its calls, so you can
 watch one reach zero before removing it.
 
 "No calls" passes only when every workload that could serve the rpc exported
-metrics through the whole window. That is every service, worker and operator the
-env declares, except an image that cannot hold this module's handlers (a
-third-party image, a frontend, another Go module, language or repository) and a
-`GoBuild` whose code does not import the handler when another one's does. A
-silent one gives `server_unknown`; one that started inside the window gives
-`window_not_covered`, so a workload added last week holds the answer back until
-`--since` fits it. `calls_unsettled`: the rpc's counter was already above zero
-when first seen, minutes into the window, and nothing dates those calls. An env
-the control plane runs, first deployed inside the window, is judged from that
-deploy (`first_deploy`).
+metrics (`rpc.server.calls` or `go.goroutine.count`) through the whole window.
+That is every service, worker and operator the env declares, except one whose
+build cannot hold this module's handlers (a frontend, another Go module,
+language or repository) and a `GoBuild` whose code does not import the handler
+when another one's does. An image forge does not build counts whatever its name:
+it may be yours, pushed by another pipeline. A `forge.Manifests` object counts
+when a container of it runs an image the env builds (unless it only runs
+`sleep`, an image pre-pull); the others, and Helm charts, are listed in
+`not_considered` and do not change the verdict.
+
+One that sent neither metric gives `server_unknown`: make it export them if it
+runs this project's code, else pass `--override-removed-rpcs "<reason>"`. One
+that started inside the window gives `window_not_covered`, so a workload added
+last week holds the answer back until `--since` fits it. `calls_unsettled`: the
+rpc's counter was already above zero when first seen, minutes into the window,
+and nothing dates those calls. An env the control plane runs, first deployed
+inside the window, is judged from that deploy (`first_deploy`).
 
 Not checked: fields, messages and enum values (`buf breaking`), HTTP routes that
 are not rpcs, protos outside `proto/`. A handler is a `*Service` method in

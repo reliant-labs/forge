@@ -105,14 +105,16 @@ func evalKCLCommand(ctx context.Context, projectDir, source, env string, options
 	for _, option := range options {
 		args = append(args, "-D", option)
 	}
-	// Inside a deploy, an identical read-only evaluation runs once
+	run := func() ([]byte, error) { return runKCLEvalChild(ctx, root, route[0], args, previewReport) }
+	// Inside a deploy, an identical read-only evaluation is shared
 	// (kcl_eval_cache.go).
-	if cache := kclEvalCacheFrom(ctx); cache != nil && env != "" && kclEvalCacheable(args) {
-		return cache.eval(ctx, root, source, append([]string{route[0]}, args...), func() ([]byte, error) {
-			return runKCLEvalChild(ctx, root, route[0], args, previewReport)
-		})
+	if cache := kclEvalCacheFrom(ctx); cache != nil && env != "" {
+		if !kclEvalCacheable(args) {
+			return cache.uncached("they may claim ports or write files", run)
+		}
+		return cache.eval(ctx, root, source, append([]string{route[0]}, args...), run)
 	}
-	return runKCLEvalChild(ctx, root, route[0], args, previewReport)
+	return run()
 }
 
 // runKCLEvalChild runs one `forge kcl eval` child and returns its rendered

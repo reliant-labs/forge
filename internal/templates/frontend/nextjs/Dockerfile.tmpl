@@ -17,8 +17,7 @@
 
 # --- Build ---
 FROM node:22-alpine AS builder
-
-{{- if .Workspaces}}
+{{if .Workspaces}}
 # forge:frontend-workspace-root-context
 # Build with: docker build -f {{.RepoPath}}/Dockerfile .
 # The root context contains the lockfile, workspace settings and shared packages.
@@ -189,8 +188,7 @@ EXPOSE 3000
 
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -qO- http://127.0.0.1:3000{{.BasePath}}/ >/dev/null || exit 1
-
-{{- if .Workspaces}}
+{{if .Workspaces}}
 CMD ["node", "{{.RepoPath}}/server.js"]
 {{- else}}
 CMD ["node", "server.js"]

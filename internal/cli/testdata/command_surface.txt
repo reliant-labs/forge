@@ -25,7 +25,7 @@ forge ci	group	allow-version-skew:bool project-dir/C:string
 forge ci gate	cmd	allow-version-skew:bool base:string event:string files:stringSlice full:bool groups:bool jobs:int json:bool list:bool no-cache:bool only:stringSlice plan:bool project-dir/C:string publish-verdicts:bool report:string shared-verdicts: skip:stringSlice tier:string
 forge ci migration-safety	cmd	allow-version-skew:bool project-dir/C:string
 forge ci retry-failed	cmd	allow-version-skew:bool base:string echo:bool head:string json:string no-build-vcs:bool parallel:int pr:int project-dir/C:string repo:string report:string run:string timeout:duration
-forge ci run	cmd	allow-version-skew:bool env:string json:bool project-dir/C:string token:string
+forge ci run	cmd	allow-version-skew:bool env:string json:bool project-dir/C:string strict:bool token:string
 forge ci summarize	cmd	allow-version-skew:bool project-dir/C:string
 forge ci test-budget	cmd	allow-version-skew:bool budget:duration from:string project-dir/C:string warn-only:bool
 forge ci validate-kcl	cmd	allow-version-skew:bool project-dir/C:string

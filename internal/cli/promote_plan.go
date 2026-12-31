@@ -633,6 +633,9 @@ type promotePlan struct {
 	// not reported it applied when the wait ended, with no failure reported
 	// (deploy_applying.go). The envelope's exit_code is then 8.
 	Applying *deployApplyingJSON `json:"applying,omitempty"`
+	// Stopped is set when the release went out to every app except the
+	// stopped ones (deploy_stopped.go). The envelope's exit_code is then 2.
+	Stopped *deployStoppedJSON `json:"stopped,omitempty"`
 	// Claim is set only on a `--claimable` deploy: the live address and the
 	// link a human opens to own the deploy (deploy_claimable.go).
 	Claim *deployClaimJSON `json:"claim,omitempty"`
@@ -1396,6 +1399,25 @@ func renderPromotePlanHeadline(out io.Writer, plan promotePlan) {
 		fmt.Fprintf(out, "  waiting   bundle %s (platform currently reports %s)\n",
 			shortDigest(plan.Applying.Bundle), emptyOr(shortDigest(plan.Applying.CurrentApplied), "none"))
 		fmt.Fprintf(out, "  Watch:    %s   (exit 8: still in progress, not a failure)\n", plan.Applying.Watch)
+	case plan.Applied && plan.Stopped != nil:
+		// Not a failure, so neither "FAILED" nor "re-plan": a stopped app
+		// starts on this release, and a re-run would change nothing.
+		what := "every app that is not stopped runs it"
+		if len(plan.Stopped.Running) == 0 {
+			what = "every app is stopped, so nothing runs it yet"
+		}
+		fmt.Fprintf(out, "DEPLOYED, WITH STOPPED APPS: env %q is now bound to release %s, and %s. Nothing has failed.\n",
+			plan.Env, plan.Target.Release, what)
+		renderShippedStages(out, plan)
+		for _, app := range plan.Stopped.Apps {
+			fmt.Fprintf(out, "  stopped   %s: %s\n", app.Name, app.Reason)
+			if app.Hint != "" {
+				fmt.Fprintf(out, "            %s\n", app.Hint)
+			}
+			if app.Start != "" {
+				fmt.Fprintf(out, "            start it with: %s\n", app.Start)
+			}
+		}
 	case plan.Applied && plan.FollowError != "" && plan.shippedAnything():
 		// The deploy failed AFTER part of it went live. Saying "nothing
 		// shipped" here is the claim an operator acts on — they re-run, or
@@ -1611,7 +1633,7 @@ func renderPromotePlanFooter(out io.Writer, plan promotePlan) {
 			// Listed in the headline, beside the error.
 		case plan.shippedAnything():
 			renderShippedStages(out, plan)
-		case plan.FollowError != "":
+		case plan.FollowError != "" && plan.Stopped == nil:
 			fmt.Fprintf(out, "  Shipped:  nothing — the deploy failed before reaching a live target.\n")
 		case plan.flux != nil:
 			fmt.Fprintf(out, "  Shipped:  nothing from this machine — %s's in-cluster Flux applies bundle %s, which this deploy pointed it at.\n", plan.Env, shortDigest(plan.flux.digest))
@@ -1677,6 +1699,7 @@ func (p *promotePlan) recordFollow(shipped *shipLog, err error) {
 	}
 	if err != nil {
 		p.FollowError = err.Error()
+		p.Stopped = stoppedDocument(stoppedOf(err))
 	}
 	p.Note = p.followNote()
 }
@@ -1687,6 +1710,8 @@ func (p *promotePlan) recordFollow(shipped *shipLog, err error) {
 // a site went live is the lie ShipsNothing exists to prevent.
 func (p promotePlan) followNote() string {
 	switch {
+	case p.Stopped != nil:
+		return fmt.Sprintf("the deploy recorded %s for %s and it went out to every app that is not stopped (see stopped)", p.Target.Release, p.Env)
 	case p.FollowError != "" && p.shippedAnything():
 		return fmt.Sprintf("the deploy recorded %s for %s and failed after part of it reached a live target (see shipped and partly_shipped)", p.Target.Release, p.Env)
 	case p.FollowError != "":

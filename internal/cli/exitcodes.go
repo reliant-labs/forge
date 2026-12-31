@@ -71,7 +71,8 @@ const (
 	// exitUndetermined: we could not look. The control plane was
 	// unreachable, auth was refused, or the thing is unobservable. Never
 	// folded into success or failure: "we cannot see it" is not
-	// permission.
+	// permission. Also a deploy or a wait that left a stopped app behind
+	// (deploy_stopped.go): the release does not run there, and did not fail.
 	exitUndetermined = 2
 
 	// exitConflict: the environment's current promotion is not the one the

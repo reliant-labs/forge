@@ -614,8 +614,18 @@ func (s *smoke) converge(phase string, wantExit int) string {
 	if pullErr != nil {
 		s.t.Fatalf("converge %s: %v", phase, pullErr)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
-	defer cancel()
+	// No wall budget of its own: the script bounds its own waits
+	// (OPENBAO_WAIT_SECONDS), and the test binary's -timeout is the hang
+	// detector. A fixed four minutes killed a run that had printed "done" on a
+	// loaded host (exit -1, forge main gate at 85c0b78c31a2). The run stops a
+	// little before the binary's deadline, so a hang still fails with the
+	// script's output rather than a goroutine dump.
+	ctx := context.Background()
+	if dl, ok := s.t.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, dl.Add(-time.Minute))
+		defer cancel()
+	}
 	var buf bytes.Buffer
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.Stdout, cmd.Stderr = &buf, &buf

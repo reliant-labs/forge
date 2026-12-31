@@ -56,7 +56,9 @@ an internal/app file). An adopted root may not reach anything that builds the
 legacy composition: a provider or constructor that names `Infra`, `OpenInfra`,
 `NewComponents` or `Components` fails generate, naming the root and the node,
 so no process ever builds both. A `//forge:root` without `adopt` stays inert
-beside the legacy composition, as before.
+beside the legacy composition, as before. `forge lint --graph` judges the
+adopted roots (their audiences, and a warning for a provider none of them
+reaches) and says that it did not judge the legacy composition.
 
 Not yet projected for adopted roots: `deploy/kcl`'s `ROOTS` and
 `roots_gen.go` in your config package (`pkg/config`, or `internal/config` since v1.19.0), so a workload keeps the legacy env until the project

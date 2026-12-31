@@ -16,6 +16,8 @@ func TestLooksLikePIIRecognisesAddresses(t *testing.T) {
 		"https://example.test?contact=owner/@example.test", "https://example.test#owner/@example.test",
 		"https://owner/@example.test@host.test/", "owner/@example.test after https://example.test/@first.last",
 		"https://example.test/@first.last owner/@example.test",
+		// Several handles in one URL, then an address in it or after it.
+		"https://example.test/@first.last/@second.last?to=owner/@example.test", "https://example.test/@first.last/@second.last owner/@example.test",
 		// Punctuation right before the @.
 		"owner'@example.test", `owner"@example.test`, "owner:@example.test", "owner)@example.test", "owner,;@example.test",
 		// A domain that is not ASCII, composed, decomposed and in its encoded form.
@@ -33,6 +35,7 @@ func TestLooksLikePIIRecognisesAddresses(t *testing.T) {
 		"https://example.test/@name", "https://example.test/@first.last", "https://example.test/@first.last/post-1",
 		"http://example.test/u/@first.last", "see https://example.test/@first.last for details",
 		"https://example.test/éééééééé/@first.last?tab=1#section",
+		"https://example.test/@first.last/@second.last https://example.test/@third.last/@fourth.last",
 		"https://example.test/%C3%A9/@first.last", "https://%C3%A9xample.test/@first.last",
 		"example.test/a/b?tab=1", "@scope/package", "package@1.2.3", "@scope/package@1.2.3-rc.1", "image@sha256", "a@b", "50% @ checkout",
 	} {

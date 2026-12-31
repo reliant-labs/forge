@@ -26,16 +26,29 @@
 //
 // Both judge the graph exactly as generate assembles it (assembleGraph),
 // writing nothing.
+//
+// Beside a legacy composition (CompositionMixed) the graph is the adopted
+// roots' closure. A component outside it is the legacy composition's to
+// build, which nothing here reads, so REACH is only the providers' there
+// (unadoptedProviderFindings).
 
 package codegen
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
+	"go/parser"
+	"go/token"
 	"go/types"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/dirpath"
 )
 
 // Graph lint rule ids.
@@ -56,36 +69,58 @@ type GraphFinding struct {
 	Fix     string
 }
 
-// LintGraph judges a project's composition graph. graphMode is false (and
-// nothing is judged) for a project on the legacy Infra / NewComponents
-// composition. A graph that does not assemble — the error generate would
-// fail with — is one error finding.
-func LintGraph(projectDir string) (findings []GraphFinding, graphMode bool, err error) {
-	if !GraphComposition(projectDir) {
-		return nil, false, nil
+// GraphLint is what LintGraph judged and found.
+type GraphLint struct {
+	Findings []GraphFinding
+	// Mode is how the project composes. CompositionLegacy has no graph, so
+	// nothing was judged.
+	Mode CompositionMode
+	// Roots names the roots judged; nil when the graph does not assemble.
+	Roots []string
+}
+
+// LintGraph judges a project's composition graph. Nothing is judged for a
+// project on the legacy Infra / NewComponents composition; beside one, in a
+// mixed project, only the graph of its adopted roots is. A graph that does
+// not assemble — the error generate would fail with — is one error finding.
+func LintGraph(projectDir string) (GraphLint, error) {
+	res := GraphLint{Mode: ProjectComposition(projectDir)}
+	if res.Mode == CompositionLegacy {
+		return res, nil
 	}
 	in, err := graphLintInput(projectDir)
 	if err != nil {
-		return nil, true, err
+		return res, err
 	}
+	in.Mixed = res.Mode == CompositionMixed
 	m, aerr := assembleGraph(in)
 	if aerr != nil {
-		return []GraphFinding{{
-			Rule: GraphRuleAssemble, Error: true, File: "internal/app/compose.go",
+		res.Findings = []GraphFinding{{
+			Rule: GraphRuleAssemble, Error: true, File: filepath.ToSlash(in.composeRel()),
 			Message: "the composition graph does not assemble: " + aerr.Error(),
 			Fix:     "run `forge generate`, which fails with the same error and names the node, field and type",
-		}}, true, nil
+		}}
+		return res, nil
 	}
-	findings = append(findings, m.unreachableFindings()...)
-	findings = append(findings, m.audienceFindings()...)
-	findings = append(findings, m.optionalComponentFindings()...)
-	sort.SliceStable(findings, func(i, j int) bool {
-		if findings[i].File != findings[j].File {
-			return findings[i].File < findings[j].File
+	for _, r := range m.roots {
+		res.Roots = append(res.Roots, r.TypeName)
+	}
+	if in.Mixed {
+		if res.Findings, err = m.unadoptedProviderFindings(in); err != nil {
+			return res, err
 		}
-		return findings[i].Line < findings[j].Line
+	} else {
+		res.Findings = m.unreachableFindings()
+	}
+	res.Findings = append(res.Findings, m.audienceFindings()...)
+	res.Findings = append(res.Findings, m.optionalComponentFindings()...)
+	sort.SliceStable(res.Findings, func(i, j int) bool {
+		if res.Findings[i].File != res.Findings[j].File {
+			return res.Findings[i].File < res.Findings[j].File
+		}
+		return res.Findings[i].Line < res.Findings[j].Line
 	})
-	return findings, true, nil
+	return res, nil
 }
 
 // graphLintInput discovers the component set the way generate's composition
@@ -193,6 +228,123 @@ func (m *graphModel) unreachableFindings() []GraphFinding {
 		}
 	}
 	return out
+}
+
+// unadoptedProviderFindings is REACH beside a legacy composition: a provider
+// func no adopted root reaches and the project's own code never uses, as a
+// WARNING. The legacy composition, or the serve command over it, may call a
+// provider itself (that is how a process still on it shares one), so a use
+// anywhere outside the tests is enough; with internal/app untyped, its uses
+// cannot be read and none is reported.
+func (m *graphModel) unadoptedProviderFindings(in GraphGenInput) ([]GraphFinding, error) {
+	if m.u == nil || m.u.app == nil || m.u.app.Types == nil || m.u.app.TypesInfo == nil {
+		return nil, nil
+	}
+	reached := m.reached()
+	used := m.usedAppFuncs()
+	var idle []*graphNode
+	for _, n := range m.nodes {
+		if n.Kind == nodeProvider && !n.Standby && !reached[n.Name] && !used["New"+n.Name] {
+			idle = append(idle, n)
+		}
+	}
+	if len(idle) == 0 {
+		return nil, nil
+	}
+	imported, err := importedAppNames(in.ProjectDir, in.ModulePath+"/internal/app")
+	if err != nil {
+		return nil, err
+	}
+	var out []GraphFinding
+	for _, n := range idle {
+		if imported["New"+n.Name] {
+			continue
+		}
+		out = append(out, GraphFinding{
+			Rule: GraphRuleUnreachable, File: n.File, Line: n.Line,
+			Message: fmt.Sprintf("provider New%s (%s) is reachable from no adopted root (%s), and nothing in the project calls it", n.Name, n.Type, m.rootNames()),
+			Fix:     fmt.Sprintf("take %s in the Deps of a node an adopted root reaches, delete New%s, or mark it `//forge:standby` until the root that needs it is adopted", n.Type, n.Name),
+		})
+	}
+	return out, nil
+}
+
+// usedAppFuncs is every package-level func of internal/app an owned file of
+// it uses. The generated graph and its constructors (MixedComposeFile) do
+// not count: what they call, a root reaches.
+func (m *graphModel) usedAppFuncs() map[string]bool {
+	out := map[string]bool{}
+	for _, f := range m.u.app.Syntax {
+		base := filepath.Base(m.u.app.Fset.Position(f.Pos()).Filename)
+		if base == MixedComposeFile || strings.HasSuffix(base, "_gen.go") {
+			continue
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok {
+				if fn, ok := m.u.app.TypesInfo.Uses[id].(*types.Func); ok && fn.Parent() == m.u.app.Types.Scope() {
+					out[fn.Name()] = true
+				}
+			}
+			return true
+		})
+	}
+	return out
+}
+
+// importedAppNames is every name the project's Go files outside internal/app
+// select from it (`app.NewX`), tests left out. It is read from source: the
+// packages that import internal/app are not part of the graph's load.
+func importedAppNames(projectDir, appImport string) (map[string]bool, error) {
+	out := map[string]bool{}
+	quoted := []byte(strconv.Quote(appImport))
+	err := dirpath.WalkDir(projectDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if name := d.Name(); path != projectDir && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "vendor" || name == "gen") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !bytes.Contains(src, quoted) {
+			return nil
+		}
+		// A file that does not parse mid-edit still yields what it could read.
+		file, _ := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution)
+		if file == nil {
+			return nil
+		}
+		local := ""
+		for _, imp := range file.Imports {
+			if imp.Path.Value == string(quoted) {
+				local = "app"
+				if imp.Name != nil {
+					local = imp.Name.Name
+				}
+			}
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				if x, ok := sel.X.(*ast.Ident); ok && x.Name == local {
+					out[sel.Sel.Name] = true
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read who imports internal/app: %w", err)
+	}
+	return out, nil
 }
 
 // variantReached is every component a node in reached constructs as a
@@ -576,7 +728,7 @@ func (m *graphModel) listenerAudienceFindings(l *graphNode, chains, auths []stri
 	}
 	file, line := l.File, l.Line
 	if file == "" {
-		file = "internal/app/compose.go"
+		file = m.composeFile
 	}
 	auds := map[string]string{} // audience → authenticator node
 	for _, a := range auths {

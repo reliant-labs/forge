@@ -408,13 +408,95 @@ func TestRescaffold_UnrenderableEnvIsNotReportedAsUnhosted(t *testing.T) {
 	}
 }
 
+// stageProjectScaffoldOnce serves every rescaffold in the rest of the test from
+// one staged scaffold of the project at root, instead of a render per file.
+//
+// One render can answer for every file only if the render reads none of them:
+// what a rescaffold of a deleted file stages must not depend on that file. So
+// it is rendered twice, from the project as it is and from the project without
+// any of files, and the two must be the same tree.
+func stageProjectScaffoldOnce(t *testing.T, root string, cfg *config.ProjectConfig, files []string) {
+	t.Helper()
+	stage := func(dir string) (string, map[string]string) {
+		staging, discard, err := stagedProjectScaffold(dir, cfg)
+		t.Cleanup(discard)
+		if err != nil {
+			t.Fatalf("stage the project scaffold: %v", err)
+		}
+		return staging, stagedTree(t, staging)
+	}
+	bare := t.TempDir()
+	if err := os.CopyFS(bare, os.DirFS(root)); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range files {
+		removeRescaffoldFile(t, bare, rel)
+	}
+	staging, whole := stage(root)
+	_, without := stage(bare)
+	for rel, content := range whole {
+		if got, ok := without[rel]; !ok {
+			t.Errorf("%s is staged only while the files under test are there", rel)
+		} else if got != content {
+			t.Errorf("%s is staged differently when the files under test are gone", rel)
+		}
+	}
+	for rel := range without {
+		if _, ok := whole[rel]; !ok {
+			t.Errorf("%s is staged only when the files under test are gone", rel)
+		}
+	}
+
+	prev := stagedProjectScaffoldHook
+	stagedProjectScaffoldHook = func(gotRoot string, gotCfg *config.ProjectConfig) (string, func(), error) {
+		if gotRoot != root || gotCfg != cfg {
+			return prev(gotRoot, gotCfg)
+		}
+		return staging, func() {}, nil
+	}
+	t.Cleanup(func() { stagedProjectScaffoldHook = prev })
+}
+
+// stagedTree is each file of a staged scaffold with its mode and bytes, but
+// .reliant/project.json, which stamps created_at.
+func stagedTree(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	tree := map[string]string{}
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		if rel = filepath.ToSlash(rel); rel == ".reliant/project.json" {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		tree[rel] = info.Mode().String() + "\n" + string(b)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tree
+}
+
 // "Can forge re-emit this file?" must be YES for every file the scaffold
 // writes — not for a hand-kept list of the ones that were measured missing.
 // Each file is deleted alone and rescaffolded, and must come back
 // byte-identical.
 func TestRescaffold_EveryScaffoldedFileIsReemittable(t *testing.T) {
 	if testing.Short() {
-		t.Skip("one scaffold render per file; the targeted rescaffold tests above run in -short")
+		t.Skip("rescaffolds every file of four projects; the targeted rescaffold tests above run in -short")
 	}
 	// Not reproducible by construction, and not a scaffold's content:
 	//   .forge/            forge's own state, including the ledger itself
@@ -476,6 +558,9 @@ func TestRescaffold_EveryScaffoldedFileIsReemittable(t *testing.T) {
 				return nil
 			})
 			sort.Strings(files)
+			// The staged scaffold is the other cost each file repeated: the
+			// whole project rendered again to copy one file out of it.
+			stageProjectScaffoldOnce(t, root, cfg, files)
 			for _, rel := range files {
 				full := filepath.Join(root, rel)
 				born := readRescaffoldFile(t, root, rel)

@@ -125,6 +125,9 @@ func (g *ProjectGenerator) generateKCLDeploy() error {
 			// profile. The frontend-only one runs none.
 			if e.template == cloudEnvTemplate {
 				g.pgoEnvs = append(g.pgoEnvs, e.env)
+				if keepsAWorkloadRunning(shape.Born) {
+					g.rpcEnvs = append(g.rpcEnvs, e.env)
+				}
 			}
 		}
 		// THE SHARED BASE the deployed envs bind through
@@ -268,6 +271,19 @@ func scaffoldEnvBindings(env string, components codegen.Inventory, migrations bo
 		lines = append(lines, "    "+codegen.EnvBinder(env, codegen.WorkloadKindService)+"("+codegen.APIWorkloadIdent+")")
 	}
 	return strings.Join(append(lines, others...), "\n")
+}
+
+// keepsAWorkloadRunning reports whether an env scaffolded with components
+// binds a long-running workload (`_api`, an operator): one that could serve
+// the project's rpcs. A cron, a job or a tool runs and exits.
+func keepsAWorkloadRunning(components codegen.Inventory) bool {
+	for _, c := range components {
+		switch codegen.WorkloadKindFor(c.EffectiveKind()) {
+		case codegen.WorkloadKindService, codegen.WorkloadKindWorker, codegen.WorkloadKindOperator:
+			return true
+		}
+	}
+	return false
 }
 
 // scaffoldsDatabase reports whether the new project gets a database: migrations

@@ -77,6 +77,17 @@ read them the way the readout says:
   split, so assignment or its recording is broken: no lift can be trusted.
 - **`conflicted` > 0** is a bug to find: units assigned two variants are in no
   arm.
+- **`reason: outcome_missing_unit`** means the test cannot be measured: the goal
+  event was recorded, but none of those events names the run's unit, so there
+  are no comparisons and the zeros mean nothing (`relaunch`). Send the id on
+  the event: a user id for `user`, the org id or an `account` property for
+  `account`, the visitor id for `visitor`. A backend job or webhook that
+  records the event outside a signed-in request is the usual cause.
+- **`outcome_events` / `outcome_events_without_unit`** count the goal events in
+  the window and those naming no unit. Some without one are normal (signed-out
+  activity). `outcome_events: 0` with units assigned: the event was not
+  recorded during the test, which a misspelled name and a true zero both look
+  like. Both are absent when the control plane does not count them yet.
 
 `--from` or `--since` (default 30d) only selects runs: it omits runs that ended
 before the cutoff; running experiments are always listed. It does not narrow

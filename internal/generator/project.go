@@ -129,6 +129,10 @@ type ProjectGenerator struct {
 	// pgoEnvs are the hostedEnvs whose workloads run a Go binary of the
 	// project (CIInputs.PGOEnvs), recorded beside them for the same reason.
 	pgoEnvs []string
+	// rpcEnvs are the pgoEnvs that keep one of the project's workloads
+	// running, which could serve its rpcs (CIInputs.RPCEnvs): a project born
+	// with no service binds no `_api`, and its migrate job serves nothing.
+	rpcEnvs []string
 
 	// ConnectMajor is the explicit choice for a new service scaffold, before
 	// its go.mod exists. Zero keeps the choice in the project's own go.mod.

@@ -19,6 +19,7 @@ func writeDeclarationRenderNotices(w io.Writer, env string, e *KCLEntities) {
 	writeProtectionRenderNotice(w, env, e)
 	writePolicyBlockNotice(w, env, e, shapeDeliveryPolicyOf(e))
 	writeIdentityInputWarnings(w, e)
+	writeComponentImageWarnings(w, e)
 }
 
 // writeBuildContextWarnings says at render time which DockerBuild.context

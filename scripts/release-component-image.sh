@@ -53,7 +53,7 @@ case "$COMPONENT" in
 forge-ml-remediator)
   workflow_file=release-ml-remediator.yml build_script=scripts/build-ml-remediator-image.sh
   pin_var=ML_REMEDIATOR_IMAGE pin_branch=ml-remediator pin_scope=ml doc_section="The ML remediation executor image"
-  pin_effect="Merging this turns the remediation executor on by default, from the next release, for every env that declares \`forge.Remediation\` in a mode other than \`off\` and has no \`control_plane\`." ;;
+  pin_effect="Merging this starts no remediation executor: an env runs one only where its \`forge.RemediationExecutor\` names an image. From the next release, \`image = forge.ML_REMEDIATOR_IMAGE\` is this one." ;;
 forge-query)
   workflow_file=release-query-image.yml build_script=scripts/build-query-image.sh
   pin_var=FORGE_QUERY_IMAGE pin_branch=query pin_scope=deploy doc_section="The forge-query image" ;;

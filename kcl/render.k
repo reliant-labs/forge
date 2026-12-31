@@ -4692,7 +4692,7 @@ _ml_namespaces_of = lambda b: Bundle, entities: [any] -> [any] {
     _pt = _primary_target(b)
     _forge = ["${n.metadata.labels['forge.dev/cluster']}/${n.metadata.name}" for n in _namespaces(b, entities)]
     _declared = ["${g.cluster or (_pt.cluster if _pt else '')}/${m.metadata.name}" for g in b.manifests for m in g.objects if m.kind == "Namespace" and m.metadata and m.metadata.name]
-    _ml_namespaces(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _forge + _declared, bool(_ml_cp_url(b))) if b.ml_stacks else []
+    _ml_namespaces(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _forge + _declared) if b.ml_stacks else []
 }
 
 # The names the ML remediation executor renders under
@@ -4725,8 +4725,8 @@ _ML_REMEDIATION_OBSERVE_RULES: [any] = [
 # and the Deployment. The Namespace comes from kcl/ml.k _ml_namespaces.
 _ml_remediation_executor_objects = lambda b: Bundle, owner: str, part_of: str -> [any] {
     _cp = _ml_cp_url(b)
-    _stacks = [[s, _cps_connected(s.cluster.cluster, s.cluster, b.workloads, b.cluster_target, b.connected_clusters)] for s in _ml_remediation_executor_stacks(b.ml_stacks, bool(_cp))]
-    sum([_ml_remediator_stack(p[0], _ml_remediation_executor(p[0], bool(_cp)), owner, part_of, _cp, p[1]) for p in _stacks], [])
+    _stacks = [[s, _cps_connected(s.cluster.cluster, s.cluster, b.workloads, b.cluster_target, b.connected_clusters)] for s in _ml_remediation_executor_stacks(b.ml_stacks)]
+    sum([_ml_remediator_stack(p[0], _ml_remediation_executor(p[0]), owner, part_of, _cp, p[1]) for p in _stacks], [])
 }
 
 # The control plane the executor reports to: the env's, or "" (offline).
@@ -5240,6 +5240,11 @@ render = lambda bundle: Bundle -> any {
         # renders as before.
         if _ml_remediation_render(bundle.ml_stacks):
             "ml_remediation": _ml_remediation_render(bundle.ml_stacks)
+        # The policies whose executor names no image, so none renders
+        # (_ml_remediation_no_executor): forge env render and env deploy warn
+        # for each. Absent when there is none.
+        if _ml_remediation_no_executor(bundle.ml_stacks, bool(_ml_cp_url(bundle))):
+            "ml_remediation_no_executor": _ml_remediation_no_executor(bundle.ml_stacks, bool(_ml_cp_url(bundle)))
         # The declared hot spares (kcl/ml.k Spares), one per forge.Spares.
         # Absent when none, so an env without renders as before.
         if _ml_spares_render(bundle.ml_stacks):

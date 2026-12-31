@@ -54,24 +54,35 @@ func forgeDeploySteps(t *testing.T) map[string]actionStep {
 	return steps
 }
 
+// stubForge records its argv in $STUB_FORGE_DIR and answers with that
+// directory's reply and $STUB_FORGE_EXIT.
+const stubForge = `#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_FORGE_DIR/argv.log"
+cat "$STUB_FORGE_DIR/reply"
+exit "$STUB_FORGE_EXIT"
+`
+
+// stubForgeBin is the directory holding stubForge as `forge`, written once by
+// TestMain before any test runs. Written per test, a parallel test's fork
+// could inherit the file's open write descriptor; exec then fails with ETXTBSY
+// and bash goes on down PATH to an installed forge.
+var stubForgeBin string
+
+func writeStubForge() error {
+	dir, err := os.MkdirTemp("", "forge-stub-")
+	if err != nil {
+		return err
+	}
+	RegisterSharedTempDir(dir)
+	stubForgeBin = dir
+	return os.WriteFile(filepath.Join(dir, "forge"), []byte(stubForge), 0o755)
+}
+
 // runActionStep executes one step with the given inputs substituted for its
-// ${{ inputs.* }} / ${{ steps.* }} env values, against a stub forge that
-// prints stdout and exits code. It returns the step's exit code, the stub's
-// recorded argv lines, and what the step wrote to $GITHUB_OUTPUT.
+// ${{ inputs.* }} / ${{ steps.* }} env values, against stubForge, which prints
+// stdout and exits code. It returns the step's exit code, the stub's recorded
+// argv lines, and what the step wrote to $GITHUB_OUTPUT.
 func runActionStep(t *testing.T, step actionStep, env map[string]string, stdout string, code int) (int, []string, string) {
-	t.Helper()
-	return runActionStepVerbs(t, step, env, map[string]stubReply{"": {stdout, code}})
-}
-
-// stubReply is what the stub forge prints and exits with for one verb.
-type stubReply struct {
-	stdout string
-	code   int
-}
-
-// runActionStepVerbs is runActionStep with a reply per forge VERB (the second
-// argv word: deploy, gate, ci); "" is the fallback.
-func runActionStepVerbs(t *testing.T, step actionStep, env map[string]string, replies map[string]stubReply) (int, []string, string) {
 	t.Helper()
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not on PATH")
@@ -79,37 +90,16 @@ func runActionStepVerbs(t *testing.T, step actionStep, env map[string]string, re
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("jq not on PATH")
 	}
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	argvLog := filepath.Join(dir, "argv.log")
-	// Paths enter the stub single-quoted and slash-separated: bash reads a
-	// backslash as an escape, so a native Windows path (C:\Users\...) named a
-	// different, relative file and the stub recorded and replayed nothing.
-	shPath := func(p string) string { return "'" + filepath.ToSlash(p) + "'" }
-	var stub strings.Builder
-	stub.WriteString("#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> " + shPath(argvLog) + "\ncase \"$2\" in\n")
-	for verb, r := range replies {
-		payload := filepath.Join(dir, "payload-"+verb)
-		if err := os.WriteFile(payload, []byte(r.stdout), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		pattern := verb
-		if verb == "" {
-			pattern = "*"
-		}
-		stub.WriteString("  " + pattern + ") cat " + shPath(payload) + "; exit " + strconv.Itoa(r.code) + " ;;\n")
-	}
-	stub.WriteString("esac\nexit 0\n")
-	if err := os.WriteFile(filepath.Join(bin, "forge"), []byte(stub.String()), 0o755); err != nil {
+	dir, stubDir := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(stubDir, "reply"), []byte(stdout), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	outFile := filepath.Join(dir, "github_output")
 	cmd := exec.Command("bash", "-c", step.Run)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_OUTPUT="+outFile)
+	// Slash-separated: bash reads a native Windows path's backslash as an escape.
+	cmd.Env = append(os.Environ(), "PATH="+stubForgeBin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_OUTPUT="+outFile,
+		"STUB_FORGE_DIR="+filepath.ToSlash(stubDir), "STUB_FORGE_EXIT="+strconv.Itoa(code))
 	// The runner sets EVERY key in the step's env: block — an omitted input
 	// is "", never unset — so the harness does too. Under `set -u` the
 	// difference is an "unbound variable" abort the real runner never has.
@@ -125,7 +115,7 @@ func runActionStepVerbs(t *testing.T, step actionStep, env map[string]string, re
 		}
 		exit = ee.ExitCode()
 	}
-	argv, _ := os.ReadFile(argvLog)
+	argv, _ := os.ReadFile(filepath.Join(stubDir, "argv.log"))
 	ghOut, _ := os.ReadFile(outFile)
 	return exit, strings.Split(strings.TrimSpace(string(argv)), "\n"), string(ghOut)
 }

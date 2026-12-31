@@ -69,8 +69,10 @@ assert_defaults = json.encode(_declared.ml_remediation[0], sort_keys=True) == js
 assert_off_still_renders = json.encode(_declared.ml_remediation[1], sort_keys=True) == json.encode(_off, sort_keys=True)
 assert_absent_without_remediation = "ml_remediation" not in _plain and "ml_remediation" not in _plain_stacks
 # Beyond ml_remediation, a declared block not "off" adds only its policy
-# ConfigMap (positive_ml_remediation_config_map.k).
+# ConfigMap (positive_ml_remediation_config_map.k), and its entry in
+# ml_remediation_no_executor while it names no executor image.
 _drop_policy = lambda out: any -> any {
-    {k: ([m for m in v if not (m.kind == "ConfigMap" and m.metadata.name == "forge-ml-remediation")] if k == "manifests" else v) for k, v in out if k not in ["ml_remediation", "ml_stacks"]}
+    {k: ([m for m in v if not (m.kind == "ConfigMap" and m.metadata.name == "forge-ml-remediation")] if k == "manifests" else v) for k, v in out if k not in ["ml_remediation", "ml_remediation_no_executor", "ml_stacks"]}
 }
+assert_no_executor_listed = [e.cluster for e in _declared.ml_remediation_no_executor] == ["gke_acme_h100"] and "ml_remediation_no_executor" not in _plain
 assert_rest_unchanged = json.encode(_drop_policy(_declared)) == json.encode({k: v for k, v in forge.render(_bundle([forge.MLStack {cluster = _gpu}, forge.MLStack {cluster = _cpu}, forge.MLStack {cluster = _tpu}])) if k not in ["ml_stacks"]})

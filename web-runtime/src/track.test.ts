@@ -21,6 +21,9 @@ import {
   track,
   recordProductEvent,
   eraseAnalyticsDeviceState,
+  optOutOfAnalytics,
+  setAnalyticsMode,
+  setTelemetryOrg,
   type TelemetrySink,
 } from "./track.js";
 import {
@@ -301,6 +304,148 @@ describe("track", () => {
     setTelemetrySink(s);
 
     expect(() => track("x")).not.toThrow();
+  });
+});
+
+describe("track's org option", () => {
+  // The attributes each event reached the sink with, and every global stamp.
+  function orgSink() {
+    const s = sink();
+    return { ...s, setOrg: vi.fn<NonNullable<TelemetrySink["setOrg"]>>() };
+  }
+  const attributesOf = (s: ReturnType<typeof sink>) =>
+    s.track.mock.calls.map((call) => call[1]);
+
+  it("names the org on that event alone, live", () => {
+    const s = orgSink();
+    setTelemetrySink(s);
+
+    track("invited", { n: 1 }, { org: " org-1 " });
+    track("next");
+
+    expect(attributesOf(s)).toStrictEqual([{ n: 1, orgId: "org-1" }, {}]);
+    expect(s.setOrg).not.toHaveBeenCalled();
+  });
+
+  it("wins over setTelemetryOrg's org without replacing it", () => {
+    const s = orgSink();
+    setTelemetrySink(s);
+    setTelemetryOrg("org-current");
+
+    track("invited", {}, { org: "org-other" });
+    track("next");
+
+    // The next event names none: the SDK's global stamp is all it carries.
+    expect(attributesOf(s)).toStrictEqual([{ orgId: "org-other" }, {}]);
+    expect(s.setOrg.mock.calls).toEqual([["org-current"]]);
+  });
+
+  it("is kept by a held event, whatever org is named afterwards", () => {
+    setTelemetryOrg("org-a");
+    track("first", {}, { org: "org-1" });
+    setTelemetryOrg("org-b");
+    track("second", {}, { org: "org-2" });
+    track("third");
+    setTelemetryOrg("org-c");
+    const s = orgSink();
+
+    setTelemetrySink(s);
+
+    expect(attributesOf(s)).toStrictEqual([
+      { orgId: "org-1" },
+      { orgId: "org-2" },
+      {},
+    ]);
+    expect(s.setOrg.mock.calls).toEqual([["org-c"]]);
+  });
+
+  it("is never dropped by the prop cap, and a prop cannot set it", () => {
+    const s = sink();
+    setTelemetrySink(s);
+    const props = Object.fromEntries(
+      Array.from({ length: MAX_PROP_KEYS }, (_, i) => [`k${i}`, i]),
+    );
+
+    track("full", props, { org: "org-1", state: true });
+    track("prop_only", { orgId: "org-2" });
+
+    const [full, propOnly] = attributesOf(s);
+    expect(full!.orgId).toBe("org-1");
+    expect(full![KIND_PROP]).toBe(KIND_STATE);
+    expect(Object.keys(full!)).toHaveLength(MAX_PROP_KEYS + 2);
+    expect(propOnly).toStrictEqual({});
+  });
+
+  it("bounds the id", () => {
+    const s = sink();
+    setTelemetrySink(s);
+
+    track("e", {}, { org: "o".repeat(MAX_USER_ID_CHARS + 50) });
+
+    expect(attributesOf(s)[0]!.orgId).toBe("o".repeat(MAX_USER_ID_CHARS));
+  });
+
+  it.each([
+    ["an email", "someone@example.com"],
+    ["empty", ""],
+    ["blank", "   "],
+    ["a number", 7],
+    ["an object", { id: "org-1" }],
+    ["null", null],
+    ["undefined", undefined],
+  ])("sends the event without it when it is %s", (_, org) => {
+    const s = sink();
+    setTelemetrySink(s);
+
+    expect(() => track("e", { n: 1 }, { org: org as string })).not.toThrow();
+
+    expect(attributesOf(s)).toStrictEqual([{ n: 1 }]);
+  });
+
+  const withoutIds: [string, () => void][] = [
+    ["mode aggregate", () => setAnalyticsMode("aggregate")],
+    [
+      "Global Privacy Control",
+      () => vi.stubGlobal("navigator", { globalPrivacyControl: true }),
+    ],
+    ["Do Not Track", () => vi.stubGlobal("navigator", { doNotTrack: "1" })],
+  ];
+
+  it.each(withoutIds)("is not sent under %s", (_, lower) => {
+    lower();
+    const s = sink();
+    setTelemetrySink(s);
+
+    track("e", {}, { org: "org-1" });
+
+    expect(attributesOf(s)).toStrictEqual([{}]);
+  });
+
+  it.each(withoutIds)(
+    "is removed from a held event when %s applies by replay",
+    (_, lower) => {
+      track("e", { n: 1 }, { org: "org-1" });
+      lower();
+      const s = sink();
+
+      setTelemetrySink(s);
+
+      expect(attributesOf(s)).toStrictEqual([{ n: 1 }]);
+    },
+  );
+
+  it.each([
+    ["mode off", () => setAnalyticsMode("off")],
+    ["optOutOfAnalytics()", () => optOutOfAnalytics()],
+  ])("sends no event at all under %s, live or held", (_, lower) => {
+    track("held", {}, { org: "org-1" });
+    lower();
+    const s = sink();
+    setTelemetrySink(s);
+
+    track("live", {}, { org: "org-1" });
+
+    expect(s.track).not.toHaveBeenCalled();
   });
 });
 

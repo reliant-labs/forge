@@ -51,6 +51,11 @@ type Facts struct {
 	// image): their traces, logs and metrics exist only if the app exports
 	// them. `forge obs check` names them when it saw no request telemetry.
 	SelfInstrumented []string
+	// RPCHosts are the env's long-running workloads, with whose code each runs. `forge obs
+	// removed-rpcs` reads it to tell a silent service that could have served
+	// an rpc from one that could not. Empty for an env declared without
+	// workloads.
+	RPCHosts []RPCHost
 	// RunWorkloads names the env's crons and jobs when they are all it runs
 	// (no service, worker, operator or frontend): such an env serves no
 	// requests, so `forge obs check` judges it by their runs
@@ -76,6 +81,30 @@ type Facts struct {
 	// `forge obs uptime` lists a declared check that has no probe yet.
 	UptimeRead   bool
 	UptimeChecks []release.ShapeUptimeCheck
+}
+
+// RPCHost is a service of an env and what its declaration says about the code
+// it runs. With none of Foreign, Repo, Image and Context set, it may run
+// anything of the project.
+type RPCHost struct {
+	// Service is the service.name its telemetry carries.
+	Service string `json:"service"`
+	// Hosted is true when the control plane runs it (forge.OnHosted).
+	Hosted bool `json:"hosted,omitempty"`
+	// Foreign is true when it runs no Go code: its image is built by a stack
+	// recipe of another language.
+	Foreign bool `json:"foreign,omitempty"`
+	// Main is the main package it runs, a project-relative directory, when
+	// forge builds it (GoBuild).
+	Main string `json:"main,omitempty"`
+	// Repo is the repository it is built from, "github.com/acme/api".
+	Repo string `json:"repo,omitempty"`
+	// Image is the image it runs, when forge does not build it and it is
+	// outside the registry namespaces forge pushes the env's images to.
+	Image string `json:"image,omitempty"`
+	// Context is the project subdirectory its image is built from: the docker
+	// context, or the frontend whose Dockerfile it is.
+	Context string `json:"context,omitempty"`
 }
 
 // Destination is Observability.destination.

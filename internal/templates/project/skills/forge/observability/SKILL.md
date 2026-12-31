@@ -198,7 +198,8 @@ so each query is a child span). Every contract package is decorated by default.
 Success-log sampling and opting a component out: `observability/component-chain`.
 A component span is named `<pkg>.<Method>` (newer decorators add `forge.op`,
 `code.function.name`, `code.file.path`): `forge obs ops` ranks them with the
-RPCs, and `forge obs blast-radius` maps a diff to them (`observability/query/ops`).
+RPCs, `forge obs blast-radius` maps a diff to them, and `forge obs removed-rpcs`
+says whether an rpc a change removes is still called (`observability/query/ops`).
 
 ## Audit log
 

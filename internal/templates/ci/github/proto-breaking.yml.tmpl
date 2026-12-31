@@ -87,3 +87,71 @@ jobs:
               .type == "RPC_SAME_IDEMPOTENCY_LEVEL" and
               (.message | test("^RPC \"[^\"]+\" on service \"[^\"]+\" changed option \"idempotency_level\" from \"IDEMPOTENCY_UNKNOWN\" to \"(NO_SIDE_EFFECTS|IDEMPOTENT)\"\\.$")))
           ' >/dev/null || { printf '%s\n' "$findings" >&2; exit 1; }
+{{- if .RPCCallsEnv}}
+{{- if .ForgeAtLeast "v1.65.0"}}
+
+  # buf says whether the protos still agree; this job says whether anyone still
+  # calls what the PR removes. It fails when {{.RPCCallsEnv}} received a call for a removed
+  # rpc in the last 14 days, and when the env's metrics cannot tell (they do
+  # not reach back far enough, or could not be read): neither is a pass. A PR
+  # that removes no rpc passes.
+  #
+  # Needs one repository secret: FORGE_OBS_TOKEN, a token with {{.TokenScopes}}
+  # (the one pgo-refresh.yml uses). Until it is set the job only says so, and
+  # so it does on a PR from a fork, which GitHub gives no secrets.
+  #   gh secret set FORGE_OBS_TOKEN
+  #
+  # To remove an rpc that is still called, say why in a commit on the branch;
+  # the reason and who pushed it are in the job summary:
+  #   git commit --allow-empty -m "chore: drop GetUser" --trailer "Override-Removed-RPCs: <reason>"
+  removed-rpcs:
+    name: removed rpcs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # forge reads the control-plane credential from this one variable.
+      FORGE_CONTROL_PLANE_TOKEN: ${{"{{"}} secrets.FORGE_OBS_TOKEN {{"}}"}}
+    steps:
+      - name: No FORGE_OBS_TOKEN, not checked
+        if: env.FORGE_CONTROL_PLANE_TOKEN == ''
+        run: echo "::notice::Not checked whether {{.RPCCallsEnv}} still receives calls for the rpcs this PR removes, because FORGE_OBS_TOKEN is not set (a PR from a fork never has it). Mint a token with {{.TokenScopes}} and run gh secret set FORGE_OBS_TOKEN."
+      - uses: actions/checkout@v4
+        if: env.FORGE_CONTROL_PLANE_TOKEN != ''
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        if: env.FORGE_CONTROL_PLANE_TOKEN != ''
+        with:
+          go-version-file: go.mod
+      - name: Install forge
+        if: env.FORGE_CONTROL_PLANE_TOKEN != ''
+{{installForgeRun 8}}
+      - name: Check {{.RPCCallsEnv}} no longer calls the removed rpcs
+        if: env.FORGE_CONTROL_PLANE_TOKEN != ''
+        env:
+          BASE_REF: ${{"{{"}} github.base_ref {{"}}"}}
+        run: |
+          set -euo pipefail
+          # An older forge (a pin moved back) has no such command. A forge that
+          # does not run at all fails here, and is no notice.
+          verbs=$(forge obs --help)
+          if ! grep -q '^  removed-rpcs ' <<<"$verbs"; then
+            echo "::notice::Not checked whether {{.RPCCallsEnv}} still receives calls for the rpcs this PR removes: forge obs removed-rpcs needs forge v1.65.0 or later, and this job installed an older one. Raise forge_version in forge.yaml."
+            exit 0
+          fi
+          args=(--base "origin/${BASE_REF}" --head HEAD)
+          reason=$(git log --format='%(trailers:key=Override-Removed-RPCs,valueonly)' "origin/${BASE_REF}..HEAD" | sed '/^$/d' | paste -sd ';' -)
+          if [ -n "$reason" ]; then
+            args+=("--override-removed-rpcs=$reason")
+          fi
+          rc=0
+          forge obs removed-rpcs {{.RPCCallsEnv}} "${args[@]}" | tee removed-rpcs.txt || rc=$?
+          {
+            echo "### forge obs removed-rpcs {{.RPCCallsEnv}}"
+            echo '```'
+            cat removed-rpcs.txt
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+{{- end}}
+{{- end}}

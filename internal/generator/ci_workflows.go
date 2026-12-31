@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -91,6 +92,10 @@ type CIInputs struct {
 	// them in promotion order, and a project with none — a hosted env that
 	// only serves a static site — gets no pgo-refresh.yml.
 	PGOEnvs []string
+	// RPCEnvs is the subset of HostedEnvs that run a service which could
+	// serve the project's rpcs, whatever its PGO. proto-breaking.yml asks the
+	// last of them in promotion order whether a removed rpc is still called.
+	RPCEnvs []string
 	// Buf, when set, is the buf the project pins, stated by a caller that
 	// knows it without asking the module graph. Nil resolves it from root's
 	// go.mod (toolpin.BufFor), which execs `go list -m`.
@@ -289,6 +294,10 @@ func ciWorkflowsAll(root string, cfg *config.ProjectConfig, in CIInputs) []CIWor
 		E2ERuntime: e2eRuntime,
 
 		PermContents: cfg.CI.EffectivePermContents(),
+		ForgeVersion: cfg.ForgeVersion,
+		// The hosted env real traffic reaches. A static site's env serves no
+		// rpc, so every removal would read "cannot tell" there.
+		RPCCallsEnv: lastEnvOf(hostedEnvs, in.RPCEnvs),
 
 		HasKCL:       isService && len(kclEnvs) > 0,
 		Environments: kclEnvs,
@@ -405,12 +414,14 @@ func pgoRefreshFiles(root, project string, hostedEnvs []templates.DeployEnv, in 
 // "" when none does. A hosted env with no Go binary (a static site) has no
 // profile to pull, so `forge pgo pull --env <it>` would do nothing every week.
 func pgoRefreshEnv(hostedEnvs []templates.DeployEnv, in CIInputs) string {
-	builds := map[string]bool{}
-	for _, e := range in.PGOEnvs {
-		builds[e] = true
-	}
+	return lastEnvOf(hostedEnvs, in.PGOEnvs)
+}
+
+// lastEnvOf is the last of hostedEnvs, in promotion order, that names holds,
+// or "".
+func lastEnvOf(hostedEnvs []templates.DeployEnv, names []string) string {
 	for i := len(hostedEnvs) - 1; i >= 0; i-- {
-		if builds[hostedEnvs[i].Name] {
+		if slices.Contains(names, hostedEnvs[i].Name) {
 			return hostedEnvs[i].Name
 		}
 	}

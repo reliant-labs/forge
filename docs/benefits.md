@@ -1831,6 +1831,23 @@ _Enforced · Forge, on any infrastructure_
 
 - skill `proto-breaking` (`forge skill load proto-breaking`)
 
+<a id="removed-rpcs-gate"></a>
+
+### Safe RPC removal
+
+`forge obs removed-rpcs <env>` fails a change that removes or renames an RPC the environment still receives calls for, and names the callers its traces show. When the metrics cannot prove nobody calls it, it says it cannot tell instead of passing.
+
+_Enforced · Forge, on any infrastructure_
+
+**Use:** Mark the RPC `option deprecated = true;`, move its callers, watch its calls reach zero, then remove it. A new project with a hosted env that runs a Go binary gets the check in `proto-breaking.yml`; set the `FORGE_OBS_TOKEN` secret to turn it on.
+
+**Evidence:**
+
+- command `forge obs removed-rpcs`
+- skill `observability/query/ops` (`forge skill load observability/query/ops`)
+- skill `proto-breaking` (`forge skill load proto-breaking`)
+- source [`internal/templates/ci/github/proto-breaking.yml.tmpl`](../internal/templates/ci/github/proto-breaking.yml.tmpl)
+
 <a id="open-signup-lint"></a>
 
 ### Open signup is deliberate

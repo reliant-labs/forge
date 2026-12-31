@@ -1995,6 +1995,26 @@ benefits:
     evidence:
       - skill: proto-breaking
 
+  - id: removed-rpcs-gate
+    category: guardrails
+    title: Safe RPC removal
+    claim: >-
+      `forge obs removed-rpcs <env>` fails a change that removes or renames an
+      RPC the environment still receives calls for, and names the callers its
+      traces show. When the metrics cannot prove nobody calls it, it says it
+      cannot tell instead of passing.
+    availability: forge
+    use: >-
+      Mark the RPC `option deprecated = true;`, move its callers, watch its
+      calls reach zero, then remove it. A new project with a hosted env that
+      runs a Go binary gets the check in `proto-breaking.yml`; set the
+      `FORGE_OBS_TOKEN` secret to turn it on.
+    evidence:
+      - command: obs removed-rpcs
+      - skill: observability/query/ops
+      - skill: proto-breaking
+      - path: internal/templates/ci/github/proto-breaking.yml.tmpl
+
   - id: open-signup-lint
     category: guardrails
     title: Open signup is deliberate
@@ -6405,6 +6425,7 @@ reasons:
       - lint-rules-data-integrity
       - static-export-lint
       - proto-breaking-gate
+      - removed-rpcs-gate
       - generated-drift
       - lint-skip-is-failure
       - lint-rollout-grace

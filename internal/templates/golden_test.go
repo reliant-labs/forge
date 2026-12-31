@@ -341,6 +341,13 @@ func TestGoldenSnapshots(t *testing.T) {
 				return renderCI(t, "github", "proto-breaking.yml.tmpl", CIWorkflowData{ProjectName: "demo", PermContents: "read"})
 			},
 		},
+		// With a hosted env to ask: the removed-rpcs job beside buf's.
+		{
+			name: "proto-breaking_removed_rpcs.yml",
+			render: func(t *testing.T) []byte {
+				return renderCI(t, "github", "proto-breaking.yml.tmpl", removedRPCsData())
+			},
+		},
 		// ci.provider reliant: the Reliant workflows that replace the
 		// GitHub Actions set. Almost all literal YAML, so the snapshot is
 		// the review surface for the triggers, the trust filter and the

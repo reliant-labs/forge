@@ -289,6 +289,11 @@ func ciWorkflowsAll(root string, cfg *config.ProjectConfig, in CIInputs) []CIWor
 		E2ERuntime: e2eRuntime,
 
 		PermContents: cfg.CI.EffectivePermContents(),
+		ForgeVersion: cfg.ForgeVersion,
+		// The env pgo-refresh.yml pulls, for the same reason: the hosted env
+		// real traffic reaches that runs a Go binary. A static site's env
+		// serves no rpc, so every removal would read "cannot tell" there.
+		RPCCallsEnv: pgoRefreshEnv(hostedEnvs, in),
 
 		HasKCL:       isService && len(kclEnvs) > 0,
 		Environments: kclEnvs,

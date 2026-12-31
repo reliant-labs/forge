@@ -56,12 +56,29 @@ service Users {
 
 // 2. Implement FetchUser; have GetUser delegate to FetchUser server-side.
 // 3. Migrate clients/codegen consumers (both methods are now available).
-// 4. After the window: remove GetUser, GetUserRequest, GetUserResponse.
+// 4. Once nothing calls GetUser (`forge obs removed-rpcs <env>`, below):
+//    remove GetUser, GetUserRequest, GetUserResponse.
 //    No `reserved` for RPC names — proto allows reuse of method names
 //    once removed.
 ```
 
-### Before removing: check which releases browsers still run
+### Before removing an RPC: is it still called?
+
+`buf breaking` says the contract changed; it cannot say whether anyone minds.
+The env's traffic can:
+
+```bash
+forge obs removed-rpcs prod   # 0 nothing calls it, 1 still called (by whom), 2 cannot tell
+```
+
+Run it with the removal in your working tree or on your branch. It also lists
+every rpc marked `option deprecated = true;` with its remaining calls, so while
+one is deprecated you can watch them reach zero. Exit 2 is not a pass: the env's
+metrics do not reach back over the window (default 14d) or could not be read.
+A caller that runs less often than the window (a quarterly job) is not seen.
+Verdicts, reasons and limits: `observability/query/ops`.
+
+### And which releases browsers still run
 
 "After the window" means after the last tab that calls the old shape has
 gone, and a browser tab keeps the JavaScript of the release it loaded for as
@@ -204,13 +221,32 @@ jobs:
 
 The workflow is generated when `forge.yaml` has `ci.lint.buf_breaking: true` (the default) AND the project has at least one service. Pushes to main itself are exempt — main is the baseline against which PRs are compared.
 
-It checks breaking changes ONLY. buf-action's defaults would also run lint and format (already gated by ci.yml's `buf lint` and pre-commit's `buf format`), push to the BSR, and post a PR comment — which fails under this workflow's read-only token ("Resource not accessible by integration"). And the PR that introduces a project's first protos passes with a notice: against a base with no protos, buf fails with `Module "path: "proto"" had no .proto files`, which is not a breaking change.
+**The `removed-rpcs` job.** From forge v1.64.0 the workflow scaffolded for a
+project with a hosted env that runs a Go binary has a second job. It runs
+`forge obs removed-rpcs <env> --base origin/<base> --head HEAD` against the last
+such env in promotion order, and fails when a removed rpc is still called and
+when the env cannot tell. It needs the repository secret `FORGE_OBS_TOKEN`
+(`deploy:read,obs:read`, the one `pgo-refresh.yml` uses); without it, and on a
+PR from a fork, it prints a notice that nothing was checked and ends green.
+
+- **Remove one anyway:** give the reason in a commit trailer on the branch,
+  `git commit --allow-empty -m "chore: drop GetUser" --trailer "Override-Removed-RPCs: <reason>"`.
+  The reason and who ran it are in the job summary. It covers this job only;
+  buf's needs its own exemption (below).
+- **A handler deleted without a proto edit** does not start this workflow, which
+  triggers on `proto/**` and the buf files. Add `internal/handlers/**` to its
+  `paths` to cover that.
+- **An existing project** keeps the workflow it has. Copy the job from a fresh
+  render: move the file away, run `forge project rescaffold
+  .github/workflows/proto-breaking.yml`, and merge the two.
+
+The buf job checks breaking changes ONLY. buf-action's defaults would also run lint and format (already gated by ci.yml's `buf lint` and pre-commit's `buf format`), push to the BSR, and post a PR comment — which fails under this workflow's read-only token ("Resource not accessible by integration"). And the PR that introduces a project's first protos passes with a notice: against a base with no protos, buf fails with `Module "path: "proto"" had no .proto files`, which is not a breaking change.
 
 `forge.yaml` toggles whether the workflow is generated, not which rules run — edit `buf.yaml` directly to change the rule set.
 
 ## Allowing a deliberate break
 
-The generated workflow has **no bypass marker**: it runs `buf breaking` unconditionally, and a breaking change fails the check. To land a legitimate one — internal-only protos where you control every client, the v1 deletion of the hard-break flow, or the step-3 removal under `FILE`:
+The generated workflow's buf job has **no bypass marker**: it runs `buf breaking` unconditionally, and a breaking change fails the check. To land a legitimate one — internal-only protos where you control every client, the v1 deletion of the hard-break flow, or the step-3 removal under `FILE`:
 
 **Scope the exemption in `buf.yaml`** (`ignore_only`: one rule, named files). A reserved field removal under `FILE` — exempt `FIELD_NO_DELETE` for that file, and keep the reserve rules enforcing the tombstones:
 

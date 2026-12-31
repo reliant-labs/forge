@@ -109,10 +109,32 @@ func DeployLockDrift(dir, declared string) (*Drift, error) {
 	if bridged {
 		return nil, nil // the overlay has its own lockfile, which nobody commits
 	}
-	if runner == "npm" {
+	file := LockfileName(runner)
+	switch runner {
+	case "npm":
 		root = NpmInstallRoot(dir)
+		// npm ignores package-lock.json when a shrinkwrap is present.
+		if fileExists(filepath.Join(root, "npm-shrinkwrap.json")) {
+			file = "npm-shrinkwrap.json"
+		}
+	case "pnpm":
+		// A normal pnpm install runs in the member but reads the nearest
+		// workspace's lockfile. Unlike a forge bridge, that lock is tracked.
+		if member, err := filepath.Abs(dir); err == nil {
+			for p := member; ; p = filepath.Dir(p) {
+				if body, err := os.ReadFile(filepath.Join(p, "pnpm-workspace.yaml")); err == nil {
+					if p == member || pnpmWorkspaceAdopts(p, member, body) {
+						root = p
+					}
+					break // pnpm never looks above the nearest workspace
+				}
+				if filepath.Dir(p) == p {
+					break
+				}
+			}
+		}
 	}
-	lock := Lock{Dir: root, File: LockfileName(runner), Runner: runner}
+	lock := Lock{Dir: root, File: file, Runner: runner}
 	if !fileExists(lock.Path()) {
 		return nil, nil
 	}

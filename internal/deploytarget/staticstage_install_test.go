@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/internal/frontenddeps"
 )
 
 // A scaffolded frontend pins pnpm in package.json and declares no dev runner.
@@ -125,6 +127,62 @@ func TestDeployInstallKeepsALockfileAnotherNpmWrote(t *testing.T) {
 	}
 	if got := installed(frontendInstallCmd(dir, "")); got != lock {
 		t.Errorf("the deploy's install rewrote the lockfile:\n%s", got)
+	}
+}
+
+func TestDeployWarnsForTheEffectiveLockfile(t *testing.T) {
+	const manifest = `{"name":"site","dependencies":{"dep":"^2.0.0"}}`
+	const stale = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"dep":"^1.0.0"}}}}`
+	const matching = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"dep":"^2.0.0"}}}}`
+	const workspaceLock = "lockfileVersion: '9.0'\nimporters:\n  web:\n    dependencies:\n      dep:\n        specifier: ^1.0.0\n        version: 1.0.0\n"
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"shrinkwrap only", map[string]string{"web/npm-shrinkwrap.json": stale}, "npm-shrinkwrap.json"},
+		{"shrinkwrap overrides matching package lock", map[string]string{"web/npm-shrinkwrap.json": stale, "web/package-lock.json": matching}, "npm-shrinkwrap.json"},
+		{"matching shrinkwrap overrides stale package lock", map[string]string{"web/npm-shrinkwrap.json": matching, "web/package-lock.json": stale}, ""},
+		{"pnpm workspace member", map[string]string{"pnpm-workspace.yaml": "packages: [web]\n", "pnpm-lock.yaml": workspaceLock}, "pnpm-lock.yaml"},
+		{"pnpm nearest local workspace wins", map[string]string{"pnpm-workspace.yaml": "packages: [web]\n", "pnpm-lock.yaml": workspaceLock, "web/pnpm-workspace.yaml": "packages: []\n"}, ""},
+		{"pnpm excluded member", map[string]string{"pnpm-workspace.yaml": "packages: ['*', '!web']\n", "pnpm-lock.yaml": workspaceLock}, ""},
+		{"forge bridge excluded", map[string]string{"pnpm-workspace.yaml": frontenddeps.PnpmBridgeMarker + "\npackages: [web]\n", "pnpm-lock.yaml": workspaceLock}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			web := filepath.Join(root, "web")
+			writeFile(t, filepath.Join(web, "package.json"), manifest)
+			for name, body := range tc.files {
+				writeFile(t, filepath.Join(root, filepath.FromSlash(name)), body)
+			}
+			runner := "npm"
+			if _, ok := tc.files["pnpm-workspace.yaml"]; ok {
+				runner = "pnpm"
+			}
+			plan, err := buildStagePlan(StageInput{Name: "web", Path: web, PublicDir: "dist", ProjectDir: root, StagingRoot: filepath.Join(root, "out"), DevRunner: runner})
+			if err != nil {
+				t.Fatal(err)
+			}
+			only, err := (FirebaseProvider{ProjectDir: root}).buildOnlyPlanFor(BuildOnlyFrontend{Name: "web", Path: "web", DevRunner: runner})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if only.LockWarning != plan.LockWarning {
+				t.Fatalf("build-only warning = %q, want %q", only.LockWarning, plan.LockWarning)
+			}
+			if tc.want == "" {
+				if plan.LockWarning != "" {
+					t.Fatalf("unexpected warning: %s", plan.LockWarning)
+				}
+				return
+			}
+			for _, want := range []string{"package.json and " + tc.want + " disagree", `dep: package.json declares "^2.0.0", the lockfile records "^1.0.0"`} {
+				if !strings.Contains(plan.LockWarning, want) {
+					t.Errorf("warning = %q, want %q", plan.LockWarning, want)
+				}
+			}
+		})
 	}
 }
 

@@ -770,58 +770,20 @@ func newAction(cluster string, rule Rule, do string, subject Subject, run *Run, 
 	id := ActionID(cluster, rule.On, subject, runUID, attempt, do)
 	a := Action{ID: id, On: rule.On, Do: do, Subject: subject, Run: run, Pods: pods, PodRefs: refs,
 		State: StateProposed, Reason: reason, Approve: rule.Approve, Evidence: slices.Clone(evidence)}
-	k := "kubectl --context " + shellQuote(cluster)
+	a.Commands = CommandsFor(cluster, a)
 	switch do {
 	case DoCordonNode:
-		a.Commands = []string{
-			k + " cordon " + shellQuote(subject.Name),
-			k + " annotate node " + shellQuote(subject.Name) + " " + AnnotationRemediation + "=" + id + " --overwrite",
-		}
 		a.Needs = []string{"patch nodes"}
-	case DoReplace:
-		a.Commands = []string{k + " -n " + shellQuote(run.Namespace) + " delete pod " + quoteAll(pods) + " --grace-period=30 --wait=false"}
+	case DoReplace, DoRestartWorkers:
 		a.Needs = []string{"delete pods -n " + run.Namespace}
 	case DoResume:
-		a.Commands = []string{k + " -n " + shellQuote(run.Namespace) + " get pods -l " + runSelector(*run) + " -L " + LabelRestartAttempt}
 		a.Needs = []string{"list pods -n " + run.Namespace}
-	case DoRestartWorkers:
-		a.Commands = []string{k + " -n " + shellQuote(run.Namespace) + " delete pod " + quoteAll(pods) + " --grace-period=30 --wait=false"}
-		a.Needs = []string{"delete pods -n " + run.Namespace}
 	case DoDump:
-		// Record-only: a person collects the dump the ranks wrote (or
-		// triggers it through TORCH_NCCL_DEBUG_INFO_PIPE_FILE inside the pod).
-		a.Commands = []string{k + " -n " + shellQuote(run.Namespace) + " get events --field-selector reason=ForgeRemediation"}
 		a.Needs = []string{"create events -n " + run.Namespace}
 	case DoRewind:
 		a.Needs = []string{"create configmaps -n " + run.Namespace, "patch configmaps -n " + run.Namespace, "delete pods -n " + run.Namespace}
 	}
 	return a
-}
-
-func runSelector(r Run) string {
-	if r.Kind == "Job" {
-		return "batch.kubernetes.io/controller-uid=" + r.UID
-	}
-	return LabelJobSetUID + "=" + r.UID
-}
-
-func quoteAll(ss []string) string {
-	q := make([]string, len(ss))
-	for i, s := range ss {
-		q[i] = shellQuote(s)
-	}
-	return strings.Join(q, " ")
-}
-
-// shellQuote quotes s for a POSIX shell when it holds anything but the
-// characters of a Kubernetes name or context.
-func shellQuote(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_.:/@=", r))
-	}) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // planLossSpikes plans a rewind for each run a fresh loss-spike finding
@@ -901,7 +863,7 @@ func (pl *planner) planLossSpikes(res *Result) {
 		// while the finding stays open.
 		a.ID = RewindActionID(p.Cluster, subject, uid, f.Step)
 		a.Rewind = &Rewind{Checkpoint: target, SpikeStep: f.Step, SkipData: rule.SkipData, FromAttempt: run.Attempt + 1}
-		a.Commands = rewindCommands(p.Cluster, a)
+		a.Commands = CommandsFor(p.Cluster, a)
 		pl.spend(&a)
 		pl.emit(res, a)
 	}
@@ -944,30 +906,6 @@ func newestBefore(cands []Checkpoint, step int64) (Checkpoint, bool) {
 		}
 	}
 	return best, found
-}
-
-// rewindCommands are what a person runs for a rewind: the ConfigMap the
-// run's workers read, then the restart. The ledger's record and fence is the
-// executor's (RewindMlRun); by hand, run them only after it.
-func rewindCommands(cluster string, a Action) []string {
-	k := "kubectl --context " + shellQuote(cluster)
-	ns := shellQuote(a.Run.Namespace)
-	env := RewindEnv(a)
-	keys := make([]string, 0, len(env))
-	for key := range env {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	create := k + " -n " + ns + " create configmap " + shellQuote(RewindConfigMapName(a.Run.Name))
-	for _, key := range keys {
-		create += " --from-literal=" + shellQuote(key+"="+env[key])
-	}
-	create += " --dry-run=client -o yaml | " + k + " apply -f -"
-	return []string{
-		create,
-		k + " -n " + ns + " delete pod -l " + runSelector(*a.Run) + "," + LabelRestartAttempt + "=" + strconv.Itoa(a.Run.Attempt) +
-			" --grace-period=" + strconv.FormatInt(RewindGraceSeconds, 10) + " --wait=false",
-	}
 }
 
 // RewindGraceSeconds is the grace period of the pods a rewind deletes: long enough

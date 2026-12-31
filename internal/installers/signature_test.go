@@ -169,18 +169,50 @@ case "$statement" in *"\"sha256\":\"$sum\""*) ;; *) echo "Error: provided artifa
 echo "Verified OK"
 `
 
+// fakeCurl hides a failed download, as curl 8.14.1 does when --retry is set.
+const fakeCurl = `#!/bin/sh
+echo "curl $*" >>"$FAKE_LOG"
+"$FAKE_REAL_CURL" "$@" || exit 0
+`
+
+// fakeTools is the directory holding the fakes above, written once by TestMain
+// before any test runs. Written per test, a parallel test's fork could inherit
+// a fake's open write descriptor; exec then fails with ETXTBSY and install.sh
+// finds the tool missing, or the toolbox's own.
+var fakeTools string
+
+func TestMain(m *testing.M) {
+	os.Exit(runWithFakeTools(m))
+}
+
+func runWithFakeTools(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "installers-fakes-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	for name, body := range map[string]string{"gh": fakeGh, "cosign": fakeCosign, "curl": fakeCurl} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+	fakeTools = dir
+	return m.Run()
+}
+
 type sigEnv struct {
 	path string // PATH for install.sh
 	log  string // every fake verifier invocation, one per line
 }
 
-// verifierEnv builds a PATH of the toolbox plus the named fake verifiers.
+// verifierEnv builds a PATH of the named fakes, then the toolbox.
 func verifierEnv(t *testing.T, fakes ...string) sigEnv {
 	t.Helper()
 	bin := t.TempDir()
 	for _, name := range fakes {
-		body := map[string]string{"gh": fakeGh, "cosign": fakeCosign}[name]
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
+		if err := os.Symlink(filepath.Join(fakeTools, name), filepath.Join(bin, name)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -417,18 +449,11 @@ func TestInstallSh_ACurlThatHidesAFailedDownloadIsAMissingSignature(t *testing.T
 	}
 	rel := newRelease(t)
 	rel.publish(t, "v0.9.0", true, goodSum)
-	ve := verifierEnv(t, "gh")
-	fake := t.TempDir()
-	if err := os.WriteFile(filepath.Join(fake, "curl"), []byte("#!/bin/sh\n\""+curl+"\" \"$@\" || exit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
+	ve := verifierEnv(t, "gh", "curl")
+	res := runInstall(t, "sh", rel, "", ve.env("FAKE_REAL_CURL="+curl)...)
+	if !strings.Contains(ve.calls(t), "curl ") {
+		t.Fatalf("install.sh did not run the fake curl:\n%s", res.out)
 	}
-	env := ve.env()
-	for i, kv := range env {
-		if path, ok := strings.CutPrefix(kv, "PATH="); ok {
-			env[i] = "PATH=" + fake + string(os.PathListSeparator) + path
-		}
-	}
-	res := runInstall(t, "sh", rel, "", env...)
 	if res.err != nil || !strings.Contains(res.out, "carries no signature") {
 		t.Fatalf("an unsigned release must install with the missing-signature warning: %v\n%s", res.err, res.out)
 	}

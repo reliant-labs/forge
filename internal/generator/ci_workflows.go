@@ -262,18 +262,11 @@ func ciWorkflowsAll(root string, cfg *config.ProjectConfig, in CIInputs) []CIWor
 		buf = &b
 	}
 
-	// Read the actual Dockerfile, not workspace presence: adopted frontends
-	// own their build contexts and must not be silently redirected.
-	frontends = append([]templates.FrontendCIConfig(nil), frontends...)
-	for i := range frontends {
-		body, err := os.ReadFile(filepath.Join(root, frontends[i].Path, "Dockerfile"))
-		frontends[i].RootDockerContext = err == nil && strings.Contains(string(body), "# forge:frontend-workspace-root-context")
-	}
 	ci := templates.CIWorkflowData{
 		ProjectName:  cfg.Name,
 		BufVersion:   buf.Bare(),
 		HasFrontends: hasFrontends,
-		Frontends:    frontends,
+		Frontends:    withFrontendDockerContexts(root, frontends),
 		HasServices:  hasServices,
 
 		LintGolangci:        lintDefault || lint.Golangci,
@@ -366,6 +359,17 @@ func ciWorkflowsAll(root string, cfg *config.ProjectConfig, in CIInputs) []CIWor
 		RunsProtocGenGo: hasServices,
 	}})
 	return files
+}
+
+// withFrontendDockerContexts reads the actual Dockerfile, not workspace
+// presence: adopted frontends own their build contexts.
+func withFrontendDockerContexts(root string, frontends []templates.FrontendCIConfig) []templates.FrontendCIConfig {
+	frontends = append([]templates.FrontendCIConfig(nil), frontends...)
+	for i := range frontends {
+		body, err := os.ReadFile(filepath.Join(root, frontends[i].Path, "Dockerfile"))
+		frontends[i].RootDockerContext = err == nil && strings.Contains(string(body), "# forge:frontend-workspace-root-context")
+	}
+	return frontends
 }
 
 // hostedReleaseFiles are the files a project with hosted envs (in promotion

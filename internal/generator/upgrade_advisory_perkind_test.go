@@ -118,7 +118,14 @@ func TestAdvisories_CoverEveryRenderableTemplateFile(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ListFrontendTree(%s): %v", tree, err)
 			}
-			got := advisoryPathSet(t, perKindFrontendCfg(tree))
+			cfg := perKindFrontendCfg(tree)
+			got := advisoryPathSet(t, cfg)
+			// The composed tree includes files for both layouts. Require
+			// coverage across them: neither layout scaffolds every file.
+			workspaceCfg := cfg.WithFrontendWorkspaces(true)
+			for path := range advisoryPathSet(t, &workspaceCfg) {
+				got[path] = true
+			}
 
 			var missing []string
 			for _, f := range files {

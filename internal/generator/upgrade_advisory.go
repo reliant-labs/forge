@@ -361,6 +361,15 @@ func frontendAdvisoryFiles(projectDir string, cfg *config.ProjectConfig) ([]Advi
 		// actually sits in.
 		data.RepoPath = dir
 		for _, file := range files {
+			// Match the scaffold's workspace-only root-context ignores and
+			// non-workspace pnpm settings. Neither is missing when the
+			// selected layout deliberately omits it.
+			if !workspaces && file.Rel == "Dockerfile.dockerignore" {
+				continue
+			}
+			if workspaces && file.Rel == "pnpm-workspace.yaml.tmpl" {
+				continue
+			}
 			root := templateRootOf(file.Path)
 			// A shared root is forge declaring "this file is mechanism I
 			// own the design of". A per-kind root is forge declaring "this

@@ -205,6 +205,15 @@ func pinnedMerge(ctx context.Context, stderr io.Writer, args []string, relPath s
 // through the shell, with %O %A %B %L %P substituted — and reports its
 // non-zero exit as an error.
 func runDelegatedDriver(ctx context.Context, command string, args []string) error {
+	cmd := driverShellCommand(ctx, command, args)
+	cmd.Env = append(os.Environ(), delegatedDriverEnv+"=1")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	return cmd.Run()
+}
+
+// driverShellCommand is a driver command as git starts it: through the shell,
+// args in the place of %O %A %B %L %P.
+func driverShellCommand(ctx context.Context, command string, args []string) *exec.Cmd {
 	subst := map[string]string{}
 	for i, p := range []string{"%O", "%A", "%B", "%L", "%P"} {
 		if i < len(args) {
@@ -216,10 +225,7 @@ func runDelegatedDriver(ctx context.Context, command string, args []string) erro
 	for p, v := range subst {
 		command = strings.ReplaceAll(command, p, v)
 	}
-	cmd := exec.CommandContext(ctx, "sh", "-c", command)
-	cmd.Env = append(os.Environ(), delegatedDriverEnv+"=1")
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	return cmd.Run()
+	return exec.CommandContext(ctx, "sh", "-c", command)
 }
 
 // driverLaunchFailed reports whether err is the shell's own failure to start

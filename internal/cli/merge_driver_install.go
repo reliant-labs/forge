@@ -35,6 +35,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 )
 
@@ -122,21 +123,23 @@ type mergeDriverReport struct {
 	notes    []string // worth saying, not a failure
 }
 
+// mergeDriverProbe is a generated file's name that no project has.
+const mergeDriverProbe = "forge_merge_driver_probe_gen.go"
+
 // checkMergeDriver inspects the checkout at root: are forge's files routed to
 // the driver, and does the driver command name a forge that exists?
 func checkMergeDriver(root string) mergeDriverReport {
 	var r mergeDriverReport
-	probe := "forge_merge_driver_probe_gen.go"
-	attr := gitTrimmed(root, "check-attr", "merge", "--", probe)
+	attr := gitTrimmed(root, "check-attr", "merge", "--", mergeDriverProbe)
 	if !strings.HasSuffix(attr, ": merge: "+generatedMergeDriver) {
-		r.problems = append(r.problems, fmt.Sprintf("generated files are not routed to the driver (git check-attr merge %s: %q): neither .gitattributes nor info/attributes says merge=%s", probe, attr, generatedMergeDriver))
+		r.problems = append(r.problems, fmt.Sprintf("generated files are not routed to the driver (git check-attr merge %s: %q): neither .gitattributes nor info/attributes says merge=%s", mergeDriverProbe, attr, generatedMergeDriver))
 	}
 	r.command = gitTrimmed(root, "config", "--get", "merge."+generatedMergeDriver+".driver")
 	switch {
 	case r.command == "":
 		r.problems = append(r.problems, "no merge."+generatedMergeDriver+".driver is configured: git would merge forge's files as plain text")
 	case !driverCommandUsable(r.command):
-		r.problems = append(r.problems, fmt.Sprintf("the driver command names a forge that is gone, or one too old to merge state files: %s", r.command))
+		r.problems = append(r.problems, fmt.Sprintf("the driver command names a forge that is gone, is too old to merge state files, or is asked for a subcommand it has not: %s", r.command))
 	}
 	if pin, binary, skewed := mergeDriverSkew(root); skewed {
 		if _, ok := pinnedDriverCommand(root, pin); !ok {
@@ -144,6 +147,70 @@ func checkMergeDriver(root string) mergeDriverReport {
 		}
 	}
 	return r
+}
+
+// tryMergeDriver is checkMergeDriver, and then one small merge through the
+// configured command, run the way git runs it: a command can name a forge that
+// exists and still merge nothing. The merge is handed to the pinned forge as
+// a real one is, which installs it when this machine has none.
+func tryMergeDriver(ctx context.Context, root string) mergeDriverReport {
+	r := checkMergeDriver(root)
+	if len(r.problems) > 0 {
+		return r
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		r.notes = append(r.notes, "the driver was not tried: git runs it through its own sh, and none is on PATH here")
+		return r
+	}
+	if out, err := mergeThroughDriver(ctx, root, r.command); err != nil {
+		r.problems = append(r.problems, fmt.Sprintf("the driver command does not merge: %v\n  command: %s\n  output: %s", err, r.command, strings.TrimSpace(out)))
+	}
+	return r
+}
+
+// mergeThroughDriver merges two sides that change different lines of a small
+// file through command, and fails unless the result holds both.
+func mergeThroughDriver(ctx context.Context, root, command string) (output string, err error) {
+	top := gitTrimmed(root, "rev-parse", "--show-toplevel")
+	if top == "" {
+		return "", errors.New("not in a git work tree")
+	}
+	dir, err := os.MkdirTemp("", "forge-merge-check-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	args := make([]string, 0, 5)
+	for _, f := range []struct{ name, body string }{
+		{"base", "one\ntwo\nthree\nfour\nfive\n"},
+		{"ours", "ONE\ntwo\nthree\nfour\nfive\n"},
+		{"theirs", "one\ntwo\nthree\nfour\nFIVE\n"},
+	} {
+		p := filepath.Join(dir, f.name)
+		if err := atomicfile.WriteFile(p, []byte(f.body), 0o600); err != nil {
+			return "", err
+		}
+		args = append(args, filepath.ToSlash(p))
+	}
+	// %P is relative to the top of the work tree, where git runs the driver.
+	probe := mergeDriverProbe
+	if prefix := gitTrimmed(root, "rev-parse", "--show-prefix"); prefix != "" {
+		probe = prefix + probe
+	}
+	cmd := driverShellCommand(ctx, command, append(args, "7", probe))
+	cmd.Dir = top
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return string(out), err
+	}
+	merged, err := os.ReadFile(filepath.Join(dir, "ours"))
+	if err != nil {
+		return string(out), err
+	}
+	if string(merged) != "ONE\ntwo\nthree\nfour\nFIVE\n" {
+		return string(out), fmt.Errorf("it exited 0 and left %q", merged)
+	}
+	return string(out), nil
 }
 
 func (r mergeDriverReport) write(w io.Writer, root string) error {
@@ -175,7 +242,8 @@ removes the stale per-worktree driver entries an older forge left in any
 worktree's config.worktree (they shadow the shared command there),
 and fails if the checkout still cannot merge forge's files. Run it once per
 clone, and again after a pin bump if check says so. check reports the same
-without changing anything.
+without changing the clone. Both end with one small merge through the driver,
+which installs the pinned forge if this machine has none, as a real merge does.
 
 Writing commands (generate, project upgrade, scaffold, ...) do not wire a
 clone that has no forge driver: they say, once per checkout and forge
@@ -202,7 +270,7 @@ shape). forge.yaml decides it outright:
 				return errors.New("merge-driver install: not inside a forge project")
 			}
 			wireGeneratedMergeDriver(cmd.ErrOrStderr(), root, true)
-			return checkMergeDriver(root).write(cmd.OutOrStdout(), root)
+			return tryMergeDriver(cmd.Context(), root).write(cmd.OutOrStdout(), root)
 		},
 	})
 	cmd.AddCommand(&cobra.Command{
@@ -216,7 +284,7 @@ shape). forge.yaml decides it outright:
 			if err != nil || root == "" {
 				return errors.New("merge-driver check: not inside a forge project")
 			}
-			return checkMergeDriver(root).write(cmd.OutOrStdout(), root)
+			return tryMergeDriver(cmd.Context(), root).write(cmd.OutOrStdout(), root)
 		},
 	})
 	return cmdutil.StrictGroup(cmd)

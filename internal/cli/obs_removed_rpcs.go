@@ -27,6 +27,7 @@ import (
 	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/obsout"
 	"github.com/reliant-labs/forge/internal/opindex"
+	"github.com/reliant-labs/forge/internal/releasetimeline"
 	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
@@ -278,6 +279,9 @@ not read as removed.
 // without a git repository.
 var removedRPCsDiffFn = removedRPCsDiff
 
+// Tests with synthetic diffs can supply the corresponding base inventory.
+var removedRPCsHostsAtFn = rpcHostsAt
+
 func runObsRemovedRPCs(ctx context.Context, d obsDeps, env string, o *obsRemovedRPCsOpts) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -410,9 +414,14 @@ func (doc *obsRemovedRPCsDoc) readCalls(ctx context.Context, d obsDeps, o *obsRe
 	if err != nil {
 		return rrReasonQueryFailed, err
 	}
+	baseHosts, inventoryErr := removedRPCsHostsAtFn(ctx, o.dir, doc.Base, env)
+	hosts := append(slices.Clone(o.facts.RPCHosts), baseHosts...)
 	rules := newRPCHostRules(o.dir)
-	rules.readReach(ctx, doc.Base, o.facts.RPCHosts)
-	ev := newRPCEvidence(res, n.Range, o.facts.RPCHosts, rules)
+	rules.readReach(ctx, doc.Base, hosts)
+	ev := newRPCEvidence(res, n.Range, hosts, rules)
+	if inventoryErr != nil {
+		ev.inventoryErr = fmt.Errorf("cannot establish the base environment's serving workloads: %w", inventoryErr)
+	}
 	if d.FirstDeploy != nil && doc.windowNotCovered(ev) && ev.controlPlaneRunsThem() {
 		first, err := d.FirstDeploy(ctx, env, n.Range.From)
 		switch {
@@ -628,10 +637,11 @@ type rpcEvidence struct {
 	young bool
 	calls map[string][]obsquery.RPCCalls // op name -> per serving service
 	// servers are the services that served each proto service in the window.
-	servers  map[string]map[string]bool
-	coverage []obsquery.RPCCoverage
-	hosts    []obsbackend.RPCHost
-	rules    rpcHostRules
+	servers      map[string]map[string]bool
+	coverage     []obsquery.RPCCoverage
+	hosts        []obsbackend.RPCHost
+	rules        rpcHostRules
+	inventoryErr error // no no-calls verdict without the base serving inventory
 }
 
 func newRPCEvidence(res obsbackend.RPCCallsResult, rng obsbackend.Range, hosts []obsbackend.RPCHost, rules rpcHostRules) rpcEvidence {
@@ -712,9 +722,14 @@ func (ev rpcEvidence) candidates(rpcService, handlerPkg string) []string {
 // recorded rpc.server.calls: one that never did may not be instrumented.
 func (ev rpcEvidence) recordsCalls() bool {
 	return slices.ContainsFunc(ev.coverage, func(c obsquery.RPCCoverage) bool {
-		return c.RPCSamples > 0 && !slices.ContainsFunc(ev.hosts, func(h obsbackend.RPCHost) bool {
-			return h.Service == c.Service && !ev.rules.mayServe(h, "internal/handlers")
-		})
+		known, potential := false, false
+		for _, h := range ev.hosts {
+			if h.Service == c.Service {
+				known = true
+				potential = potential || ev.rules.mayServe(h, "internal/handlers")
+			}
+		}
+		return c.RPCSamples > 0 && (!known || potential)
 	})
 }
 
@@ -746,6 +761,9 @@ func (ev rpcEvidence) noneMade(name, rpcService, handlerPkg string) (code, why s
 // period: one that did not may have answered the call unseen, whichever other
 // service is known to serve it.
 func (ev rpcEvidence) covers(rpcService, handlerPkg string) (code, why string) {
+	if ev.inventoryErr != nil {
+		return rrReasonServerUnknown, ev.inventoryErr.Error()
+	}
 	candidates := ev.candidates(rpcService, handlerPkg)
 	if !ev.recordsCalls() || len(candidates) == 0 {
 		return rrReasonNoRPCMetrics, "no service of the env that could serve it recorded rpc.server.calls in the window, so no call would have been seen"
@@ -782,6 +800,9 @@ func (ev rpcEvidence) covers(rpcService, handlerPkg string) (code, why string) {
 // coveredDays is the longest window in whole days, up to now, that the metrics
 // of every service that could serve the proto service cover; 0 for none.
 func (ev rpcEvidence) coveredDays(rpcService, handlerPkg string) int {
+	if ev.inventoryErr != nil {
+		return 0
+	}
 	days := int(ev.windowHours() / 24)
 	for _, name := range ev.candidates(rpcService, handlerPkg) {
 		c, ok := ev.coverageOf(name)
@@ -936,13 +957,13 @@ func rrAge(d time.Duration) string {
 }
 
 // firstDeployOf asks env's release ledger when the control plane first
-// deployed it (releasetimeline.Cloud.FirstDeploy).
+// deployed it (releasetimeline.FirstDeploy).
 func firstDeployOf(ctx context.Context, env string, after time.Time) (time.Time, error) {
 	b, err := openReleasesBackend(ctx, env)
 	if err != nil || b.Cloud == nil {
 		return time.Time{}, err
 	}
-	return b.Cloud.FirstDeploy(ctx, env, after)
+	return releasetimeline.FirstDeploy(ctx, *b.Cloud, env, after)
 }
 
 // rrDays is a duration in whole days when it is one: 14d, 36h0m0s.

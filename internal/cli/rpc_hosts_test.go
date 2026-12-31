@@ -53,7 +53,8 @@ func TestRPCHostsMayServe(t *testing.T) {
 	}{
 		"a GoBuild":                                  {pgoGo("./cmd/shop", nil), true},
 		"the project Dockerfile":                     {pgoDocker(DockerBuild{}), true},
-		"a third-party image":                        {image("docker.io/library/registry:3"), false},
+		"an image without provenance":                {image("docker.io/library/registry:3"), true},
+		"a project image under an unrelated name":    {image("docker.io/operations/api:v1"), true},
 		"an image beside the ones forge builds":      {image("reg/sidecar:v1"), true},
 		"an image of the module's owner":             {image("ghcr.io/acme/tools:v1"), true},
 		"an image named after the project":           {image("quay.io/x/shop-server:v1"), true},

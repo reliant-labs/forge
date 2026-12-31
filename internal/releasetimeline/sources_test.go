@@ -779,7 +779,7 @@ func TestCloud_FirstDeploy(t *testing.T) {
 			if env == "" {
 				env = "prod"
 			}
-			got, err := NewCloud(cp, "app").FirstDeploy(context.Background(), env, c.after)
+			got, err := FirstDeploy(context.Background(), NewCloud(cp, "app"), env, c.after)
 			if !got.Equal(c.want) || (err != nil) != c.fails {
 				t.Errorf("first deploy = %v (%v), want %v", got, err, c.want)
 			}

@@ -251,6 +251,9 @@ func appliedMigrationHistory(ctx context.Context, projectDir, env string, ledger
 	if !isReader || ledger.Releases == nil {
 		return nil, nil, false, nil
 	}
+	ctx, span := startUpSpan(ctx, "migration-history")
+	defer func() { span.end(err) }()
+	var versions []string
 	seen := map[string]bool{}
 	q := historyQuery{Limit: maxHistoryLimit}
 	read := 0
@@ -265,22 +268,54 @@ func appliedMigrationHistory(ctx context.Context, projectDir, env string, ledger
 				continue
 			}
 			seen[p.Release] = true
-			rel, err := ledger.Releases.Get(ctx, p.Release)
-			if err != nil {
-				return nil, nil, false, fmt.Errorf("read release %s from %s: %w", p.Release, ledger.Releases.Location(), err)
-			}
-			if rel == nil || rel.Migrations == nil {
-				unrecorded = append(unrecorded, p.Release)
-				continue
-			}
-			applied = append(applied, release.AppliedManifest{Release: p.Release, Manifest: *rel.Migrations})
+			versions = append(versions, p.Release)
 		}
 		if page.Next == "" {
 			break
 		}
 		q.Before = page.Next
 	}
+	listed := listPromotedReleases(ctx, env, ledger.Releases, seen)
+	for _, version := range versions {
+		rel := listed[version]
+		if rel == nil {
+			// Not listed is not "records no migrations": ask for it.
+			if rel, err = ledger.Releases.Get(ctx, version); err != nil {
+				return nil, nil, false, fmt.Errorf("read release %s from %s: %w", version, ledger.Releases.Location(), err)
+			}
+		}
+		if rel == nil || rel.Migrations == nil {
+			unrecorded = append(unrecorded, version)
+			continue
+		}
+		applied = append(applied, release.AppliedManifest{Release: version, Manifest: *rel.Migrations})
+	}
 	return applied, unrecorded, true, nil
+}
+
+// promotedReleaseLister is a release ledger that answers the releases ever
+// promoted to an env in pages. Optional: a Get is an RPC on a control plane,
+// and an env's history grows by a release with every deploy, while the machine
+// ledger's Get is a file read.
+type promotedReleaseLister interface {
+	// PromotedReleases is the releases of want it can list, by version. One it
+	// leaves out is unknown, not absent: the caller asks Get.
+	PromotedReleases(ctx context.Context, env string, want map[string]bool) (map[string]*release.Release, error)
+}
+
+// listPromotedReleases is what releases lists of want, nil when it cannot
+// list or the read failed: every release is then read with Get, whose failure
+// is the one reported.
+func listPromotedReleases(ctx context.Context, env string, releases releaseLedger, want map[string]bool) map[string]*release.Release {
+	lister, ok := releases.(promotedReleaseLister)
+	if !ok || len(want) == 0 {
+		return nil
+	}
+	listed, err := lister.PromotedReleases(ctx, env, want)
+	if err != nil {
+		return nil
+	}
+	return listed
 }
 
 // releaseRef names one release of one project against one env: what the

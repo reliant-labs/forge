@@ -871,14 +871,20 @@ func gitTrimmed(dir string, args ...string) string {
 const mergeDriverOptOutEnv = "FORGE_NO_MERGE_DRIVER"
 
 // driverCommandUsable reports whether a configured driver command already
-// does the job: it passes %P (so it is a forge that merges state files) and
-// its binary still exists.
+// does the job: it passes %P (so it is a forge that merges state files), its
+// binary still exists, and a plain forge is not asked for a `forge`
+// subcommand (`'…/forge' forge merge-generated`, which forge wrote until
+// v1.62.0 when a host had started it as the pinned forge: every merge failed
+// with "unknown command").
 func driverCommandUsable(command string) bool {
 	if !strings.Contains(command, " merge-generated %O %A %B %L %P") {
 		return false
 	}
 	bin, ok := driverCommandBinary(command)
-	return ok && isExecutableFile(bin)
+	if !ok || standaloneForge(bin) && strings.Contains(command, shellQuote(bin)+" forge merge-generated ") {
+		return false
+	}
+	return isExecutableFile(bin)
 }
 
 // driverCommandBinary is the binary a driver command names first: the one its
@@ -957,7 +963,7 @@ func reshapedDriverCommand(command string) (string, bool) {
 			return "", false
 		}
 	}
-	return driverCommandLine(bin, strings.Join(words, " ")), true
+	return driverCommandLine(bin, strings.Join(words, " "), words[1:]...), true
 }
 
 // driverGuardPrefix opens every driver command forge writes: `[ -x '<bin>' ]`
@@ -993,10 +999,12 @@ const driverGuardPrefix = "[ -x "
 // earlier fallback kept this side of a conflicting generated file and exited
 // 0, so git recorded a stale mock as cleanly merged and nothing downstream
 // knew to regenerate it.
-func driverCommandLine(bin, name string) string {
+//
+// route is the subcommand route from bin to forge (forgeRoute); name is only
+// what the messages and the PATH lookup call this forge.
+func driverCommandLine(bin, name string, route ...string) string {
 	q := shellQuote(bin)
-	words := strings.Fields(name)
-	words[0] = q
+	words := append([]string{q}, route...)
 	return driverGuardPrefix + q + " ] && exec " + strings.Join(words, " ") + " merge-generated %O %A %B %L %P; " +
 		driverReinstallClause() +
 		driverLauncherClause(name) +
@@ -1172,7 +1180,7 @@ func mergeDriverCommand(pinned bool) (string, bool) {
 		}
 		exe = durable
 	}
-	return driverCommandLine(exe, cmdutil.Name()), true
+	return driverCommandLine(exe, cmdutil.Name(), forgeRoute(exe)...), true
 }
 
 // mergeDriverLocalBuild reports whether this forge is a build of a local

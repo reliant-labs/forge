@@ -85,8 +85,6 @@ func rpcHostsOf(e *KCLEntities) []obsbackend.RPCHost {
 type rpcHostRules struct {
 	dir    string
 	module string // "" when go.mod does not say
-	// project is forge.yaml's name, lowercased.
-	project string
 	// sharedContexts: forge.yaml hands every docker build named contexts,
 	// which may hold any code.
 	sharedContexts bool
@@ -99,7 +97,6 @@ func newRPCHostRules(dir string) rpcHostRules {
 	r := rpcHostRules{dir: dir}
 	r.module, _ = codegen.GetModulePath(dir)
 	if cfg, err := config.LoadProjectDir(dir); err == nil && cfg != nil {
-		r.project = strings.ToLower(cfg.Name)
 		r.sharedContexts = len(cfg.Docker.BuildContexts) > 0
 	}
 	return r
@@ -155,8 +152,6 @@ func (r rpcHostRules) mayServe(h obsbackend.RPCHost, handlerPkg string) bool {
 		// which repository it is in.
 		module, repo := strings.ToLower(r.module), strings.ToLower(h.Repo)
 		return pathHost(module) != pathHost(repo) || strings.HasPrefix(module+"/", repo+"/")
-	case h.Image != "":
-		return r.ownImage(h.Image)
 	case h.Context != "" && !r.sharedContexts:
 		return !r.separateProject(h.Context, handlerPkg)
 	}
@@ -166,20 +161,6 @@ func (r rpcHostRules) mayServe(h obsbackend.RPCHost, handlerPkg string) bool {
 func pathHost(p string) string {
 	host, _, _ := strings.Cut(p, "/")
 	return host
-}
-
-// ownImage reports whether an image forge does not build may still be the
-// project's: a segment of its path names the project, or the owner of its
-// module.
-func (r rpcHostRules) ownImage(repo string) bool {
-	module := strings.Split(strings.ToLower(r.module), "/")
-	if len(module) < 2 {
-		return true
-	}
-	segs := strings.Split(strings.ToLower(repo), "/")
-	return slices.ContainsFunc(segs, func(s string) bool {
-		return s == module[1] || strings.Contains(s, module[len(module)-1]) || (r.project != "" && strings.Contains(s, r.project))
-	})
 }
 
 // foreignManifests mark a directory as a project in another language.

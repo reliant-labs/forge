@@ -23,11 +23,12 @@
 //     MountOptions is RouteOptions until the project converts;
 //   - no default Server root is generated: the legacy server is the server;
 //   - a root may reach nothing that builds the legacy composition
-//     (validateMixedReach), so no command constructs both.
+//     (validateMixedReach), so no command constructs both;
+//   - deploy/kcl's ROOTS and the config package's roots_gen.go hold the
+//     adopted roots alone. A workload bound to one gets the env it reaches;
+//     a workload on a legacy command keeps the env it had.
 //
-// Not yet projected for adopted roots: deploy/kcl's ROOTS and
-// pkg/config/roots_gen.go (a workload keeps the legacy env until the
-// project is in graph mode). The last step is `forge fix composition-graph`.
+// The last step is `forge fix composition-graph`.
 
 package codegen
 

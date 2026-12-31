@@ -70,6 +70,9 @@ func rrTelemetry(calls map[string]string, covered time.Duration, callers ...[]an
 func rrRun(t *testing.T, diff func() (opindex.RPCDiff, error), deps obsDeps, args ...string) (string, error) {
 	t.Helper()
 	if diff != nil {
+		oldHosts := removedRPCsHostsAtFn
+		removedRPCsHostsAtFn = func(context.Context, string, string, string) ([]obsbackend.RPCHost, error) { return nil, nil }
+		t.Cleanup(func() { removedRPCsHostsAtFn = oldHosts })
 		old := removedRPCsDiffFn
 		t.Cleanup(func() { removedRPCsDiffFn = old })
 		removedRPCsDiffFn = func(context.Context, string, string, string) (opindex.RPCDiff, string, error) {
@@ -147,11 +150,13 @@ func TestObsRemovedRPCsVerdicts(t *testing.T) {
 			rrFacts(func(f *obsbackend.Facts) { f.RPCHosts = []obsbackend.RPCHost{{Service: "api"}, {Service: "legacy"}} }, nobodyCalledTheService), nil, 2, "cannot_tell", "server_unknown"},
 		{"no calls to the service, silent workloads that cannot serve it", diff,
 			rrFacts(func(f *obsbackend.Facts) {
-				f.RPCHosts = []obsbackend.RPCHost{{Service: "api"}, {Service: "registry", Image: "docker.io/library/registry"}, {Service: "console", Foreign: true}}
+				f.RPCHosts = []obsbackend.RPCHost{{Service: "api"}, {Service: "registry", Repo: "github.com/other/registry"}, {Service: "console", Foreign: true}}
 			}, nobodyCalledTheService), nil, 0, "pass", "no_calls"},
 		// The api serves the proto service and covers the window; another
 		// binary that could serve it says nothing.
 		{"a silent server beside a known one", diff, rrFacts(hosts(api, reporting), rrTelemetry(none, full)), nil, 2, "cannot_tell", "server_unknown"},
+		{"a silent project server published under an unrelated image name", diff,
+			rrFacts(hosts(api, obsbackend.RPCHost{Service: "legacy", Image: "docker.io/operations/api"}), rrTelemetry(none, full)), []string{"-C", rrHostsProject(t)}, 2, "cannot_tell", "server_unknown"},
 		{"a silent server, nobody called the service", diff, rrFacts(hosts(api, reporting), nobodyCalledTheService), nil, 2, "cannot_tell", "server_unknown"},
 		{"a second server that covers it, never called", diff, rrFacts(hosts(api, reporting), beside(rrTelemetry(none, full), full, "0")), nil, 0, "pass", "no_calls"},
 		{"a second server heard of for two days", diff, rrFacts(hosts(api, reporting), beside(rrTelemetry(none, full), 48*time.Hour, "3")), nil, 2, "cannot_tell", "window_not_covered"},
@@ -316,7 +321,7 @@ func TestObsRemovedRPCsSilentServices(t *testing.T) {
 func TestObsRemovedRPCsYoungEnv(t *testing.T) {
 	const day = 24 * time.Hour
 	none := map[string]string{rrDelete: "0", rrOld: "0"}
-	hosted := []obsbackend.RPCHost{{Service: "api", Hosted: true}, {Service: "registry", Image: "docker.io/library/registry"}}
+	hosted := []obsbackend.RPCHost{{Service: "api", Hosted: true}, {Service: "registry", Repo: "github.com/other/registry"}}
 	for _, c := range []struct {
 		name     string
 		hosts    []obsbackend.RPCHost

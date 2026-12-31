@@ -28,7 +28,15 @@
 //     forge does not read is the whole block, a config handed on whole is
 //     every field of it. Comparing one with nil reads nothing, and handing
 //     it to the graph (`app.Graph{Cfg: cfg}`, `g.Cfg = cfg`) reads nothing
-//     either: what the graph reads is compose.go's to say.
+//     either: what the graph reads is compose.go's to say. Nor does
+//     config.Validate(cfg), which repeats what the load ran and demands no
+//     field.
+//
+// A branch on the root's name (`if root.Name == "canary"`) is read for the
+// roots that take it only, and when it always returns, what follows it is
+// read for the others only. A condition or a jump the reader cannot decide
+// keeps every read: a field over-reported is an env var too many, one
+// under-reported a process that boots without it.
 //
 // A database field (databaseConfigFields) runRoot reads is in the reach only
 // of a root whose process opens the database (graphRootView.opensDB): the
@@ -94,6 +102,9 @@ type processReadAnalyzer struct {
 	reads    nodeConfigReads
 	seen     map[string]bool
 	rootName string
+	// jumps is true while walking a function with a goto: a label may be
+	// reached past a return, so none ends the function.
+	jumps bool
 }
 
 // runRootConfigReads is what the primary command tree's runRoot reads of
@@ -170,7 +181,58 @@ func (a *processReadAnalyzer) walkFunc(fd *ast.FuncDecl, b map[string]cfgBinding
 		return
 	}
 	a.seen[key] = true
+	outer := a.jumps
+	a.jumps = hasGoto(fd.Body)
 	a.walk(fd.Body, maps.Clone(b))
+	a.jumps = outer
+}
+
+func hasGoto(body *ast.BlockStmt) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if br, ok := n.(*ast.BranchStmt); ok && br.Tok == token.GOTO {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// stmt walks one statement and reports whether the function always returns
+// from it, for the root being read.
+func (a *processReadAnalyzer) stmt(s ast.Stmt, b map[string]cfgBinding) bool {
+	switch s := s.(type) {
+	case *ast.ReturnStmt:
+		a.walk(s, b)
+		return !a.jumps
+	case *ast.BlockStmt:
+		for _, x := range s.List {
+			if a.stmt(x, b) {
+				return true
+			}
+		}
+		return false
+	case *ast.IfStmt:
+		a.walk(s.Init, b)
+		// An operand the root name did not decide is still evaluated: its
+		// reads count.
+		value, known := a.rootCondition(s.Cond, b)
+		a.walk(s.Cond, b)
+		returns := !known || value
+		if returns {
+			returns = a.stmt(s.Body, b)
+		}
+		if known && value {
+			return returns
+		}
+		if s.Else == nil {
+			return false
+		}
+		elseReturns := a.stmt(s.Else, b)
+		return elseReturns && (known || returns)
+	}
+	a.walk(s, b)
+	return false
 }
 
 // chain resolves e when it is a config value: a bound name, and the
@@ -268,6 +330,21 @@ func isConfigLoad(e ast.Expr) bool {
 	return ok && id.Name == "config"
 }
 
+// isConfigValidate reports whether x is config.Validate(cfg), or
+// config.Validate<Msg>(...) of a config beside it, over a whole config.
+func (a *processReadAnalyzer) isConfigValidate(x *ast.CallExpr, b map[string]cfgBinding) bool {
+	sel, ok := x.Fun.(*ast.SelectorExpr)
+	if !ok || len(x.Args) != 1 || !isIdentNamed(sel.X, "config") {
+		return false
+	}
+	msg, ok := strings.CutPrefix(sel.Sel.Name, "Validate")
+	if !ok || (msg != "" && !a.inputs[msg]) {
+		return false
+	}
+	c, ok := a.chain(x.Args[0], b)
+	return ok && c.kind == bindConfig && len(c.path) == 0
+}
+
 func isNilIdent(e ast.Expr) bool {
 	id, ok := e.(*ast.Ident)
 	return ok && id.Name == "nil"
@@ -346,18 +423,11 @@ func (a *processReadAnalyzer) walk(n ast.Node, b map[string]cfgBinding) {
 		}
 		switch x := x.(type) {
 		case *ast.IfStmt:
-			if value, known := a.rootCondition(x.Cond, b); known {
-				a.walk(x.Init, b)
-				// An operand the root name did not decide is still
-				// evaluated: its reads count.
-				a.walk(x.Cond, b)
-				if value {
-					a.walk(x.Body, b)
-				} else {
-					a.walk(x.Else, b)
-				}
-				return false
-			}
+			a.stmt(x, b)
+			return false
+		case *ast.BlockStmt:
+			a.stmt(x, b)
+			return false
 		case *ast.AssignStmt:
 			a.assign(x, b)
 			return false
@@ -383,6 +453,9 @@ func (a *processReadAnalyzer) walk(n ast.Node, b map[string]cfgBinding) {
 			}
 			return false
 		case *ast.CallExpr:
+			if a.isConfigValidate(x, b) {
+				return false
+			}
 			if id, ok := x.Fun.(*ast.Ident); ok {
 				if fd := a.funcs[id.Name]; fd != nil {
 					a.call(fd, x.Args, b)

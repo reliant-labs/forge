@@ -287,7 +287,7 @@ func (c Cloud) LoadLive(ctx context.Context, env string, at time.Time) (Data, er
 //
 // The answer is about what the control plane ran. An env whose workloads
 // something else runs may have been live before its first promotion.
-func (c Cloud) FirstDeploy(ctx context.Context, env string, after time.Time) (time.Time, error) {
+func FirstDeploy(ctx context.Context, c Cloud, env string, after time.Time) (time.Time, error) {
 	id, err := c.envID(ctx, env)
 	if err != nil || id == "" {
 		return time.Time{}, err

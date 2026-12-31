@@ -29,6 +29,7 @@ import (
 	"gopkg.in/yaml.v3"
 	"k8s.io/apimachinery/pkg/api/resource"
 
+	"github.com/reliant-labs/forge/internal/phasehook"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -41,26 +42,41 @@ import (
 func PlanCharts(ctx context.Context, envContext string, specs []HelmChartSpec) release.ChartPlan {
 	var out release.ChartPlan
 	for _, spec := range specs {
-		kctx := strings.TrimSpace(chartContext(envContext, spec))
-		if kctx == "" {
-			out.Unplanned = append(out.Unplanned, release.ChartUnplanned{Chart: spec.Name, Reason: "no kubectl context to read it from"})
-			continue
-		}
-		charts, err := renderSelectedCharts(ctx, []HelmChartSpec{spec})
-		if err != nil {
-			out.Unplanned = append(out.Unplanned, release.ChartUnplanned{Chart: spec.Name, Reason: err.Error()})
-			continue
-		}
-		for _, rc := range charts {
-			changes, err := planChart(ctx, kctx, rc, kubectlChartReader{})
-			if err != nil {
-				out.Unplanned = append(out.Unplanned, release.ChartUnplanned{Chart: spec.Name, Reason: err.Error()})
-				continue
-			}
-			out.Changes = append(out.Changes, changes...)
-		}
+		// The chart is the span's target, not its name: names are sent in the
+		// deploy trace, targets stay local. Its context is not handed on, since
+		// every chart's span has the same name to nest under.
+		_, span := phasehook.Start(ctx, "chart")
+		span.Target(spec.Name)
+		observeChart(ctx, envContext, spec, &out)
+		// A chart that could not be planned is a finding, not a failed phase.
+		span.End(nil)
 	}
 	return out
+}
+
+// observeChart adds to out what applying spec would change.
+func observeChart(ctx context.Context, envContext string, spec HelmChartSpec, out *release.ChartPlan) {
+	unplanned := func(reason string) {
+		out.Unplanned = append(out.Unplanned, release.ChartUnplanned{Chart: spec.Name, Reason: reason})
+	}
+	kctx := strings.TrimSpace(chartContext(envContext, spec))
+	if kctx == "" {
+		unplanned("no kubectl context to read it from")
+		return
+	}
+	charts, err := renderSelectedCharts(ctx, []HelmChartSpec{spec})
+	if err != nil {
+		unplanned(err.Error())
+		return
+	}
+	for _, rc := range charts {
+		changes, err := planChart(ctx, kctx, rc, kubectlChartReader{})
+		if err != nil {
+			unplanned(err.Error())
+			continue
+		}
+		out.Changes = append(out.Changes, changes...)
+	}
 }
 
 // chartLiveReader is the one cluster read the apply diff makes.

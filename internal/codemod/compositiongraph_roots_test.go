@@ -448,8 +448,8 @@ func TestCompositionGraph_AdoptedMethodReturnsTheSameConstruction(t *testing.T) 
 		"nil check without the marker, infallible": {legacy: wrapTicker, node: "Ticker", body: tickerOrNil, want: "or returns something else"},
 		"optional, different wrappers, fallible":   {legacy: wrapTasks, node: "Tasks", body: strings.Replace(tasksOrNil, "NewMetered", "NewTraced", 1), optional: true, want: "the method wraps it in tasks.NewTraced, NewComponents in tasks.NewMetered"},
 		"optional, different wrappers, infallible": {legacy: wrapTicker, node: "Ticker", body: strings.Replace(tickerOrNil, "NewMetered", "NewTraced", 1), optional: true, want: "the method wraps it in ticker.NewTraced, NewComponents in ticker.NewMetered"},
-		"optional, a nil is wrapped, fallible":     {legacy: wrapTasks, node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn tasks.NewMetered(svc), nil", optional: true, want: "it wraps the nil of an absent tasks"},
-		"optional, a nil is wrapped, infallible":   {legacy: wrapTicker, node: "Ticker", body: "return ticker.NewMetered(" + tickerDeps + "), nil", optional: true, want: "it wraps the nil of an absent ticker"},
+		"optional, a nil is wrapped, fallible":     {legacy: wrapTasks, node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn tasks.NewMetered(svc), nil", optional: true, want: "it wraps the nil of an absent tasks, which is //forge:optional-component: if you never edited newTasks, delete it and run `forge generate`"},
+		"optional, a nil is wrapped, infallible":   {legacy: wrapTicker, node: "Ticker", body: "return ticker.NewMetered(" + tickerDeps + "), nil", optional: true, want: "it wraps the nil of an absent ticker, which is //forge:optional-component: if you never edited newTicker, delete it and run `forge generate`"},
 		"both wrap, three statements":              {legacy: wrapTasks, node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn tasks.NewMetered(svc), nil"},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -1034,7 +1034,7 @@ func returnsOtherwise(n *cgNode, f *cgFile, fd *ast.FuncDecl, lit *ast.Composite
 	}
 	if isForm(body, forms...) {
 		if n.optional && n.wrap != "" {
-			return "it wraps the nil of an absent " + n.alias + ", which is //forge:optional-component: return nil for it, as `forge generate` writes the method"
+			return "it wraps the nil of an absent " + n.alias + ", which is //forge:optional-component: if you never edited new" + n.field + ", delete it and run `forge generate`, which writes it again returning that nil; otherwise return nil there yourself"
 		}
 		return ""
 	}

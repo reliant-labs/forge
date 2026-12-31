@@ -1,0 +1,1 @@
+{ "compilerOptions": { "strict": true, "noEmit": true, "jsx": "react-jsx", "module": "preserve", "moduleResolution": "bundler", "skipLibCheck": true, "types": ["react", "uniwind/types"] }, "include": ["src"] }

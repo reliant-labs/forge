@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -25,59 +26,58 @@ import (
 
 // rpcHostsOf is every workload the env keeps running, with what its declaration
 // says about whose code it runs: a worker or an operator may mount an rpc
-// service beside its own work. Reading the checkout is left to rpcHostRules, so
+// service beside its own work. Raw objects that run an image the env builds are
+// among them (manifestHosts). Reading the checkout is left to rpcHostRules, so
 // the answer can be stamped with the render (obs_target.go).
 func rpcHostsOf(e *KCLEntities) []obsbackend.RPCHost {
-	// The registry namespaces forge pushes this env's images to.
-	built := map[string]bool{}
-	for _, w := range e.Workloads {
-		if w.Build.Type != "" && w.Spec.Image != "" {
-			built[path.Dir(imageRepository(w.Spec.Image))] = true
-		}
-	}
+	taken := map[string]bool{}
 	var out []obsbackend.RPCHost
 	for _, w := range e.Workloads {
 		if !w.LongRunning() || w.OnRuntime(RuntimeBuildOnly) {
 			continue
 		}
-		h := obsbackend.RPCHost{Service: w.Name, Hosted: w.OnRuntime(RuntimeHosted)}
+		h := buildHost(w)
+		h.Service, h.Hosted = w.Name, w.OnRuntime(RuntimeHosted)
 		for _, v := range w.EnvVars() {
 			if v.Name == "OTEL_SERVICE_NAME" && v.Value != "" {
 				h.Service = v.Value
 			}
 		}
-		switch b := w.Build; {
-		case w.GoBuild() != nil:
-			h.Main = pgoProjectPath(b.Go.Cmd)
-		case b.Docker != nil:
-			d := b.Docker
-			switch {
-			case d.ContextSource != nil:
-				h.Repo = gitSourcePath(d.ContextSource.Repo)
-			case d.Stack != "" && d.Stack != "go":
-				h.Foreign = true
-			case len(d.BuildContexts) == 0:
-				h.Context = pgoProjectPath(d.Context)
-				// A server-rendered frontend's own Dockerfile, usually built
-				// from the project root, still builds the frontend.
-				if df := pgoProjectPath(d.Dockerfile); d.DockerfileSource == nil && strings.HasPrefix(df, "frontends/") {
-					h.Context = path.Dir(df)
-				}
-			}
-		case b.Shell != nil && b.Shell.Source != nil:
-			h.Repo = gitSourcePath(b.Shell.Source.Repo)
-		case b.Remote != nil:
-			h.Repo = gitSourcePath(b.Remote.Source.Repo)
-		case b.Type == "" && w.Spec.Image != "":
-			// Beside the images forge builds, it may be the project's own,
-			// pushed there by another pipeline.
-			if repo := imageRepository(w.Spec.Image); len(built) > 0 && !built[path.Dir(repo)] {
-				h.Image = repo
-			}
-		}
+		taken[h.Service] = true
 		out = append(out, h)
 	}
-	return out
+	return append(out, manifestHosts(e, taken)...)
+}
+
+// buildHost is what w's build says about the code in its image. An image forge
+// does not build says nothing: it may be the project's own, pushed under any
+// name by another pipeline.
+func buildHost(w WorkloadEntity) obsbackend.RPCHost {
+	var h obsbackend.RPCHost
+	switch b := w.Build; {
+	case w.GoBuild() != nil:
+		h.Main = pgoProjectPath(b.Go.Cmd)
+	case b.Docker != nil:
+		d := b.Docker
+		switch {
+		case d.ContextSource != nil:
+			h.Repo = gitSourcePath(d.ContextSource.Repo)
+		case d.Stack != "" && d.Stack != "go":
+			h.Foreign = true
+		case len(d.BuildContexts) == 0:
+			h.Context = pgoProjectPath(d.Context)
+			// A server-rendered frontend's own Dockerfile, usually built
+			// from the project root, still builds the frontend.
+			if df := pgoProjectPath(d.Dockerfile); d.DockerfileSource == nil && strings.HasPrefix(df, "frontends/") {
+				h.Context = path.Dir(df)
+			}
+		}
+	case b.Shell != nil && b.Shell.Source != nil:
+		h.Repo = gitSourcePath(b.Shell.Source.Repo)
+	case b.Remote != nil:
+		h.Repo = gitSourcePath(b.Remote.Source.Repo)
+	}
+	return h
 }
 
 // rpcHostRules decides, from the checkout, whether an RPCHost could serve an
@@ -169,21 +169,74 @@ var foreignManifests = []string{"package.json", "pyproject.toml", "requirements.
 // separateProject reports whether the docker build context at the
 // project-relative dir holds a project of its own that cannot contain
 // handlerPkg: it does not reach the package, and is a Go module that does not
-// require this one, or a project in another language. A directory that is
-// neither may hold a binary built elsewhere.
+// require this one, only such modules side by side, or a project in another
+// language. A directory that is none of them may hold a binary built elsewhere.
 func (r rpcHostRules) separateProject(dir, handlerPkg string) bool {
 	if dir = path.Clean(dir); dir == "." || path.IsAbs(dir) || strings.HasPrefix(dir, "..") || strings.HasPrefix(handlerPkg+"/", dir+"/") {
 		return false
 	}
 	root := filepath.Join(r.dir, filepath.FromSlash(dir))
-	if src, err := os.ReadFile(filepath.Join(root, "go.mod")); err == nil {
-		mod, err := modfile.ParseLax("go.mod", src, nil)
-		return err == nil && r.module != "" && !slices.ContainsFunc(mod.Require, func(q *modfile.Require) bool { return q.Mod.Path == r.module })
+	if isModule, separate := r.separateModule(root); isModule {
+		return separate
 	}
-	return slices.ContainsFunc(foreignManifests, func(name string) bool {
+	return r.onlySeparateModules(root) || slices.ContainsFunc(foreignManifests, func(name string) bool {
 		_, err := os.Stat(filepath.Join(root, name))
 		return err == nil
 	})
+}
+
+// separateModule reports whether dir is a Go module, and whether that module
+// does not require the project's.
+func (r rpcHostRules) separateModule(dir string) (isModule, separate bool) {
+	src, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return false, false
+	}
+	mod, err := modfile.ParseLax("go.mod", src, nil)
+	return true, err == nil && r.module != "" && !slices.ContainsFunc(mod.Require, func(q *modfile.Require) bool { return q.Mod.Path == r.module })
+}
+
+// onlySeparateModules reports whether dir holds separate modules and nothing
+// else that could carry the project's code: plugins and their builder manifest.
+// A Dockerfile may inherit the project's server image, so it is not evidence
+// of separation. A directory that is no module counts as carrying the code,
+// build output (_build) included.
+func (r rpcHostRules) onlySeparateModules(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	found := false
+	for _, e := range entries {
+		p := filepath.Join(dir, e.Name())
+		switch {
+		case e.IsDir():
+			if _, separate := r.separateModule(p); !separate {
+				return false
+			}
+			found = true
+		case !e.Type().IsRegular() || !r.codeless(p):
+			return false
+		}
+	}
+	return found
+}
+
+// codeless reports whether the file at p, beside separate modules, cannot
+// bring the project's code into an image: an ignore file, Markdown,
+// or YAML that does not name the project's module (a collector's
+// builder manifest pulls in the modules it names). A path below the module may
+// be a module of its own, so it does not count as naming it.
+func (r rpcHostRules) codeless(p string) bool {
+	name := filepath.Base(p)
+	switch ext := filepath.Ext(name); {
+	case name == ".dockerignore", ext == ".md":
+		return true
+	case ext == ".yaml", ext == ".yml":
+		src, err := os.ReadFile(p)
+		return err == nil && !regexp.MustCompile(regexp.QuoteMeta(r.module)+`([^\w./~-]|$)`).Match(src)
+	}
+	return false
 }
 
 // ciEnvServesRPCs reports whether the env runs a workload that could serve the

@@ -1,0 +1,757 @@
+import { beforeEach, expect, it, jest } from "@jest/globals";
+import { create as createMessage, fromJson, toJson } from "@bufbuild/protobuf";
+import { ValueSchema, type Value } from "@bufbuild/protobuf/wkt";
+import { InputSchema } from "../src/gen/reliant/v1/workflow_v2_pb";
+import { createRef } from "react";
+import { Alert, Image, Modal, TextInput } from "react-native";
+import { act, create } from "react-test-renderer";
+import { NewChat, type NewChatHandle } from "../src/components/new-chat";
+import { MessageRole } from "../src/gen/reliant/v1/chat_pb";
+
+const mockProjects = [
+  { id: "p", name: "Project", orgId: "o", noCheckout: true },
+  { id: "q", name: "Other", orgId: "o", noCheckout: true },
+  { id: "backing", name: "General chats", orgId: "o", systemGeneralChat: true },
+];
+let mockProjectRows = mockProjects;
+let mockDefinition: unknown;
+let mockDefinitionError: boolean;
+const mockRefetch = jest.fn<(key: unknown[]) => void>();
+let mockModels: { models: unknown[]; unavailableModels: unknown[] };
+let mockModelsError: boolean;
+let mockPreferences: { defaultWorkflow: string } | undefined;
+let mockPreferencesError: boolean;
+const modeDefinition = () => ({
+  workflow: {
+    inputs: {
+      execution: createMessage(InputSchema, {
+        type: "enum",
+        config: {
+          case: "enumInput",
+          value: {
+            base: { ui: "toolbar" },
+            enumValues: ["manual", "auto", "plan"],
+            default: fromJson(ValueSchema, "auto"),
+          },
+        },
+      }),
+    },
+  },
+});
+const mockQuery = jest.fn<(key: unknown[], enabled?: boolean) => void>();
+const mockUploadOrg = jest.fn<(orgId?: string) => void>();
+const mockUploads = {
+  attachments: [] as unknown[],
+  attachmentIds: [] as string[],
+  discard: jest.fn(),
+  retain: jest.fn(),
+  clear: jest.fn(),
+};
+const mockStart =
+  jest.fn<(...args: unknown[]) => Promise<{ chat: { id: string; generalChat: boolean } }>>();
+const mockUUID = jest.fn<() => string>();
+
+beforeEach(() => {
+  mockProjectRows = mockProjects;
+  mockDefinition = modeDefinition();
+  mockDefinitionError = false;
+  mockRefetch.mockReset();
+  mockModels = { models: [], unavailableModels: [] };
+  mockModelsError = false;
+  mockPreferences = { defaultWorkflow: "" };
+  mockPreferencesError = false;
+  mockUploads.attachments = [];
+  mockUploads.attachmentIds = [];
+  mockStart.mockReset();
+  mockQuery.mockClear();
+  mockUUID.mockReset().mockReturnValueOnce("general-attempt").mockReturnValue("new-attempt");
+});
+
+jest.mock("expo-crypto", () => ({ randomUUID: () => mockUUID() }));
+jest.mock("react-native-safe-area-context", () => ({
+  SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
+  SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock("expo-status-bar", () => ({ useVerticalBarEdgeIOS: () => null }));
+
+jest.mock("@tanstack/react-query", () => ({
+  useQuery: ({ queryKey, enabled }: { queryKey: unknown[]; enabled?: boolean }) => {
+    mockQuery(queryKey, enabled);
+    return {
+      data:
+        queryKey[0] === "new-chat-preferences"
+          ? mockPreferences
+          : queryKey[0] === "projects"
+            ? { projects: mockProjectRows }
+            : queryKey[0] === "chat-models"
+              ? mockModels
+              : queryKey[0] === "new-chat-workflow"
+                ? enabled
+                  ? mockDefinition
+                  : undefined
+                : { workflows: [{ name: "helper", title: "Helper" }], worktrees: [], models: [] },
+      isSuccess: queryKey[0] !== "chat-models" || !mockModelsError,
+      isPending:
+        queryKey[0] === "new-chat-preferences" && !mockPreferences && !mockPreferencesError,
+      isError:
+        (queryKey[0] === "chat-models" && mockModelsError) ||
+        (queryKey[0] === "new-chat-preferences" && mockPreferencesError) ||
+        (queryKey[0] === "new-chat-workflow" && enabled && mockDefinitionError),
+      refetch: () => mockRefetch(queryKey),
+    };
+  },
+}));
+jest.mock("../src/lib/connect", () => ({ connectClient: () => ({ getPreferences: jest.fn() }) }));
+jest.mock("../src/lib/chats", () => ({
+  catalog: {},
+  chats: { startChat: (...args: unknown[]) => mockStart(...args) },
+  projects: {},
+  workflows: {},
+  worktrees: {},
+}));
+jest.mock("../src/lib/theme", () => ({
+  usePalette: () => ({
+    ink: "black",
+    quiet: "gray",
+    border: "gray",
+    background: "white",
+    surface: "white",
+    action: "blue",
+  }),
+}));
+jest.mock("../src/lib/use-attachments", () => ({
+  useAttachments: (orgId?: string) => {
+    mockUploadOrg(orgId);
+    return mockUploads;
+  },
+}));
+jest.mock("../src/components/attachment-controls", () => ({
+  AttachmentControls: () => null,
+  useAttachmentPicker: () => jest.fn(),
+}));
+jest.mock("../src/components/native-icon", () => {
+  const { Pressable } = jest.requireActual<typeof import("react-native")>("react-native");
+  return {
+    NativeIcon: () => null,
+    NativeIconButton: ({
+      label,
+      onPress,
+      disabled,
+    }: {
+      label: string;
+      onPress: () => void;
+      disabled: boolean;
+    }) => (
+      <Pressable accessibilityLabel={label} accessibilityState={{ disabled }} onPress={onPress} />
+    ),
+  };
+});
+
+it("keeps the new-chat screen free of a logo and headline in either destination state", async () => {
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat onStart={jest.fn()} />);
+  });
+  const assertNoHero = () => {
+    expect(tree.root.findAllByType(Image)).toHaveLength(0);
+    expect(tree.root.findAllByProps({ accessibilityRole: "header" })).toHaveLength(0);
+  };
+  assertNoHero();
+  await act(async () => {
+    tree.root.findByProps({ label: "Chat without a project" }).props.onPress();
+  });
+  assertNoHero();
+  act(() => tree.unmount());
+});
+
+it("lets you choose a project and hides general chats' backing project", async () => {
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat onStart={jest.fn()} />);
+  });
+  expect(
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.accessibilityState.disabled,
+  ).toBe(true);
+  const sheet = tree.root.findByType(Modal);
+  expect(sheet.props.visible).toBe(false);
+  await act(async () => {
+    tree.root.findByProps({ accessibilityLabel: "Choose a project" }).props.onPress();
+  });
+  expect(sheet.props.visible).toBe(true);
+  expect(tree.root.findAllByProps({ children: "General chats" })).toHaveLength(0);
+  await act(async () => pressContext(tree, "radio", "Project"));
+  expect(
+    tree.root.findAll(
+      (node) =>
+        typeof node.props.accessibilityLabel === "string" &&
+        node.props.accessibilityLabel.startsWith("Change chat context, Project"),
+    ).length,
+  ).toBeGreaterThan(0);
+  await act(async () => {
+    tree.root.findByProps({ accessibilityLabel: "Done" }).props.onPress();
+  });
+  expect(sheet.props.visible).toBe(false);
+  act(() => tree.unmount());
+});
+
+function pressContext(tree: ReturnType<typeof create>, role: "radio" | "button", label: string) {
+  const [control] = tree.root.findAll(
+    (node) =>
+      node.props.accessibilityRole === role && node.findAllByProps({ children: label }).length > 0,
+  );
+  control.props.onPress();
+}
+
+it("shows unavailable model reasons without selecting them and prefers available duplicates", async () => {
+  mockModels = {
+    models: [{ id: "shared", name: "Available", provider: "Cloud" }],
+    unavailableModels: [
+      { id: "shared", name: "Duplicate", unavailableReason: "Duplicate reason" },
+      { id: "blocked", name: "Blocked", unavailableReason: "Provider needs login" },
+      { id: "daemon", name: "Daemon", local: { online: true, daemonId: "d" } },
+      { id: "offline", name: "Offline", local: { online: false } },
+      {
+        id: "endpoint",
+        name: "Endpoint",
+        local: { online: true, endpointId: "e" },
+        unavailableReason: "Endpoint unavailable",
+      },
+    ],
+  };
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat initialProjectId="p" onStart={jest.fn()} />);
+  });
+  await act(async () =>
+    tree.root
+      .findByProps({
+        accessibilityLabel:
+          "Change chat context, Project, No machine, Default agent, Default model",
+      })
+      .props.onPress(),
+  );
+  await act(async () => pressContext(tree, "button", "Model"));
+  expect(tree.root.findAllByProps({ children: "Duplicate" })).toHaveLength(0);
+  expect(tree.root.findAllByProps({ children: "Daemon" })).toHaveLength(0);
+  expect(tree.root.findAllByProps({ children: "Offline" })).toHaveLength(0);
+  expect(tree.root.findAllByProps({ children: "Endpoint unavailable" })).not.toHaveLength(0);
+  expect(tree.root.findAllByProps({ children: "Provider needs login" })).not.toHaveLength(0);
+  const blocked = tree.root.findAll(
+    (node) =>
+      node.props.accessibilityRole === "radio" &&
+      node.findAllByProps({ children: "Blocked" }).length > 0,
+  )[0];
+  expect(blocked.props.accessibilityState).toEqual({ checked: false, disabled: true });
+  expect(blocked.props.onPress).toBeUndefined();
+  await act(async () => pressContext(tree, "radio", "Available · Cloud"));
+  await act(async () => tree.root.findByType(TextInput).props.onChangeText("draft"));
+  mockStart.mockResolvedValueOnce({ chat: { id: "c", generalChat: false } });
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.onPress(),
+  );
+  const request = mockStart.mock.calls[0][0] as { workflowParams: Record<string, Value> };
+  expect(toJson(ValueSchema, request.workflowParams.model)).toEqual({ id: "shared" });
+  act(() => tree.unmount());
+});
+
+it("retains local models for machine projects and recovers if a selected model becomes unavailable", async () => {
+  mockProjectRows = [{ id: "p", name: "Project", orgId: "o", noCheckout: false }];
+  const local = {
+    id: "local",
+    name: "Local",
+    local: { online: true, daemonId: "d", machineName: "Mac" },
+  };
+  mockModels = { models: [local], unavailableModels: [] };
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat initialProjectId="p" onStart={jest.fn()} />);
+  });
+  await act(async () =>
+    tree.root
+      .findByProps({
+        accessibilityLabel:
+          "Change chat context, Project, Main workspace, Default agent, Default model",
+      })
+      .props.onPress(),
+  );
+  await act(async () => pressContext(tree, "button", "Model"));
+  await act(async () => pressContext(tree, "radio", "Local · Mac"));
+  await act(async () => tree.root.findByType(TextInput).props.onChangeText("draft"));
+  mockModels = {
+    models: [],
+    unavailableModels: [{ ...local, unavailableReason: "Not configured" }],
+  };
+  await act(async () => tree.update(<NewChat initialProjectId="p" onStart={jest.fn()} />));
+  expect(
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.accessibilityState.disabled,
+  ).toBe(true);
+  await act(async () => pressContext(tree, "button", "Model"));
+  expect(tree.root.findAllByProps({ children: "Not configured" })).not.toHaveLength(0);
+  await act(async () => pressContext(tree, "radio", "Workflow default model"));
+  expect(
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.accessibilityState.disabled,
+  ).toBe(false);
+  expect(tree.root.findByType(TextInput).props.value).toBe("draft");
+  act(() => tree.unmount());
+});
+
+it("keeps the default usable with no available models or a catalog error", async () => {
+  mockModels.unavailableModels = [{ id: "blocked", name: "Blocked", unavailableReason: "Sign in" }];
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat initialProjectId="p" onStart={jest.fn()} />);
+  });
+  await act(async () =>
+    tree.root
+      .findByProps({
+        accessibilityLabel:
+          "Change chat context, Project, No machine, Default agent, Default model",
+      })
+      .props.onPress(),
+  );
+  await act(async () => pressContext(tree, "button", "Model"));
+  expect(tree.root.findAllByProps({ children: "No available models." })).not.toHaveLength(0);
+  expect(tree.root.findAllByProps({ children: "Sign in" })).not.toHaveLength(0);
+  mockModelsError = true;
+  await act(async () => tree.update(<NewChat initialProjectId="p" onStart={jest.fn()} />));
+  expect(tree.root.findByProps({ label: "Retry loading models" })).toBeDefined();
+  await act(async () => pressContext(tree, "radio", "Workflow default model"));
+  await act(async () => tree.root.findByType(TextInput).props.onChangeText("draft"));
+  mockStart.mockResolvedValueOnce({ chat: { id: "c", generalChat: false } });
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.onPress(),
+  );
+  expect(mockStart.mock.calls[0][0]).toEqual(
+    expect.objectContaining({ workflowParams: undefined }),
+  );
+  act(() => tree.unmount());
+});
+
+it("opens default agent mode directly and pins its workflow when selected", async () => {
+  mockPreferences = { defaultWorkflow: "custom-agent" };
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat initialProjectId="p" onStart={jest.fn()} />);
+  });
+  expect(mockQuery).toHaveBeenCalledWith(["new-chat-workflow", "p", "", "custom-agent"], true);
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Mode: Default" }).props.onPress(),
+  );
+  expect(tree.root.findByType(Modal).props.visible).toBe(true);
+  await act(async () => pressContext(tree, "radio", "Plan"));
+  expect(tree.root.findByProps({ accessibilityLabel: "Mode: Plan" })).toBeTruthy();
+  await act(async () => tree.root.findByType(TextInput).props.onChangeText("draft"));
+  mockStart.mockResolvedValueOnce({ chat: { id: "c", generalChat: false } });
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.onPress(),
+  );
+  const request = mockStart.mock.calls[0][0] as {
+    workflow: string;
+    workflowParams: Record<string, Value>;
+  };
+  expect(request.workflow).toBe("custom-agent");
+  expect(toJson(ValueSchema, request.workflowParams.execution)).toBe("plan");
+  act(() => tree.unmount());
+});
+
+it("opens agent and model choices directly without changing the draft", async () => {
+  mockModels = {
+    models: [{ id: "shared", name: "Available", provider: "Cloud" }],
+    unavailableModels: [],
+  };
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat initialProjectId="p" onStart={jest.fn()} />);
+  });
+  await act(async () => tree.root.findByType(TextInput).props.onChangeText("draft"));
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Agent: Default agent" }).props.onPress(),
+  );
+  await act(async () => pressContext(tree, "radio", "Helper"));
+  expect(tree.root.findByProps({ accessibilityLabel: "Agent: Helper" })).toBeTruthy();
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Model: Default model" }).props.onPress(),
+  );
+  await act(async () => pressContext(tree, "radio", "Available · Cloud"));
+  expect(tree.root.findByProps({ accessibilityLabel: "Model: Available · Cloud" })).toBeTruthy();
+  expect(tree.root.findByType(TextInput).props.value).toBe("draft");
+  act(() => tree.unmount());
+});
+
+it("offers recovery rather than guessing when default agent preferences fail", async () => {
+  mockPreferences = undefined;
+  mockPreferencesError = true;
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat initialProjectId="p" onStart={jest.fn()} />);
+  });
+  expect(mockQuery).toHaveBeenCalledWith(["new-chat-workflow", "p", "", ""], false);
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Mode: Unavailable" }).props.onPress(),
+  );
+  expect(tree.root.findByProps({ label: "Retry loading default agent" })).toBeTruthy();
+  expect(tree.root.findByProps({ label: "Choose agent" })).toBeTruthy();
+  act(() => tree.unmount());
+});
+
+it("retries the selected agent's failed definition and restores Mode without losing the draft", async () => {
+  let tree!: ReturnType<typeof create>;
+  const composer = <NewChat initialProjectId="p" onStart={jest.fn()} />;
+  await act(async () => {
+    tree = create(composer);
+  });
+  await act(async () => tree.root.findByType(TextInput).props.onChangeText("draft"));
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Agent: Default agent" }).props.onPress(),
+  );
+  mockDefinition = undefined;
+  mockDefinitionError = true;
+  await act(async () => pressContext(tree, "radio", "Helper"));
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Mode: Unavailable" }).props.onPress(),
+  );
+  mockRefetch.mockImplementation(() => {
+    mockDefinition = modeDefinition();
+    mockDefinitionError = false;
+    tree.update(<NewChat initialProjectId="p" onStart={jest.fn()} />);
+  });
+  await act(async () =>
+    tree.root.findByProps({ label: "Retry loading execution modes" }).props.onPress(),
+  );
+  expect(mockRefetch.mock.calls).toEqual([[["new-chat-workflow", "p", "", "helper"]]]);
+  await act(async () => pressContext(tree, "radio", "Plan"));
+  expect(tree.root.findByProps({ accessibilityLabel: "Mode: Plan" })).toBeTruthy();
+  expect(tree.root.findByProps({ accessibilityLabel: "Agent: Helper" })).toBeTruthy();
+  expect(tree.root.findByType(TextInput).props.value).toBe("draft");
+  act(() => tree.unmount());
+});
+
+it("shows a workflow with no execution modes as unavailable without a retry", async () => {
+  mockDefinition = { workflow: { inputs: {} } };
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat initialProjectId="p" onStart={jest.fn()} />);
+  });
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Mode: Unavailable" }).props.onPress(),
+  );
+  expect(
+    tree.root.findAllByProps({ children: "Execution modes are unavailable for this agent." }),
+  ).not.toHaveLength(0);
+  expect(tree.root.findAllByProps({ label: "Retry loading execution modes" })).toHaveLength(0);
+  act(() => tree.unmount());
+});
+
+it("sends an explicit named agent mode on the first message and retries unchanged", async () => {
+  mockStart
+    .mockRejectedValueOnce(new Error("lost response"))
+    .mockResolvedValueOnce({ chat: { id: "c", generalChat: false } });
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat initialProjectId="p" onStart={jest.fn()} />);
+  });
+  expect(mockQuery).toHaveBeenCalledWith(["new-chat-workflow", "p", "", "builtin://agent"], true);
+  await act(async () =>
+    tree.root
+      .findByProps({
+        accessibilityLabel:
+          "Change chat context, Project, No machine, Default agent, Default model",
+      })
+      .props.onPress(),
+  );
+  await act(async () => pressContext(tree, "button", "Agent"));
+  await act(async () => pressContext(tree, "radio", "Helper"));
+  expect(mockQuery).toHaveBeenCalledWith(["new-chat-workflow", "p", "", "helper"], true);
+  await act(async () => pressContext(tree, "button", "Execution Mode"));
+  expect(tree.root.findAllByProps({ children: "auto" })).toHaveLength(0);
+  await act(async () => pressContext(tree, "radio", "Plan"));
+  await act(async () => tree.root.findByType(TextInput).props.onChangeText("draft"));
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.onPress(),
+  );
+  expect(tree.root.findByType(TextInput).props.value).toBe("draft");
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.onPress(),
+  );
+  const first = mockStart.mock.calls[0][0] as {
+    workflowParams: Record<string, Value>;
+  };
+  expect(toJson(ValueSchema, first.workflowParams.execution)).toBe("plan");
+  expect(mockStart.mock.calls[1][0]).toEqual(first);
+  expect(mockUUID).toHaveBeenCalledTimes(1);
+  act(() => tree.unmount());
+});
+
+it("preserves mode when a destination change is cancelled and clears it on Default", async () => {
+  const ref = createRef<NewChatHandle>();
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat ref={ref} initialProjectId="p" onStart={jest.fn()} />);
+  });
+  await act(async () =>
+    tree.root
+      .findByProps({
+        accessibilityLabel:
+          "Change chat context, Project, No machine, Default agent, Default model",
+      })
+      .props.onPress(),
+  );
+  await act(async () => pressContext(tree, "button", "Agent"));
+  await act(async () => pressContext(tree, "radio", "Helper"));
+  await act(async () => pressContext(tree, "button", "Execution Mode"));
+  await act(async () => pressContext(tree, "radio", "Manual"));
+  mockUploads.attachments = [{}];
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  act(() => ref.current?.changeProject("q"));
+  expect(alert).toHaveBeenCalled();
+  await act(async () => pressContext(tree, "button", "Execution Mode"));
+  expect(
+    tree.root.findAll(
+      (node) =>
+        node.props.accessibilityRole === "radio" &&
+        node.props.accessibilityState?.checked &&
+        node.findAllByProps({ children: "Manual" }).length > 0,
+    ),
+  ).not.toHaveLength(0);
+  await act(async () => pressContext(tree, "radio", "Default"));
+  await act(async () => tree.root.findByType(TextInput).props.onChangeText("draft"));
+  mockStart.mockResolvedValueOnce({ chat: { id: "c", generalChat: false } });
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.onPress(),
+  );
+  expect(mockStart.mock.calls[0][0]).toEqual(
+    expect.objectContaining({ workflowParams: undefined }),
+  );
+  alert.mockRestore();
+  act(() => tree.unmount());
+});
+
+it("does not carry mode to a new project even when the same agent is selected", async () => {
+  const ref = createRef<NewChatHandle>();
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat ref={ref} initialProjectId="p" onStart={jest.fn()} />);
+  });
+  await act(async () =>
+    tree.root
+      .findByProps({
+        accessibilityLabel:
+          "Change chat context, Project, No machine, Default agent, Default model",
+      })
+      .props.onPress(),
+  );
+  await act(async () => pressContext(tree, "button", "Agent"));
+  await act(async () => pressContext(tree, "radio", "Helper"));
+  await act(async () => pressContext(tree, "button", "Execution Mode"));
+  await act(async () => pressContext(tree, "radio", "Plan"));
+  await act(async () => ref.current?.changeProject("q"));
+  await act(async () => pressContext(tree, "button", "Agent"));
+  await act(async () => pressContext(tree, "radio", "Helper"));
+  await act(async () => tree.root.findByType(TextInput).props.onChangeText("draft"));
+  mockStart.mockResolvedValueOnce({ chat: { id: "c", generalChat: false } });
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.onPress(),
+  );
+  expect(mockStart.mock.calls[0][0]).toEqual(
+    expect.objectContaining({ projectId: "q", workflowParams: undefined }),
+  );
+  act(() => tree.unmount());
+});
+
+it("lets a draft recover when the selected mode disappears from the refreshed definition", async () => {
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat initialProjectId="p" onStart={jest.fn()} />);
+  });
+  await act(async () =>
+    tree.root
+      .findByProps({
+        accessibilityLabel:
+          "Change chat context, Project, No machine, Default agent, Default model",
+      })
+      .props.onPress(),
+  );
+  await act(async () => pressContext(tree, "button", "Agent"));
+  await act(async () => pressContext(tree, "radio", "Helper"));
+  await act(async () => pressContext(tree, "button", "Execution Mode"));
+  await act(async () => pressContext(tree, "radio", "Plan"));
+  await act(async () => tree.root.findByType(TextInput).props.onChangeText("draft"));
+  mockDefinition = { parseError: "invalid" };
+  await act(async () => tree.update(<NewChat initialProjectId="p" onStart={jest.fn()} />));
+  expect(
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.accessibilityState.disabled,
+  ).toBe(true);
+  expect(tree.root.findByType(TextInput).props.value).toBe("draft");
+  await act(async () => pressContext(tree, "button", "Execution Mode"));
+  await act(async () => pressContext(tree, "radio", "Default"));
+  expect(
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.accessibilityState.disabled,
+  ).toBe(false);
+  act(() => tree.unmount());
+});
+
+it("starts a general chat without any available projects and reuses the retry ID", async () => {
+  mockProjectRows = [];
+  const chat = { id: "general-chat", generalChat: true };
+  mockStart.mockRejectedValueOnce(new Error("Lost response")).mockResolvedValueOnce({ chat });
+  const onStart = jest.fn();
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat onStart={onStart} />);
+  });
+  await act(async () => tree.root.findByType(TextInput).props.onChangeText("  Hello  "));
+  await act(async () => {
+    tree.root.findByProps({ label: "Chat without a project" }).props.onPress();
+  });
+  const send = () => tree.root.findByProps({ accessibilityLabel: "Start chat" });
+  expect(send().props.accessibilityState.disabled).toBe(false);
+  expect(mockQuery).toHaveBeenLastCalledWith(["chat-models", undefined], false);
+  expect(mockQuery).toHaveBeenCalledWith(["chat-agents", null, "", undefined], false);
+  await act(async () => send().props.onPress());
+  expect(tree.root.findByType(TextInput).props.value).toBe("  Hello  ");
+  expect(onStart).not.toHaveBeenCalled();
+  await act(async () => send().props.onPress());
+  const request = mockStart.mock.calls[0][0];
+  expect(request).toEqual({
+    generalChat: true,
+    messages: [{ role: MessageRole.USER, content: "Hello" }],
+    attachments: [],
+    clientMessageId: expect.any(String),
+  });
+  expect(mockStart.mock.calls[1][0]).toEqual(request);
+  expect(mockUUID).toHaveBeenCalledTimes(1);
+  expect(onStart).toHaveBeenCalledWith(chat);
+  act(() => tree.unmount());
+});
+
+it("starts a general chat and uploads in the selected organization", async () => {
+  mockStart.mockResolvedValueOnce({ chat: { id: "general", generalChat: true } });
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat orgId="other-org" onStart={jest.fn()} />);
+  });
+  await act(async () => tree.root.findByType(TextInput).props.onChangeText("Hello"));
+  await act(async () => tree.root.findByProps({ label: "Chat without a project" }).props.onPress());
+  expect(mockUploadOrg).toHaveBeenLastCalledWith("other-org");
+  expect(mockQuery).toHaveBeenCalledWith(["chat-models", "other-org"], false);
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.onPress(),
+  );
+  expect(mockStart).toHaveBeenCalledWith(
+    expect.objectContaining({ generalChat: true, orgId: "other-org" }),
+    expect.anything(),
+  );
+  act(() => tree.unmount());
+});
+
+it("switches an explicit destination without losing text and clears it for All", async () => {
+  const ref = createRef<NewChatHandle>();
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat ref={ref} onStart={jest.fn()} initialProjectId="p" />);
+  });
+  await act(async () => tree.root.findByType(TextInput).props.onChangeText("A draft"));
+  await act(async () =>
+    tree.root
+      .findByProps({
+        accessibilityLabel:
+          "Change chat context, Project, No machine, Default agent, Default model",
+      })
+      .props.onPress(),
+  );
+  await act(async () => pressContext(tree, "button", "Agent"));
+  await act(async () => pressContext(tree, "radio", "Helper"));
+  expect(
+    tree.root.findByProps({
+      accessibilityLabel: "Change chat context, Project, No machine, Helper, Default model",
+    }),
+  ).toBeDefined();
+  await act(async () => pressContext(tree, "button", "Project"));
+  await act(async () => pressContext(tree, "radio", "Chat without a project"));
+  expect(tree.root.findByType(TextInput).props.value).toBe("A draft");
+  expect(
+    tree.root.findByProps({ accessibilityLabel: "Change chat context, No project" }),
+  ).toBeDefined();
+  await act(async () => ref.current?.changeProject("q"));
+  expect(tree.root.findByType(TextInput).props.value).toBe("A draft");
+  expect(
+    tree.root.findByProps({
+      accessibilityLabel: "Change chat context, Other, No machine, Default agent, Default model",
+    }),
+  ).toBeDefined();
+  await act(async () => ref.current?.changeProject(""));
+  expect(
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.accessibilityState.disabled,
+  ).toBe(true);
+  expect(tree.root.findByType(TextInput).props.value).toBe("A draft");
+  act(() => tree.unmount());
+});
+
+it("leaves the destination and sidebar callback unchanged when attachment discard is cancelled", async () => {
+  const ref = createRef<NewChatHandle>();
+  const accept = jest.fn();
+  mockUploads.discard.mockClear();
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  mockUploads.attachments = [{}];
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat ref={ref} onStart={jest.fn()} initialProjectId="p" />);
+  });
+  await act(async () => ref.current?.changeProject("q", accept));
+  expect(alert).toHaveBeenCalled();
+  expect(accept).not.toHaveBeenCalled();
+  expect(mockUploads.discard).not.toHaveBeenCalled();
+  expect(
+    tree.root.findByProps({
+      accessibilityLabel: "Change chat context, Project, No machine, Default agent, Default model",
+    }),
+  ).toBeDefined();
+  mockUploads.attachments = [];
+  alert.mockRestore();
+  act(() => tree.unmount());
+});
+
+it("refuses destination changes while a start is pending", async () => {
+  const ref = createRef<NewChatHandle>();
+  const accept = jest.fn();
+  mockStart.mockImplementation(() => new Promise(() => {}));
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<NewChat ref={ref} onStart={jest.fn()} initialProjectId="p" />);
+  });
+  await act(async () => tree.root.findByType(TextInput).props.onChangeText("draft"));
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.onPress(),
+  );
+  await act(async () => ref.current?.changeProject("q", accept));
+  expect(accept).not.toHaveBeenCalled();
+  expect(
+    tree.root.findByProps({
+      accessibilityLabel: "Change chat context, Project, No machine, Default agent, Default model",
+    }),
+  ).toBeDefined();
+  act(() => tree.unmount());
+});
+
+it("keeps the draft and initial project when context is opened and the prop changes", async () => {
+  let tree!: ReturnType<typeof create>;
+  const onStart = jest.fn();
+  await act(async () => {
+    tree = create(<NewChat onStart={onStart} initialProjectId="p" />);
+  });
+  const input = tree.root.findByType(TextInput);
+  await act(async () => input.props.onChangeText("A draft"));
+  const context = () =>
+    tree.root.findByProps({
+      accessibilityLabel: "Change chat context, Project, No machine, Default agent, Default model",
+    });
+  await act(async () => context().props.onPress());
+  await act(async () => tree.root.findByProps({ accessibilityLabel: "Done" }).props.onPress());
+  await act(async () => tree.update(<NewChat onStart={onStart} initialProjectId="other" />));
+  expect(tree.root.findByType(TextInput).props.value).toBe("A draft");
+  expect(context()).toBeDefined();
+  expect(
+    tree.root.findByProps({ accessibilityLabel: "Start chat" }).props.accessibilityState.disabled,
+  ).toBe(false);
+  act(() => tree.unmount());
+});

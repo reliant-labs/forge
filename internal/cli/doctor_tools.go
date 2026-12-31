@@ -333,7 +333,9 @@ func allToolChecks() []toolCheck {
 			Description: "Helm — renders declarative platform charts into the forge apply pipeline",
 			Required:    requiredWhen(func(f config.FeaturesConfig) bool { return f.DeployEnabled() }),
 			VersionArgs: []string{"version", "--short"},
-			MinVersion:  "3.0.0",
+			// The first helm that renders an oci:// chart without
+			// HELM_EXPERIMENTAL_OCI=1.
+			MinVersion: "3.8.0",
 			InstallHints: map[string]string{
 				"darwin":  "brew install helm",
 				"linux":   "see https://helm.sh/docs/intro/install/",

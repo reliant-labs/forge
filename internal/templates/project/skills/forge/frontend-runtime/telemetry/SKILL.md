@@ -158,7 +158,11 @@ campaign or a referrer to a third party.
 **The org.** `setTelemetryOrg(orgId | null)` names the org later events are
 about (the `orgId` attribute, stored in `product_events.OrgId`). It follows the
 user id's rule: only in `identified` and `full`, never under GPC / DNT, never an
-email.
+email. It stamps every later span and error. To name an org on one product
+event alone (the app's current org is not the one the event is about, or errors
+and spans must not carry it), use `track(name, props, { org })`: same rule, it
+wins over the global org for that event, and a held event keeps it. An `orgId`
+prop does not work: prop keys are lowercase, so it is dropped.
 
 ## Page views and the signed-in user, automatically
 

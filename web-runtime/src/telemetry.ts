@@ -351,6 +351,7 @@ import {
   isTelemetryDisabled,
   onAnalyticsTierChange,
   onTelemetryDisabled,
+  ORG_ATTRIBUTE,
   setAnalyticsMode,
   setTelemetrySink,
   stampedTelemetryUser,
@@ -1127,6 +1128,13 @@ function recordHeldAction(
   const span = trace
     .getTracer(SDK_ACTION_SCOPE)
     .startSpan(name, { startTime: at, attributes });
+  // The SDK stamps its global attributes as the span starts, over those
+  // passed in. The event's own org is set again so it wins, as it does on a
+  // live event, whose attributes addAction sets after the start.
+  const org = attributes[ORG_ATTRIBUTE];
+  if (org !== undefined) {
+    span.setAttribute(ORG_ATTRIBUTE, org);
+  }
   span.end(at);
 }
 

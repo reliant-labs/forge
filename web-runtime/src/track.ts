@@ -87,6 +87,12 @@ export const REDACTED = "[redacted]";
 export const KIND_PROP = "forge.kind";
 export const KIND_STATE = "state";
 
+/**
+ * The attribute that names the org, stamped globally by setTelemetryOrg or on
+ * one event by track()'s `org`. No prop can set it: PROP_KEY_RE is lowercase.
+ */
+export const ORG_ATTRIBUTE = "orgId";
+
 /** A prop value an event may carry. Anything else is dropped. */
 export type TrackValue = string | number | boolean;
 
@@ -99,6 +105,15 @@ export interface TrackOptions {
    * makes the person an active user.
    */
   state?: boolean;
+  /**
+   * The org this one event is about, when it is not (or may not be) the one
+   * setTelemetryOrg named: an opaque org id, sent as the event's `orgId`
+   * attribute and stored in product_events.OrgId. It wins over
+   * setTelemetryOrg for this event alone, and nothing else carries it. It
+   * follows setTelemetryOrg's tier rule: dropped outside `identified` and
+   * `full`, under GPC / DNT, and when it contains "@".
+   */
+  org?: string;
 }
 /** Props accepted by track(); non-conforming entries are dropped, not thrown on. */
 export type TrackProps = Record<string, unknown>;
@@ -315,7 +330,8 @@ function enqueue(op: Pending): void {
  * `name` is a stable, low-cardinality event name ("onboarding_completed"),
  * not a sentence. `props` is bounded and redacted as described in the module
  * header; do not put user content in it. `{state: true}` marks an event the
- * page recorded on its own, not one the person caused (TrackOptions).
+ * page recorded on its own, not one the person caused; `{org}` names the org
+ * this one event is about (TrackOptions).
  */
 export function track(
   name: string,
@@ -371,6 +387,11 @@ export function recordProductEvent(
   // props are bounded, so the key cap never drops it.
   if (options?.state === true) {
     attributes[KIND_PROP] = KIND_STATE;
+  }
+  // Likewise the event's own org, under the same rule as setTelemetryOrg's.
+  const org = stampable(orgId(options?.org));
+  if (org !== "") {
+    attributes[ORG_ATTRIBUTE] = org;
   }
   try {
     if (sink) {
@@ -466,11 +487,16 @@ export function setTelemetryOrg(id: string | null | undefined): void {
   if (typeof window === "undefined" || disabled) {
     return;
   }
-  namedOrg =
-    typeof id === "string" && !id.includes("@")
-      ? id.trim().slice(0, MAX_USER_ID_CHARS)
-      : "";
+  namedOrg = orgId(id);
   stampOrg();
+}
+
+// An org id as the runtime may name it: trimmed and bounded, "" for anything
+// else, an email included.
+function orgId(id: unknown): string {
+  return typeof id === "string" && !id.includes("@")
+    ? id.trim().slice(0, MAX_USER_ID_CHARS)
+    : "";
 }
 
 // Give the sink the org the current tier allows, when it changed.
@@ -580,6 +606,11 @@ export function setTelemetrySink(next: TelemetrySink | null): void {
         if (analyticsTier() !== "off") {
           if (op.user !== undefined) {
             stamp(op.user);
+          }
+          // The event keeps the org it was recorded with, unless the tier no
+          // longer lets an id through.
+          if (!idsAllowed()) {
+            delete op.attributes[ORG_ATTRIBUTE];
           }
           next.track(op.name, op.attributes, op.at);
           sent(op.onSent);

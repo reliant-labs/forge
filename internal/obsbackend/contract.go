@@ -347,3 +347,14 @@ type StatusMaintenanceWriter interface {
 	CancelMaintenance(ctx context.Context, req CancelMaintenanceRequest) (StatusMaintenanceResult, error)
 	DraftMaintenanceUpdate(ctx context.Context, req DraftMaintenanceUpdateRequest) (StatusMaintenanceResult, error)
 }
+
+// MaintenanceDeclarer declares planned maintenance and lists what covers an
+// env, so the issues worker attributes the errors inside a window to it
+// (`forge obs maintenance`). Only the cloud backend implements it: the worker
+// is the control plane's.
+//
+//forge:contract
+type MaintenanceDeclarer interface {
+	DeclareMaintenanceWindow(ctx context.Context, req DeclareMaintenanceWindowRequest) (MaintenanceWindow, error)
+	ListMaintenanceWindows(ctx context.Context, req ListMaintenanceWindowsRequest) (ListMaintenanceWindowsResult, error)
+}

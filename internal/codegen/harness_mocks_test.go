@@ -84,7 +84,9 @@ var _ Narrow = (*MockNarrow)(nil)
 //   - Estimates db.EstimateStore — internal/db mocks nothing, so the
 //     handler's mock_gen.go carries a Deps-discovered MockEstimateStore;
 //   - Repo Repository — declared in service.go, which nothing mocks;
-//   - Sink runs.Sink, optional — mocked in internal/runs.
+//   - Sink runs.Sink, optional — mocked in internal/runs;
+//   - Audit audit.Recorder, optional — mocked in internal/audit, which no
+//     required field names.
 func mockFixtureFiles() map[string]string {
 	return map[string]string{
 		"internal/runs/contract.go": `package runs
@@ -102,6 +104,14 @@ type Sink interface {
 
 type Service interface {
 	Start(ctx context.Context) error
+}
+`,
+		"internal/audit/contract.go": `package audit
+
+import "context"
+
+type Recorder interface {
+	Record(ctx context.Context, event string) error
 }
 `,
 		"internal/db/store.go": `package db
@@ -132,6 +142,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"example.com/proj/internal/audit"
 	"example.com/proj/internal/db"
 	"example.com/proj/internal/runs"
 )
@@ -148,6 +159,8 @@ type Deps struct {
 	Repo   Repository
 	// forge:optional-dep
 	Sink runs.Sink
+	// forge:optional-dep
+	Audit audit.Recorder
 }
 
 type Service struct{ deps Deps }
@@ -201,7 +214,7 @@ func writeMockFixtureModule(t *testing.T, files map[string]string) string {
 // would, with the real generator.
 func generateFixtureMocks(t *testing.T, root string) {
 	t.Helper()
-	for _, src := range []string{"internal/runs/contract.go", "internal/handlers/chat/deps.go"} {
+	for _, src := range []string{"internal/runs/contract.go", "internal/audit/contract.go", "internal/handlers/chat/deps.go"} {
 		if err := contract.Generate(filepath.Join(root, filepath.FromSlash(src))); err != nil {
 			t.Fatalf("contract.Generate(%s): %v", src, err)
 		}
@@ -244,6 +257,9 @@ func TestComputeDepsDoubles_PrefersForgeMocks(t *testing.T) {
 	if m := got["Sink"]; m.MockType != "runs.MockSink" || !m.Optional {
 		t.Errorf("Sink = %+v, want an optional runs.MockSink", m)
 	}
+	if m := got["Audit"]; m.MockType != "audit.MockRecorder" || !m.Optional {
+		t.Errorf("Audit = %+v, want an optional audit.MockRecorder", m)
+	}
 	if m := got["Pause"]; m.StubType != "StubPause" {
 		t.Errorf("Pause.StubType = %q, want StubPause (the name forge fix harness-mocks rewrites)", m.StubType)
 	}
@@ -252,8 +268,12 @@ func TestComputeDepsDoubles_PrefersForgeMocks(t *testing.T) {
 // TestGenerateBootstrapTesting_InstallsForgeMocks generates the REAL
 // helpers_gen_test.go for the fixture and runs a test against it: the
 // harness installs runs.MockPauseController and MockNarrow, synthesizes only
-// StubRepo, leaves the optional Sink nil, and an unset mock method answers
-// contractkit.MockNotSet.
+// StubRepo, leaves the optional Sink and Audit nil, and an unset mock method
+// answers contractkit.MockNotSet.
+//
+// The harness is compiled as the emitter wrote it. Nothing here runs
+// goimports: the pipeline does, later, and a narrowed or killed run never
+// gets there. So an import the harness does not use fails this test.
 func TestGenerateBootstrapTesting_InstallsForgeMocks(t *testing.T) {
 	if testing.Short() {
 		t.Skip("-short: builds and runs a fixture module with go test; runs in task test")
@@ -331,7 +351,7 @@ func TestHarnessInstallsForgeMocks(t *testing.T) {
 			t.Errorf("harness lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"StubPause", "StubNarrow", "StubEstimates", "StubSink", "deps.Sink ="} {
+	for _, gone := range []string{"StubPause", "StubNarrow", "StubEstimates", "StubSink", "deps.Sink =", "StubAudit", "deps.Audit ="} {
 		if strings.Contains(helpers, gone) {
 			t.Errorf("harness still has %q: a mocked interface gets no stub, an optional dep no default", gone)
 		}

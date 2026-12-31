@@ -425,6 +425,69 @@ func TestGolangciChangedJoinsTaggedPasses(t *testing.T) {
 	}
 }
 
+// TestGolangciChangedAsksToJoinBesideTheUntaggedPass: whether the tagged passes
+// can be joined is worked out while the untagged pass runs, not before it. The
+// go on PATH here refuses go vet, which that question asks last, until the
+// untagged pass has started: asked first, it is refused and nothing is joined.
+func TestGolangciChangedAsksToJoinBesideTheUntaggedPass(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs scripts/ci-golangci-changed.sh with real git, go list and go vet over a throwaway module; runs in task test")
+	}
+	requireBash4(t)
+	realGo, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, bin := t.TempDir(), t.TempDir()
+	calls, started := filepath.Join(bin, "calls"), filepath.Join(bin, "started")
+	write := func(p, body string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = dir
+		cmd.Env = goexec.WithTrimpath(append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t",
+			"GIT_COMMITTER_EMAIL=t@t", "GOFLAGS=-mod=mod", "GOWORK=off", "PATH="+bin+":"+os.Getenv("PATH")))
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	write(filepath.Join(dir, "go.mod"), "module example.com/m\n\ngo 1.22\n", 0o644)
+	write(filepath.Join(dir, "ci-golangci-changed.sh"), readText(t, golangciChangedScript), 0o755)
+	write(filepath.Join(dir, "scripts", "golangci-tag-passes.sh"), readText(t, golangciTagPasses), 0o755)
+	write(filepath.Join(dir, ".github", "actions", "install-release-tool", "action.yml"), readText(t, filepath.Join(installReleaseToolDir, "action.yml")), 0o644)
+	write(filepath.Join(bin, "golangci-lint"), "#!/bin/sh\n"+
+		"[ \"$1\" = version ] && { echo 'golangci-lint has version "+strings.TrimPrefix(templates.GolangciLintVersion, "v")+" built with go1.27.0'; exit 0; }\n"+
+		"echo \"$*\" >>"+calls+"\n: >"+started+"\n", 0o755)
+	write(filepath.Join(bin, "go"), "#!/bin/sh\nif [ \"$1\" = vet ]; then\n"+
+		"  i=0; while [ ! -e "+started+" ]; do i=$((i + 1)); [ $i -lt 300 ] || exit 1; sleep 0.1; done\n"+
+		"fi\nexec "+realGo+" \"$@\"\n", 0o755)
+	run("git", "init", "-q", "-b", "main")
+	run("git", "add", "-A")
+	run("git", "commit", "-qm", "base")
+	base := run("git", "rev-parse", "HEAD")
+	write(filepath.Join(dir, "t", "t.go"), "package t\n\nfunc F() {}\n", 0o644)
+	write(filepath.Join(dir, "t", "e_test.go"), "//go:build e2e\n\npackage t\n\nvar _ = F\n", 0o644)
+	write(filepath.Join(dir, "t", "i_test.go"), "//go:build integration\n\npackage t\n\nvar _ = F\n", 0o644)
+	run("git", "add", "-A")
+	run("git", "commit", "-qm", "change")
+	out := run("bash", "ci-golangci-changed.sh", base)
+	want := "run --new-from-rev=" + base + " --whole-files ./t\n" +
+		"run --new-from-rev=" + base + " --whole-files --build-tags=e2e,integration ./t\n"
+	if got := readText(t, calls); got != want {
+		t.Errorf("golangci-lint ran\n%s\nwant\n%s\n%s", got, want, out)
+	}
+}
+
 // TestGolangciTagPasses runs scripts/golangci-tag-passes.sh over a throwaway
 // repo: a project tag gets a pass, under every tag it shares a //go:build line
 // with (a && b, b && c: one pass under a,b,c); a toolchain tag, a negated tag

@@ -571,6 +571,10 @@ type promotePlan struct {
 	// without it (pgoPromotionNote). Printed before the
 	// plan, so a snapshot promotion, which renders its own, shows it too.
 	PGONote string `json:"pgo_note,omitempty"`
+	// DeliveryPolicyNote warns that delivery_policy settings at "enforce"
+	// are only recorded and block no promotion yet, one line per warning
+	// (recorded_only_settings.go). Printed before the plan, as PGONote is.
+	DeliveryPolicyNote string `json:"delivery_policy_note,omitempty"`
 	// ok / exit_code / error: F0's one envelope, stamped from the SAME
 	// error the command returns, so the document and the process status
 	// cannot disagree. A backwards move is not a failure; a refusal is

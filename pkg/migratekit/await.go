@@ -68,10 +68,10 @@ func (e *SchemaPendingError) Error() string {
 // enforces for incompatible migrations is the applier's to enforce.
 //
 // golang-migrate applies in order, and forge's migrator refuses to pass a
-// version it never applied, so the recorded version is the whole answer. A
-// dirty version is not a failure here: the migrator marks the version dirty
-// while it runs and clears it on commit, so a waiter sees it on every healthy
-// migration.
+// version it never applied, so the recorded version is the whole answer. While
+// a migration runs, a waiter sees the version before it. A dirty version is not
+// a failure here: the migrator marks a file it cannot commit together with its
+// version (wholefile.go) dirty while it runs.
 //
 // It returns nil at once when the binary embeds no migrations, ctx's error
 // when ctx ends first, and a *SchemaPendingError when opts.Timeout passes.

@@ -55,14 +55,15 @@ func killRun(t *testing.T, files map[string]string, dsn, fragment string) {
 }
 
 // TestAKilledRunLeavesTheVersionsItFinishedRecorded: a run finishes 2, and its
-// process dies in 3. The recovery every dirty refusal names is to force the
-// version before and run again. It was refused: 2 had no row, so it was
-// reported as a migration the schema had passed without running.
+// process dies in 3, a file that commits part of itself. The recovery every
+// dirty refusal names is to force the version before and run again. It was
+// refused: 2 had no row, so it was reported as a migration the schema had passed
+// without running.
 func TestAKilledRunLeavesTheVersionsItFinishedRecorded(t *testing.T) {
 	dsn := baseSchema(t)
 	files := merged(lockBase, map[string]string{
 		"2_audit.up.sql": "CREATE TABLE audit (id INT PRIMARY KEY);",
-		"3_note.up.sql":  addColumn,
+		"3_note.up.sql":  "BEGIN;\n" + addColumn + "\nCOMMIT;",
 	})
 	releaseReader := holdReader(t, dsn)
 	killRun(t, files, dsn, "ADD COLUMN note")

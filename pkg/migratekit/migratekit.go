@@ -145,6 +145,10 @@ type Migrator struct {
 	// indexFiles are the embedded migrations that build or drop one index and
 	// can simply be run again (indexfile.go), by version.
 	indexFiles map[uint]*indexFile
+	// reopen opens another session of pool when the Migrator's was lost in a
+	// COMMIT (wholefile.go).
+	reopen func(context.Context) (*Migrator, error)
+	pool   *sql.DB
 }
 
 // Open builds a Migrator over the embedded migration set in opts.FS, on one
@@ -211,6 +215,13 @@ func Open(opts Options) (*Migrator, error) {
 		return nil, fmt.Errorf("open migrator: %w", err)
 	}
 	mg.db = db
+	mg.reopenOn(db, func(ctx context.Context) (*Migrator, error) {
+		src, err := iofs.New(opts.FS, dir)
+		if err != nil {
+			return nil, err
+		}
+		return openSession(ctx, db, src, embedded, index, opts.Run, cfg)
+	})
 	mg.grants = grants
 	mg.dashRefs = dashRefs
 	return mg, nil
@@ -415,12 +426,7 @@ type Result struct {
 // On error the Result still says what the run did before it failed: Before,
 // and Adopted when an adoption committed — a later refusal does not undo it.
 func (mg *Migrator) Up() (res Result, err error) {
-	ctx := context.Background()
-	err = withRunLock(ctx, mg.conn, func() error {
-		res, err = mg.up(ctx)
-		return err
-	})
-	return res, err
+	return mg.goOn(context.Background(), mg.up)
 }
 
 // up is Up's body, run on mg.conn while it holds the run lock. Apply runs it
@@ -457,6 +463,9 @@ func (mg *Migrator) up(ctx context.Context) (res Result, err error) {
 	mg.warnInvalidIndexes(ctx, res.Before)
 	applied, err := mg.apply(mg.m.Up)
 	if err != nil {
+		if unknown := (*CommitUnknownError)(nil); errors.As(err, &unknown) {
+			return res, err // The session is gone.
+		}
 		if recErr := recordFailedRun(ctx, mg.conn, mg.m, mg.source, res.Before); recErr != nil {
 			err = errors.Join(err, recErr)
 		}

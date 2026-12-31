@@ -15,6 +15,8 @@ Never hand-edit `schema_migrations` or `DROP DATABASE` — measured, two runs di
 
 `forge db migrate force` **asserts** a version is applied without verifying it — forge cannot know how much of the failed migration landed. Inspect with `forge db introspect` and finish or undo the partial migration **first**; forcing past SQL that never ran leaves the schema permanently behind what forge thinks is applied. Use it only for a migration that genuinely failed mid-flight, never to skip one.
 
+**Dirty does not say that nothing was applied.** A run that was killed may have left a statement in postgres that waits for a lock and is applied once it gets it. Before a `force`, wait until that session is gone (`pg_stat_activity`), then look whether N's changes are there. Only a file that is not plain transactional work, one with a `DO` block for example, can be left like this (`db/migration-timeouts`).
+
 Two ways out of a migration N that stopped part-way:
 
 - **Finished it by hand:** `forge db migrate force N` asserts N, then `up` carries on after it.

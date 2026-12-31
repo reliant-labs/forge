@@ -6659,6 +6659,11 @@ schema HelmChart:
     default, and every existing declaration) means the env's primary
     cluster, so those renders and applies are unchanged.
 
+    ORDER HOLDS PER CLUSTER. Charts for one cluster are applied one after
+    another in the order the env lists them; charts for different clusters
+    are applied at the same time. A chart must not need something a chart
+    on another cluster installs in the same deploy.
+
     A forge.ClusterTarget is itself the declaration (its `cluster` is the
     kubectl context), so it needs no entry in `Bundle.clusters`. That is how
     an operator lands on a cluster forge does not create, such as a GKE

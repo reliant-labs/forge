@@ -109,7 +109,11 @@ func applyChartLanes(ctx context.Context, primary string, charts []renderedChart
 			began := time.Now()
 			for _, i := range lane {
 				if start(i) {
-					finish(i, applyChart(sections.context(ctx, i), contextOf(i), charts[i], applyID, quiet))
+					err := applyChart(sections.context(ctx, i), contextOf(i), charts[i], applyID, quiet)
+					finish(i, err)
+					if err != nil {
+						sections.announce(i, fmt.Sprintf("%q on %q failed; its output follows below", charts[i].spec.Name, contextOf(i)))
+					}
 				}
 				sections.end(i)
 			}
@@ -203,6 +207,16 @@ func (s *outputSections) context(ctx context.Context, i int) context.Context {
 		stdout: sectionWriter{s, i, os.Stdout},
 		stderr: sectionWriter{s, i, os.Stderr},
 	})
+}
+
+// announce prints line at once when section i is held: a failure must be
+// readable even if the deploy is stopped before the section's turn comes.
+func (s *outputSections) announce(i int, line string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i > s.head {
+		fmt.Fprintln(os.Stderr, line)
+	}
 }
 
 // end closes section i and prints what the sections after it held, up to and

@@ -245,6 +245,28 @@ func TestApplyRenderedCharts_FailureInOneClusterStopsNewCharts(t *testing.T) {
 	}
 }
 
+// b1 fails while a1 is still being applied. The deploy says so at once: a1 goes
+// on only after that line is printed. b1's own output keeps its place.
+func TestApplyRenderedCharts_FailureIsAnnouncedBeforeItsTurn(t *testing.T) {
+	const line = `"b1" on "daemon" failed; its output follows below`
+	f := newLaneFixture(t, "uid-hub", "uid-daemon", `
+  case $ns in
+  a1) await_line '`+line+`' ;;
+  b1) echo "error: b1 is refused" >&2; exit 1 ;;
+  esac`)
+	printed, err := f.apply(laneCharts("hub/a1", "daemon/b1"))
+	if err == nil {
+		t.Fatalf("the apply succeeded:\n%s", printed)
+	}
+	if n := strings.Count(printed, line); n != 1 {
+		t.Errorf("the failure is announced %d times, want once:\n%s", n, printed)
+	}
+	said, own := strings.Index(printed, line), strings.Index(printed, "error: b1 is refused")
+	if a1 := strings.Index(printed, "configmap/a1-config serverside-applied"); said < 0 || a1 < said || own < a1 {
+		t.Errorf("want the announcement, then a1's lines, then b1's:\n%s", printed)
+	}
+}
+
 // "Nothing was applied" is only true of the whole when one chart started.
 func TestChartLanesError_NothingAppliedOnlyForASingleChart(t *testing.T) {
 	charts := laneCharts("hub/a1", "daemon/b1")

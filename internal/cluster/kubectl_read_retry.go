@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -64,7 +63,8 @@ func kubectlRead(ctx context.Context, kctx string, args ...string) (stdout, stde
 			return out.Bytes(), errb.Bytes(), err
 		}
 		delay := time.Duration(attempt) * kubectlReadRetryDelay
-		fmt.Fprintf(os.Stderr, "kubectl %s: %s (attempt %d/%d); retrying in %s\n",
+		_, errOut := applyOutput(ctx)
+		fmt.Fprintf(errOut, "kubectl %s: %s (attempt %d/%d); retrying in %s\n",
 			args[0], firstLine(errb.String()), attempt, kubectlReadAttempts, delay)
 		select {
 		case <-ctx.Done():

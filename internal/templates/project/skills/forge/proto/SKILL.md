@@ -114,7 +114,7 @@ forge does not know is a **hard `buf generate` failure**, not a warning:
 | option | type | what it does |
 |---|---|---|
 | `auth_required` | bool | whether the caller must be authenticated (see below) |
-| `idempotent` | bool | marks the method safe to retry |
+| `idempotent` | bool | retry-safe (`testing/write-twice`) |
 | `idempotency_key` | bool | advisory marker for callers; forge does not enforce it |
 | `timeout` | Duration | per-method server timeout — `timeout: { seconds: 30 }` |
 | `errors` | repeated string | declared error codes, e.g. `errors: ["NotFound"]` |

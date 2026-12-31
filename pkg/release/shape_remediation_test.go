@@ -3,6 +3,8 @@ package release
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -139,5 +141,17 @@ func TestRemediationFeatureCoversTheseKeys(t *testing.T) {
 		if got := keys(typ); !slices.Equal(got, want) {
 			t.Errorf("%s has the keys\n%v\nand %s covers\n%v\nGive the new key a bundle feature of its own and withhold it in LimitShape from a reader that does not name it, then list it here", typ, got, BundleFeatureRemediation, want)
 		}
+	}
+}
+
+// A partial composition finds the policies' ConfigMaps by name: under another
+// name it would see none, and ignore a changed policy.
+func TestRemediationConfigMapNameAgreesWithKCL(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "kcl", "ml.k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `ML_REMEDIATION_CONFIG_MAP: str = "` + remediationConfigMap + `"`; !strings.Contains(string(src), want) {
+		t.Errorf("kcl/ml.k has no line %s", want)
 	}
 }

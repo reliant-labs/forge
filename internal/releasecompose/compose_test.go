@@ -234,53 +234,140 @@ func TestPartialCompositionOverABaseWithoutQuiet(t *testing.T) {
 }
 
 // A base sealed before the shape recorded remediation policies still composes
-// partially for an env that declares them; an edited or removed policy does
-// not, nor does a new one, whose ConfigMap is a new shared resource.
+// partially for an env that declares them and changed none. A change is
+// refused, naming its cluster, whether or not something is selected there: a
+// resource of an unselected cluster is carried from the base, so the shape
+// would name a policy that is not the one there.
 func TestPartialCompositionOverABaseWithoutRemediation(t *testing.T) {
-	policy := func(mode string) []mlremediate.Policy {
-		p := mlremediate.DefaultPolicy("cluster")
+	const own, other = "cluster", "other"
+	policies := func(cluster, mode string) []mlremediate.Policy {
+		if mode == "" {
+			return nil
+		}
+		p := mlremediate.DefaultPolicy(cluster)
 		p.Mode = mode
 		return []mlremediate.Policy{p}
 	}
-	configMap := func(s release.Snapshot) release.SnapshotResource {
-		spec := []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: forge-ml-remediation\n  namespace: app\n")
-		r := release.SnapshotResource{Key: release.ResourceKey{Cluster: "cluster", Kind: "ConfigMap", Namespace: "app", Name: "forge-ml-remediation"}, Spec: spec, Digest: release.SpecDigest(spec), Tree: "manifests/cluster/base/rollout", Phase: "rollout"}
-		for _, c := range s.Consumers {
-			r.Owners = append(r.Owners, c.Key)
+	// add puts the ConfigMap of ps into s, as the render does: none for "off".
+	add := func(s *release.Snapshot, ps []mlremediate.Policy) {
+		for _, p := range ps {
+			if p.Mode == mlremediate.ModeOff {
+				continue
+			}
+			doc, err := json.Marshal(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			spec, err := json.Marshal(map[string]any{
+				"apiVersion": "v1", "kind": "ConfigMap",
+				"metadata": map[string]any{"name": "forge-ml-remediation", "namespace": "app"},
+				"data":     map[string]string{"policy.json": string(doc)},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := release.SnapshotResource{Key: release.ResourceKey{Cluster: p.Cluster, Kind: "ConfigMap", Namespace: "app", Name: "forge-ml-remediation"}, Spec: spec, Digest: release.SpecDigest(spec), Tree: "manifests/" + p.Cluster + "/base/rollout", Phase: "rollout"}
+			for _, c := range s.Consumers {
+				if c.Key.Cluster == p.Cluster {
+					r.Owners = append(r.Owners, c.Key)
+				}
+			}
+			s.Resources = append(s.Resources, r)
 		}
-		return r
+	}
+	// twoClusters is the fixture with a build-only consumer on another cluster.
+	twoClusters := func(t *testing.T) release.Snapshot {
+		s := fixture(t)
+		key := release.ConsumerKey{Cluster: other, Workload: "trainer"}
+		s.Consumers = append(s.Consumers, release.Consumer{DependenciesDeclared: true, Key: key, Slots: []string{"build-only"}})
+		s.Selected, s.Closure = append(s.Selected, key), append(s.Closure, key)
+		s.Bindings = append(s.Bindings, release.ConsumerBinding{Consumer: key, Slot: "build-only", Artifact: s.Bindings[0].Artifact})
+		s.Decisions = append(s.Decisions, release.CompositionDecision{Consumer: key, Action: "build", Reason: "bootstrap"})
+		return s
+	}
+	const (
+		none      = ""
+		off       = mlremediate.ModeOff
+		recommend = mlremediate.ModeRecommend
+		act       = mlremediate.ModeAct
+	)
+	compose := func(t *testing.T, recorded bool, was, now []mlremediate.Policy) error {
+		t.Helper()
+		b := twoClusters(t)
+		c := candidate(t, b)
+		if recorded {
+			b.Declaration.Remediation = was
+		}
+		c.Declaration.Remediation = now
+		add(&b, was)
+		add(&c, now)
+		_, err := Compose(input(t, b, c, b.Consumers[1].Key))
+		return err
 	}
 	for _, tc := range []struct {
-		name            string
-		base, candidate []mlremediate.Policy
-		// inBase and inCandidate are whether each has the ConfigMap.
-		inBase, inCandidate bool
-		refused             bool
+		name string
+		// recorded is whether the base's shape has the key.
+		recorded        bool
+		base, candidate string
+		refused         bool
+		// why is in the refusal where the missing key was not ignored.
+		why string
 	}{
-		{"declared before the field", nil, policy(mlremediate.ModeRecommend), true, true, false},
-		{"off, declared before the field", nil, policy(mlremediate.ModeOff), false, false, false},
-		{"unchanged", policy(mlremediate.ModeRecommend), policy(mlremediate.ModeRecommend), true, true, false},
-		{"new", nil, policy(mlremediate.ModeRecommend), false, true, true},
-		{"edited", policy(mlremediate.ModeRecommend), policy(mlremediate.ModeAct), true, true, true},
-		{"removed", policy(mlremediate.ModeOff), nil, false, false, true},
+		{"unchanged", false, recommend, recommend, false, ""},
+		{"loosened", false, recommend, act, true, "changed"},
+		{"turned off", false, recommend, off, true, "is gone"},
+		{"new", false, none, recommend, true, "is new"},
+		{"new, off", false, none, off, false, ""},
+		{"recorded, unchanged", true, recommend, recommend, false, ""},
+		{"recorded, loosened", true, recommend, act, true, ""},
+		{"recorded, turned off", true, recommend, off, true, ""},
+		{"recorded, removed", true, recommend, none, true, ""},
+		{"recorded off, removed", true, off, none, true, ""},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			b := fixture(t)
-			c := candidate(t, b)
-			b.Declaration.Remediation, c.Declaration.Remediation = tc.base, tc.candidate
-			if tc.inBase {
-				b.Resources = append(b.Resources, configMap(b))
-			}
-			if tc.inCandidate {
-				c.Resources = append(c.Resources, configMap(c))
-			}
-			_, err := Compose(input(t, b, c, b.Consumers[1].Key))
-			switch {
-			case tc.refused && !errors.Is(err, release.ErrInvalid):
-				t.Fatalf("composed = %v, want a refusal", err)
-			case !tc.refused && err != nil:
-				t.Fatalf("refused: %v", err)
+		for _, cluster := range []string{own, other} {
+			t.Run(tc.name+", on "+cluster, func(t *testing.T) {
+				err := compose(t, tc.recorded, policies(cluster, tc.base), policies(cluster, tc.candidate))
+				switch {
+				case tc.refused && !errors.Is(err, release.ErrInvalid):
+					t.Fatalf("composed = %v, want a refusal", err)
+				case !tc.refused && err != nil:
+					t.Fatalf("refused: %v", err)
+				}
+				if want := "cluster " + cluster + ": app/forge-ml-remediation " + tc.why; tc.why != "" && !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal does not say %q: %v", want, err)
+				}
+			})
+		}
+	}
+
+	// One of two policies changed: the refusal names that cluster alone.
+	for changed, unchanged := range map[string]string{own: other, other: own} {
+		t.Run("two policies, loosened on "+changed, func(t *testing.T) {
+			was := append(policies(own, recommend), policies(other, recommend)...)
+			now := append(policies(changed, act), policies(unchanged, recommend)...)
+			err := compose(t, false, was, now)
+			if !errors.Is(err, release.ErrInvalid) || !strings.Contains(err.Error(), "cluster "+changed+": ") || strings.Contains(err.Error(), "cluster "+unchanged+": ") {
+				t.Errorf("composed = %v, want a refusal that names %s alone", err, changed)
 			}
 		})
 	}
+	t.Run("two policies, unchanged", func(t *testing.T) {
+		both := append(policies(own, recommend), policies(other, recommend)...)
+		if err := compose(t, false, both, both); err != nil {
+			t.Fatalf("refused: %v", err)
+		}
+	})
+
+	// Not covered, as before the key: with the key on neither side, a policy
+	// removed on a cluster with nothing selected composes, and that cluster
+	// keeps its ConfigMap. Where something is selected, the missing resource
+	// is refused.
+	t.Run("removed, recorded on neither side", func(t *testing.T) {
+		if err := compose(t, false, policies(other, recommend), nil); err != nil {
+			t.Errorf("on an unselected cluster: refused: %v", err)
+		}
+		if err := compose(t, false, policies(own, recommend), nil); !errors.Is(err, release.ErrInvalid) {
+			t.Errorf("on the selected cluster: composed = %v, want a refusal", err)
+		}
+	})
 }

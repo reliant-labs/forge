@@ -272,7 +272,20 @@ func runConfigProtoPackage(dir string, opts Options) (Report, error) {
 		return rep, err
 	}
 	for _, d := range stale {
-		rep.Rewrites = append(rep.Rewrites, d+"/: stale generated output of the old package removed (forge generate writes gen/"+layout.BufDir()+")")
+		// Named one by one: the marker allGenerated reads does not say the
+		// file is unedited, and buf's output carries no forge:hash to ask.
+		if err := filepath.WalkDir(filepath.Join(dir, filepath.FromSlash(d)), func(p string, e fs.DirEntry, err error) error {
+			if err != nil || e.IsDir() {
+				return err
+			}
+			rel, err := filepath.Rel(dir, p)
+			if err == nil {
+				rep.Rewrites = append(rep.Rewrites, filepath.ToSlash(rel)+": stale generated output of the old package removed (forge generate writes gen/"+layout.BufDir()+")")
+			}
+			return err
+		}); err != nil {
+			return rep, err
+		}
 	}
 
 	if write {

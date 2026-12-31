@@ -205,6 +205,7 @@ func ApplySecretWithoutReading(ctx context.Context, kctx, namespace, doc string)
 }
 
 func applySecretWithoutReading(ctx context.Context, run kubectlRun, namespace, doc string) error {
+	out, _ := applyOutput(ctx)
 	var obj map[string]any
 	if err := yaml.Unmarshal([]byte(doc), &obj); err != nil {
 		return fmt.Errorf("parse a Secret manifest: %w", err)
@@ -228,7 +229,7 @@ func applySecretWithoutReading(ctx context.Context, run kubectlRun, namespace, d
 	_, stderr, err := run(ctx, args, body)
 	switch {
 	case err == nil:
-		fmt.Printf("secret/%s created\n", name)
+		fmt.Fprintf(out, "secret/%s created\n", name)
 		return nil
 	case !strings.Contains(string(stderr), "(AlreadyExists)"):
 		return fmt.Errorf("create Secret %s: %w: %s", where, err, strings.TrimSpace(string(stderr)))
@@ -241,7 +242,7 @@ func applySecretWithoutReading(ctx context.Context, run kubectlRun, namespace, d
 			ErrSecretReadFenced, where, fieldOwnershipAnnotation, fieldOwnershipShared)
 	}
 	if len(data)+len(stringData) == 0 {
-		fmt.Printf("secret/%s unchanged (it exists, and the declaration carries no value)\n", name)
+		fmt.Fprintf(out, "secret/%s unchanged (it exists, and the declaration carries no value)\n", name)
 		return nil
 	}
 	if namespace == "" {
@@ -256,7 +257,7 @@ func applySecretWithoutReading(ctx context.Context, run kubectlRun, namespace, d
 		return fmt.Errorf("replace Secret %s (needs `update` on secrets; secret_checks = \"declared\" never patches one): %w: %s",
 			where, err, strings.TrimSpace(string(stderr)))
 	}
-	fmt.Printf("secret/%s replaced\n", name)
+	fmt.Fprintf(out, "secret/%s replaced\n", name)
 	return nil
 }
 

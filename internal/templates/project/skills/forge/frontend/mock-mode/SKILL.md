@@ -114,6 +114,15 @@ fixtures = forge.Fixtures { scenario = "shop" }   # read_only = True
 - A frontend whose `connect.ts` predates forge.Fixtures ignores the keys.
   Port the branch from a fresh scaffold, or read
   `window.__FORGE_CONFIG__.FIXTURES_SCENARIO` in your own transport layer.
+- A fixture session must not reach real services. `forge lint`
+  (`fixtures-live-origin`) reports each runtime config key of such a frontend
+  that still names a live host (an `API_URL` or `otel_endpoint` copied from
+  prod): set it in `runtime_config` to `""` or a `.invalid` host, or keep it
+  with a reason, `forge.Fixtures {scenario = "shop", allow_live =
+  [forge.LiveOriginExemption {key = "DOCS_URL", reason = "a link, never
+  fetched"}]}`. Loopback, `.invalid` and same-origin paths (`/_api`) are not
+  live. Build variables (`env_vars`) are not judged, except those forge
+  carries into the runtime config.
 - A bundle that must not contain the live app's code at all (no sign-in, no
   API client) is still a second build target: that is the escape hatch, not
   the default.
@@ -149,6 +158,7 @@ const transport = createFixtureTransport({
 
 - It is Connect's own `createRouterTransport`: requests and responses really serialize (a fixture that cannot travel fails here) and your interceptors (`interceptors: [...]`) run.
 - Dispatch: `readOnly` guard, then the method's route or scenario handler (latest layer wins; within one layer a route beats a scenario handler), then `defaults`, then `Unimplemented`. `readOnly` has no name heuristic: an unannotated read is refused, and the fix is the proto annotation.
+- To tell "nothing answers this method" from a handler's own `Unimplemented`, call `isUnanswered(err)` (from `/fixture-transport` or `/mock-transport`), never match the message. It reads the error metadata `forge-fixture: unanswered` and looks through `cause`. It needs a web-runtime newer than 0.14.12.
 - In the project's tests, `expect(await checkFixturePack(shopPack, { services: [TraceService] })).toEqual([])` calls every handler once and names the method of each output with a misspelled field, a wrong value type, another message type or a failed serialization, plus every `data` entry that does not decode.
 - The signed-in user of such a bundle is a **fixed session**, not your auth module: mount `<SessionProvider auth={fixedSession(APP_USER)}>` from `@reliantlabs/forge-web-runtime/session` (react is its only import), with `APP_USER` the same user the pack's current-user rpc answers, so the shell and the data agree. Signed in, never loading, `getToken` resolves null. Depth: `frontend-runtime/shell`.
 

@@ -59,6 +59,33 @@ func TestPGORefresh_OnlyWhereAHostedEnvBuildsAGoBinary(t *testing.T) {
 	}
 }
 
+// proto-breaking.yml asks the last hosted env that serves the project's rpcs
+// whether a removed one is still called. PGO has no say in it: turning it off
+// takes pgo-refresh.yml away and leaves the check.
+func TestProtoBreaking_AsksTheEnvThatServesRPCs(t *testing.T) {
+	root := t.TempDir()
+	writeEnvMain(t, root, "dev", "staging", "prod")
+	cfg := serviceCfg()
+	cfg.ForgeVersion = "v1.65.0"
+	for name, tc := range map[string]struct {
+		in   CIInputs
+		want string
+	}{
+		"no hosted env":                    {CIInputs{}, ""},
+		"hosted, serves no rpc":            {CIInputs{HostedEnvs: []string{"prod"}}, ""},
+		"both serve: the last in the path": {CIInputs{HostedEnvs: []string{"prod", "staging"}, RPCEnvs: []string{"prod", "staging"}}, "prod"},
+		"PGO only in staging":              {CIInputs{HostedEnvs: []string{"prod", "staging"}, RPCEnvs: []string{"prod", "staging"}, PGOEnvs: []string{"staging"}}, "prod"},
+		"PGO off everywhere":               {CIInputs{HostedEnvs: []string{"prod"}, RPCEnvs: []string{"prod"}}, "prod"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, ok := ciFile(CIWorkflowsFor(root, cfg, tc.in), ".github/workflows/proto-breaking.yml").(templates.CIWorkflowData)
+			if !ok || data.RPCCallsEnv != tc.want || data.ForgeVersion != cfg.ForgeVersion {
+				t.Errorf("proto-breaking.yml (planned %v) asks %q with forge %q, want %q with %q", ok, data.RPCCallsEnv, data.ForgeVersion, tc.want, cfg.ForgeVersion)
+			}
+		})
+	}
+}
+
 // A project that already keeps its profiles current is not given a second
 // weekly job: control-plane runs it as a Reliant workflow named pgo-refresh
 // (which calls a script), others in a workflow of their own that runs `forge

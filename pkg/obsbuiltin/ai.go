@@ -71,7 +71,7 @@ var (
 	// without one).
 	aiSpan = "(" + aiOp + " != '' OR " + attr(genai.AttrNodeID) + " != '' OR " + attr(genai.AttrRunID) + " != '')"
 	// aiCall is a model call, counted once.
-	aiCall = genaisql.CountedCall("otel_traces", aiParentScope)
+	aiCall = genaisql.CountedCall("otel_traces", aiParentScope, "ResourceAttributes['reliant.env.id']")
 	// aiTool is a tool call; aiAgent an agent turn; aiWorkflow a workflow
 	// segment.
 	aiTool     = aiOp + " = " + lit(genai.OpExecuteTool)

@@ -11,7 +11,7 @@
 // Deps are its services, resolved by type — so a root that never reaches a
 // route set never constructs its services.
 //
-// PER-SERVICE OPTIONS. MountOptions has one field per service: the
+// PER-SERVICE OPTIONS. {{.OptionsType}} has one field per service: the
 // mountkit.Options that service's mount gets on top of the listener's chain —
 {{- if connectV2 .}}
 // mountkit.WithInterceptorsV2(...) (run AFTER the chain, so the chain's
@@ -19,7 +19,7 @@
 // mountkit.WithHTTPStack(...). Set them in compose.go, where the route set is
 // constructed:
 //
-//	return NewUserRoutes(UserRoutesDeps{…, Options: MountOptions{Alpha: []mountkit.Option{mountkit.WithInterceptorsV2(wake)}}})
+//	return NewUserRoutes(UserRoutesDeps{…, Options: {{.OptionsType}}{Alpha: []mountkit.Option{mountkit.WithInterceptorsV2(wake)}}})
 //
 // One service's payload caps and compression go here too. A mount's connecthttp
 // options apply after the chain's and the last one wins, so
@@ -33,12 +33,12 @@
 // interceptors wrap them) and/or mountkit.WithHTTPStack(...). Set them in
 // compose.go, where the route set is constructed:
 //
-//	return NewUserRoutes(UserRoutesDeps{…, Options: MountOptions{Alpha: []mountkit.Option{mountkit.WithHandlerOptions(wake)}}})
+//	return NewUserRoutes(UserRoutesDeps{…, Options: {{.OptionsType}}{Alpha: []mountkit.Option{mountkit.WithHandlerOptions(wake)}}})
 //
 {{- end}}
 {{- if connectV2 .}}
 // The Mount<Svc> methods are the same per-service mounts, for a route set of
-// your own (serverkit.RoutesFuncV2). Inventory is data only, for introspection.
+// your own (serverkit.RoutesFuncV2).{{if not .Mixed}} Inventory is data only, for introspection.{{end}}
 //
 // connect-go v2: a mount registers its service on a *mountkit.MuxV2, which
 // owns the connect.Server(s) — the listener's chain is per server, so a
@@ -47,19 +47,31 @@
 package app
 
 import (
+{{- if .Audiences}}
 	"fmt"
+{{- end}}
+{{- if or .Services .Audiences}}
 	"log/slog"
+{{- end}}
+{{- if .Audiences}}
 	"strings"
+{{- end}}
 {{- else}}
 // The Mount<Svc> methods are the same per-service mounts, for a route set of
-// your own (serverkit.RoutesFunc). Inventory is data only, for introspection.
+// your own (serverkit.RoutesFunc).{{if not .Mixed}} Inventory is data only, for introspection.{{end}}
 package app
 
 import (
+{{- if .Audiences}}
 	"fmt"
+{{- end}}
+{{- if or .Services .Audiences}}
 	"log/slog"
 	"net/http"
+{{- end}}
+{{- if .Audiences}}
 	"strings"
+{{- end}}
 
 	"connectrpc.com/connect"
 {{- end}}
@@ -67,9 +79,11 @@ import (
 	"github.com/reliant-labs/forge/pkg/authn"
 	fmw "github.com/reliant-labs/forge/pkg/middleware"
 	"github.com/reliant-labs/forge/pkg/mountkit"
+{{- if not .Mixed}}
 	// Aliased: a user service named `inventory` would otherwise bind the
 	// same identifier as this package and the file would not compile.
 	mountinv "github.com/reliant-labs/forge/pkg/mountkit/inventory"
+{{- end}}
 
 {{- range .ConnectImports}}
 	"{{.}}"
@@ -89,10 +103,10 @@ var (
 	_ = mountkit.Resolve{{if connectV2 .}}V2{{end}}
 )
 
-// MountOptions is per-service mount configuration: one field per service,
+// {{.OptionsType}} is per-service mount configuration: one field per service,
 // holding the options that service's mount gets on top of the listener's
 // chain. The zero value is none.
-type MountOptions struct {
+type {{.OptionsType}} struct {
 {{- range .Services}}
 	{{.FieldName}} []mountkit.Option
 {{- end}}
@@ -104,7 +118,7 @@ type MountOptions struct {
 // m: its Connect handlers are served behind m's interceptors (the listener's
 // chain) followed by those in o.{{.FieldName}}, its HTTP routes behind
 // o.{{.FieldName}}'s HTTP stack, else the default. Returns its proto service name.
-func (o MountOptions) Mount{{.FieldName}}(m *mountkit.MuxV2, svc {{.Type}}, logger *slog.Logger) []string {
+func (o {{$.OptionsType}}) Mount{{.FieldName}}(m *mountkit.MuxV2, svc {{.Type}}, logger *slog.Logger) []string {
 	r := mountkit.ResolveV2(fmw.HTTPStack(logger, authn.ClaimsFromContext), o.{{.FieldName}}...)
 	m.Register(svc.{{if .MountMethod}}{{.MountMethod}}{{else}}RegisterV2{{end}}, o.{{.FieldName}}...)
 	svc.RegisterHTTP(m.Mux(), r.HTTPStack)
@@ -118,7 +132,7 @@ func (o MountOptions) Mount{{.FieldName}}(m *mountkit.MuxV2, svc {{.Type}}, logg
 // mux: its Connect handler gets opts (the listener's chain) followed by the
 // handler options in o.{{.FieldName}}, its HTTP routes o.{{.FieldName}}'s HTTP
 // stack, else the default. Returns its proto service name.
-func (o MountOptions) Mount{{.FieldName}}(mux *http.ServeMux, svc {{.Type}}, logger *slog.Logger, opts ...connect.HandlerOption) []string {
+func (o {{$.OptionsType}}) Mount{{.FieldName}}(mux *http.ServeMux, svc {{.Type}}, logger *slog.Logger, opts ...connect.HandlerOption) []string {
 	m := mountkit.Resolve(opts, fmw.HTTPStack(logger, authn.ClaimsFromContext), o.{{.FieldName}}...)
 	svc.{{if .MountMethod}}{{.MountMethod}}{{else}}Register{{end}}(mux, m.HandlerOptions...)
 	svc.RegisterHTTP(mux, m.HTTPStack)
@@ -143,7 +157,7 @@ type {{.Name}}Deps struct {
 	Logger *slog.Logger
 	// Options are each service's mount options on top of the listener's
 	// chain. The zero value is none.
-	Options MountOptions
+	Options {{$.OptionsType}}
 }
 
 // New{{.Name}} builds the route set; every service is required.
@@ -197,6 +211,7 @@ func (r *{{.Name}}) Register(mux *http.ServeMux, opts ...connect.HandlerOption) 
 }
 {{- end}}
 {{end}}
+{{- if not .Mixed}}
 // Inventory is the project's mountable service inventory. DATA-ONLY:
 // introspection reads it; the run path never does.
 var Inventory = []mountinv.ComponentInfo{
@@ -210,3 +225,4 @@ var Inventory = []mountinv.ComponentInfo{
 	},
 {{- end}}
 }
+{{- end}}

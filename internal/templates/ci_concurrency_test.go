@@ -160,6 +160,7 @@ func TestCIWorkflows_CancelInProgressOnlyOnPullRequests(t *testing.T) {
 		{"build-images.yml", "build-images.yml.tmpl", BuildImagesWorkflowData{ProjectName: "demo", BuildEnv: "staging", VulnDocker: true}, true},
 		{"build-images.yml (hosted)", "build-images.yml.tmpl", BuildImagesWorkflowData{ProjectName: "demo", BuildEnv: "staging", Hosted: true}, true},
 		{"proto-breaking.yml", "proto-breaking.yml.tmpl", CIWorkflowData{ProjectName: "demo", PermContents: "read"}, true},
+		{"proto-breaking.yml (removed rpcs)", "proto-breaking.yml.tmpl", removedRPCsData(), true},
 		{"deploy.yml", "deploy.yml.tmpl", DeployWorkflowData{
 			ProjectName:  "demo",
 			Environments: []DeployEnv{{Name: "staging", Auto: true}, {Name: "prod", Protection: true}},

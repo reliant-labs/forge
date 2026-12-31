@@ -46,8 +46,9 @@ import (
 // composition (`type Infra struct` or `func NewComponents`) in an owned file.
 //
 // A legacy project that adopts roots one at a time (CompositionMixed) is not
-// in graph mode: everything that asks this keeps the legacy behaviour, and
-// only the composition step adds the adopted roots' graph beside it.
+// in graph mode: everything that asks this keeps the legacy behaviour. What
+// describes the roots themselves, and so covers adopted ones too, asks
+// HasGraphRoots.
 func GraphComposition(projectDir string) bool {
 	return !hasLegacyComposition(projectDir)
 }
@@ -98,6 +99,13 @@ func ProjectComposition(projectDir string) CompositionMode {
 		}
 	}
 	return CompositionLegacy
+}
+
+// HasGraphRoots reports whether the project runs any process from a root of
+// the composition graph: a graph-mode project, or a legacy one with adopted
+// roots. Those are the processes ROOTS and roots_gen.go describe.
+func HasGraphRoots(projectDir string) bool {
+	return ProjectComposition(projectDir) != CompositionLegacy
 }
 
 // hasLegacyComposition reports whether an owned internal/app file declares

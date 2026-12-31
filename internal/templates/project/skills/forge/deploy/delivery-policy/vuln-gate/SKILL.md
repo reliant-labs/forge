@@ -42,7 +42,9 @@ gate that blocks nothing is refused.
   has no `delivery_policy`), and Reliant Cloud judges its `vuln_gate` and
   `provenance_sbom` as `audit`. So a `delivery_policy` that only spells out their
   `enforce` refuses nothing there. A policy with any non-default value records
-  them too, at `enforce` unless declared otherwise.
+  them too, at `enforce` unless declared otherwise. `forge env render`,
+  `forge env deploy` and `forge lint` (`forge-delivery-policy-not-recorded`) warn
+  about a block that is not recorded.
 - A release cut by a forge older than v1.10.0 is never refused for lacking an SBOM.
 
 **Warn first.** Both are graded through the lint rollout rows `vuln-gate` and
@@ -56,6 +58,13 @@ fetches: `migrations/v1.14.0/vuln-gate-default`, `vuln`.
 **Getting past it.** Fix the advisory (`forge vuln patch`), accept it with `forge vuln
 exempt prod CVE-2026-0001 --reason "..." --expires 2026-12-31`, or for one promotion
 pass `--override-vuln-gate "<why>"` to `forge env deploy`, which records who and why.
+
+**Going back to a release that already ran.** A control plane can let it in over a
+check that would refuse it as a new release, and records what the check found. When
+it found no answer (never scanned, say), its gate is `skipped`: `forge ci run
+<run-id>` still passes with exit 0, and names it (`Verdict: PASSED, 1 check not
+determined`; `undetermined` in `--json`). `forge ci run <run-id> --strict` exits 1
+on such a run.
 
 ## Next
 

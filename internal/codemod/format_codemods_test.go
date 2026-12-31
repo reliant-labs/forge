@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -42,7 +43,11 @@ func retargetModule(t *testing.T, dir, old, new string) {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(p, []byte(strings.ReplaceAll(string(b), old, new)), 0o644)
+		out := []byte(strings.ReplaceAll(string(b), old, new))
+		if checksums.Verify(b) == checksums.Pristine {
+			out, _ = checksums.Stamp(filepath.Base(p), out) // still forge's render
+		}
+		return os.WriteFile(p, out, 0o644)
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -89,15 +89,18 @@ func GenerateConfigNativeShared(fields []ConfigField, projectName, projectDir, k
 }
 
 // GenerateConfigNativeSharedRoots is GenerateConfigNativeShared for a
-// composition-graph project: the module also carries ROOTS and the lambdas
-// that bind a workload to a root (RootsKCL). nil roots is the plain module,
-// or, in a graph-mode project, the default `server` root.
+// project with roots on the composition graph, adopted ones included: the
+// module also carries ROOTS and the lambdas that bind a workload to a root
+// (RootsKCL). nil roots is the plain module, or, in a graph-mode project, the
+// default `server` root.
 func GenerateConfigNativeSharedRoots(fields []ConfigField, roots []GraphRoot, projectName, projectDir, kclDirAbs string, cs *checksums.FileChecksums) error {
 	body, err := GenerateConfigKCL(fields, projectName)
 	if err != nil {
 		return fmt.Errorf("generate config module: %w", err)
 	}
-	if roots != nil || GraphComposition(projectDir) {
+	if reason := adoptedRootsUnread(projectDir, roots); reason != "" {
+		body += RootsUnavailableKCL(reason)
+	} else if roots != nil || GraphComposition(projectDir) {
 		// A root whose reach generate could not read (no config proto on
 		// disk to read it against) reaches the whole AppConfig, as the
 		// default `server` does.
@@ -105,6 +108,17 @@ func GenerateConfigNativeSharedRoots(fields []ConfigField, roots []GraphRoot, pr
 		body += graphRootsKCL(roots, appConfigRootsEnv, DefaultServerRoot(fields), fill)
 	}
 	return writeConfigNativeShared(body, projectDir, kclDirAbs, cs)
+}
+
+// adoptedRootsUnread is why a legacy project's adopted roots have no ROOTS
+// entry: generate did not read their graph. In graph mode nil roots is the
+// default `server`; beside a legacy composition the server is no root, so
+// nothing stands in for the ones that are.
+func adoptedRootsUnread(projectDir string, roots []GraphRoot) string {
+	if roots != nil || ProjectComposition(projectDir) != CompositionMixed {
+		return ""
+	}
+	return "forge generate could not read the graph of the adopted roots (//forge:root … adopt in internal/app): run a full `forge generate`, which says why"
 }
 
 // GenerateConfigNativeSharedPerBinary is the per-binary form of
@@ -120,7 +134,8 @@ func GenerateConfigNativeSharedPerBinary(rootFields []ConfigField, perBinary []B
 }
 
 // GenerateConfigNativeSharedPerBinaryRoots is GenerateConfigNativeSharedPerBinary
-// for a composition-graph project: the module also carries ROOTS, each root's
+// for a project with roots on the composition graph, adopted ones included:
+// the module also carries ROOTS, each root's
 // env the leaves it reaches across every config its process loads, projected
 // through the primary binary's env map (perBinaryRootsEnv). nil roots is the
 // default `server` root, as GenerateConfigNativeSharedRoots has it.
@@ -129,8 +144,11 @@ func GenerateConfigNativeSharedPerBinaryRoots(rootFields []ConfigField, perBinar
 	if err != nil {
 		return fmt.Errorf("generate per-binary config module: %w", err)
 	}
-	if GraphComposition(projectDir) {
+	if HasGraphRoots(projectDir) {
 		p := perBinaryRootsEnv(projectDir, rootFields, perBinary)
+		if p.unavailable == "" {
+			p.unavailable = adoptedRootsUnread(projectDir, roots)
+		}
 		if p.unavailable != "" {
 			body += RootsUnavailableKCL(p.unavailable)
 		} else {

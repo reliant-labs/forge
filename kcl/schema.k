@@ -6053,6 +6053,16 @@ schema BrowserTelemetry:
         not service_name or regex.match(service_name, "^[A-Za-z0-9][A-Za-z0-9._-]*$"), \
             "BrowserTelemetry.service_name must be a service name: letters, digits, '.', '_' and '-', starting with a letter or digit"
 
+schema LiveOriginExemption:
+    """One runtime config key that may name a live origin on a frontend
+    serving fixtures (Fixtures.allow_live), with its reason."""
+    key: str
+    reason: str
+
+    check:
+        key.strip() != "", "LiveOriginExemption.key names a runtime config key: it cannot be blank"
+        reason.strip() != "", "LiveOriginExemption '${key}' needs a reason: why the fixture session may reach it"
+
 schema Fixtures:
     """The fixture dataset a frontend serves in THIS environment instead of its
     backend: every RPC is answered in the browser by the frontend's mock
@@ -6086,6 +6096,10 @@ schema Fixtures:
     Not a mode: the build-time `mock_api` (FrontendConfig.mock, or MOCK_API
     in deploy/kcl/<env>/config.k) stays the development switch, and the
     two are not combined on one frontend.
+
+    The fixture session must not reach real services, so `forge lint`
+    (fixtures-live-origin) reports a live origin left in the frontend's
+    runtime config; see allow_live.
     """
     # The scenario that answers: the `name` of a scenario under the
     # frontend's src/mocks/scenarios/ (`forge scaffold scenario <name>`).
@@ -6098,8 +6112,20 @@ schema Fixtures:
     # default, so a fixture env fails closed; set False only for a sandbox
     # whose writes may land in the browser's in-memory fixture store.
     read_only: bool = True
+    # Runtime config keys that may keep naming a live origin while this
+    # frontend serves fixtures, each with why. Without an entry, `forge lint`
+    # (fixtures-live-origin) reports a URL the fixture session's requests or
+    # telemetry could reach: any host but a .invalid or loopback one. A
+    # named API (Frontend.apis) is the key "apis.<name>".
+    #
+    #     fixtures = forge.Fixtures {scenario = "shop", allow_live = [
+    #         forge.LiveOriginExemption {key = "DOCS_URL", reason = "a link, never fetched"}
+    #     ]}
+    allow_live: [LiveOriginExemption] = []
 
     check:
+        len(allow_live) == len({a.key: True for a in allow_live}), \
+            "Fixtures.allow_live names a key twice: each key needs one entry"
         regex.match(scenario, "^[a-z][a-z0-9]*(-[a-z0-9]+)*$") and len(scenario) <= 64, \
             "Fixtures.scenario '${scenario}' must be a scenario name: lowercase kebab-case starting with a letter (e.g. \"shop\", \"empty-account\"), at most 64 characters, the name `forge scaffold scenario <name>` gives src/mocks/scenarios/<name>.ts"
 
@@ -8343,9 +8369,11 @@ schema Control:
         provenance_sbom = forge.Control {mode = "enforce"}
 
     `off` does nothing. `audit` records and alerts, and never blocks.
-    `enforce` blocks. `mode` has no default here: a bare `forge.Control {}`
-    would hide which of the three the author meant. `forge.DeliveryPolicy`
-    holds the default for each control it names.
+    `enforce` blocks, except for `admission_verify` and `signed_promotions`:
+    those two are recorded, not enforced yet, and block no promotion in any
+    mode. `mode` has no default here: a bare `forge.Control {}` would hide
+    which of the three the author meant. `forge.DeliveryPolicy` holds the
+    default for each control it names.
     """
     mode: ControlMode
 

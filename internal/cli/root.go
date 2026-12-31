@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -91,13 +92,27 @@ func forgeExecCommand() ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve executable path: %w", err)
 	}
+	return append([]string{exePath}, forgeRoute(exePath)...), nil
+}
+
+// forgeRoute is the subcommand route from this program, at exe, to forge's
+// root: none for a standalone forge, `forge` for one mounted in a host. Never
+// read it from Name(): a host that hands over to the pinned forge calls that
+// standalone binary `reliant forge`.
+func forgeRoute(exe string) []string {
 	if tokens, ok := cmdutil.CmdRouteTokens(); ok {
-		return append([]string{exePath}, tokens...), nil
+		return tokens
 	}
-	if filepath.Base(exePath) == "forge" {
-		return []string{exePath}, nil
+	if standaloneForge(exe) {
+		return nil
 	}
-	return []string{exePath, "forge"}, nil
+	return []string{"forge"}
+}
+
+// standaloneForge reports whether bin is named as the plain forge, which has
+// no `forge` subcommand.
+func standaloneForge(bin string) bool {
+	return strings.TrimSuffix(filepath.Base(bin), ".exe") == "forge"
 }
 
 // testBinaryServesForge is set by a test binary whose TestMain dispatches

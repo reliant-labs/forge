@@ -56,7 +56,7 @@ func eitherAttr(key, fallback string) string {
 // traces on every row. version, when set, keeps only that service.version's
 // calls.
 func aiCostSQL(version string) (string, error) {
-	where := aiSQLRange + " AND " + aiSQLEnvScope + " AND " + genaisql.CountedCall("otel_traces", aiSQLParentRange+" AND "+aiSQLEnvScope)
+	where := aiSQLRange + " AND " + aiSQLEnvScope + " AND " + genaisql.CountedCall("otel_traces", aiSQLParentRange+" AND "+aiSQLEnvScope, "ResourceAttributes['reliant.env.id']")
 	if version != "" {
 		if !aiVersionRE.MatchString(version) {
 			return "", Wrong("release version %q is not a plain version string; its AI cost cannot be scoped to it", version)

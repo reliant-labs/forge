@@ -75,10 +75,11 @@ func DeclareListReleasesLimit(client any) {
 }
 
 type wireGate struct {
-	Name    string `json:"name"`
-	Status  string `json:"status"`
-	URL     string `json:"url"`
-	Summary string `json:"summary"`
+	Name    string         `json:"name"`
+	Status  string         `json:"status"`
+	URL     string         `json:"url"`
+	Summary string         `json:"summary"`
+	Details map[string]any `json:"details"`
 }
 
 type wirePromotion struct {
@@ -94,6 +95,7 @@ type wirePromotion struct {
 	Note                string     `json:"note"`
 	SupersededInFlight  bool       `json:"supersededInFlight"`
 	RecordOnly          bool       `json:"recordOnly"`
+	ImportedFrom        string     `json:"importedFrom"`
 	CreatedAt           time.Time  `json:"createdAt"`
 	Run                 *struct {
 		URL      string `json:"url"`
@@ -277,6 +279,52 @@ func (c Cloud) LoadLive(ctx context.Context, env string, at time.Time) (Data, er
 	return d, nil
 }
 
+// FirstDeploy is when env was first deployed, for a caller that only cares
+// whether that was after a moment: zero when a promotion was made by then, and
+// when the ledger does not prove it. It does not when it is empty, and when
+// its oldest row is a record of what something else deployed (record-only, or
+// imported from a file), which may have been running before.
+//
+// The answer is about what the control plane ran. An env whose workloads
+// something else runs may have been live before its first promotion.
+func FirstDeploy(ctx context.Context, c Cloud, env string, after time.Time) (time.Time, error) {
+	id, err := c.envID(ctx, env)
+	if err != nil || id == "" {
+		return time.Time{}, err
+	}
+	var oldest wirePromotion
+	for before, read := "", 0; ; {
+		req := map[string]any{"environmentId": id, "limit": pageLimit}
+		if before != "" {
+			req["beforePromotionId"] = before
+		}
+		var resp struct {
+			Promotions []wirePromotion `json:"promotions"`
+			Next       string          `json:"nextBeforePromotionId"`
+		}
+		if err := c.Client.Call(ctx, procListPromotions, req, &resp); err != nil {
+			return time.Time{}, fmt.Errorf("list promotions of %s: %w", env, err)
+		}
+		for _, p := range resp.Promotions {
+			if !p.CreatedAt.After(after) {
+				return time.Time{}, nil
+			}
+			oldest = p
+		}
+		if resp.Next == "" {
+			break
+		}
+		if read += len(resp.Promotions); read >= maxPromotions || len(resp.Promotions) == 0 {
+			return time.Time{}, nil // the rest of the history was not read
+		}
+		before = resp.Next
+	}
+	if oldest.RecordOnly || oldest.ImportedFrom != "" {
+		return time.Time{}, nil
+	}
+	return oldest.CreatedAt, nil
+}
+
 // attempts adds the environment's newest deploy outcomes to d. Unreadable, they
 // cost the rollouts, not the timeline.
 func (c Cloud) attempts(ctx context.Context, envID string, d *Data) {
@@ -420,7 +468,7 @@ func gatesFromWire(ws []wireGate) []release.Gate {
 	var out []release.Gate
 	for _, w := range ws {
 		status, raw := release.GateStatusFromStored(w.Status)
-		out = append(out, release.Gate{Name: w.Name, Status: status, RawStatus: raw, URL: w.URL, Summary: w.Summary})
+		out = append(out, release.Gate{Name: w.Name, Status: status, RawStatus: raw, URL: w.URL, Summary: w.Summary, Details: w.Details})
 	}
 	return out
 }

@@ -5,7 +5,7 @@ FROM otel_traces
 WHERE Timestamp >= now() - INTERVAL 60 MINUTE - INTERVAL 24 HOUR
   AND ResourceAttributes['deployment.environment.name'] = 'dev'
   AND mapContains(SpanAttributes, 'gen_ai.operation.name')
-  AND (SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND cityHash64(TraceId, ParentSpanId) NOT IN (SELECT cityHash64(TraceId, SpanId) FROM otel_traces WHERE Timestamp >= now() - INTERVAL 60 MINUTE - INTERVAL 24 HOUR - INTERVAL 1 HOUR
+  AND (SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND cityHash64(ResourceAttributes['deployment.environment.name'], TraceId, ParentSpanId) NOT IN (SELECT cityHash64(ResourceAttributes['deployment.environment.name'], TraceId, SpanId) FROM otel_traces WHERE Timestamp >= now() - INTERVAL 60 MINUTE - INTERVAL 24 HOUR - INTERVAL 1 HOUR
   AND ResourceAttributes['deployment.environment.name'] = 'dev'
   AND mapContains(SpanAttributes, 'gen_ai.operation.name') AND mapContains(SpanAttributes, 'gen_ai.operation.name') AND SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND (toUInt64OrZero(SpanAttributes['gen_ai.usage.input_tokens']) + toUInt64OrZero(SpanAttributes['gen_ai.usage.output_tokens']) > 0 OR (StatusCode IN ('Error', 'STATUS_CODE_ERROR') AND SpanAttributes['error.type'] != 'canceled'))))
 GROUP BY ServiceName
@@ -19,7 +19,7 @@ FROM otel_traces
 WHERE Timestamp >= now() - INTERVAL 15 MINUTE
   AND ResourceAttributes['deployment.environment.name'] = 'dev'
   AND mapContains(SpanAttributes, 'gen_ai.operation.name')
-  AND ((SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND cityHash64(TraceId, ParentSpanId) NOT IN (SELECT cityHash64(TraceId, SpanId) FROM otel_traces WHERE Timestamp >= now() - INTERVAL 15 MINUTE - INTERVAL 1 HOUR
+  AND ((SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND cityHash64(ResourceAttributes['deployment.environment.name'], TraceId, ParentSpanId) NOT IN (SELECT cityHash64(ResourceAttributes['deployment.environment.name'], TraceId, SpanId) FROM otel_traces WHERE Timestamp >= now() - INTERVAL 15 MINUTE - INTERVAL 1 HOUR
   AND ResourceAttributes['deployment.environment.name'] = 'dev'
   AND mapContains(SpanAttributes, 'gen_ai.operation.name') AND mapContains(SpanAttributes, 'gen_ai.operation.name') AND SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND (toUInt64OrZero(SpanAttributes['gen_ai.usage.input_tokens']) + toUInt64OrZero(SpanAttributes['gen_ai.usage.output_tokens']) > 0 OR (StatusCode IN ('Error', 'STATUS_CODE_ERROR') AND SpanAttributes['error.type'] != 'canceled')))) OR SpanAttributes['gen_ai.operation.name'] = 'execute_tool')
 GROUP BY ServiceName
@@ -33,7 +33,7 @@ FROM otel_traces
 WHERE Timestamp >= now() - INTERVAL 15 MINUTE - INTERVAL 120 MINUTE
   AND ResourceAttributes['deployment.environment.name'] = 'dev'
   AND mapContains(SpanAttributes, 'gen_ai.operation.name')
-  AND (SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND cityHash64(TraceId, ParentSpanId) NOT IN (SELECT cityHash64(TraceId, SpanId) FROM otel_traces WHERE Timestamp >= now() - INTERVAL 15 MINUTE - INTERVAL 120 MINUTE - INTERVAL 1 HOUR
+  AND (SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND cityHash64(ResourceAttributes['deployment.environment.name'], TraceId, ParentSpanId) NOT IN (SELECT cityHash64(ResourceAttributes['deployment.environment.name'], TraceId, SpanId) FROM otel_traces WHERE Timestamp >= now() - INTERVAL 15 MINUTE - INTERVAL 120 MINUTE - INTERVAL 1 HOUR
   AND ResourceAttributes['deployment.environment.name'] = 'dev'
   AND mapContains(SpanAttributes, 'gen_ai.operation.name') AND mapContains(SpanAttributes, 'gen_ai.operation.name') AND SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND (toUInt64OrZero(SpanAttributes['gen_ai.usage.input_tokens']) + toUInt64OrZero(SpanAttributes['gen_ai.usage.output_tokens']) > 0 OR (StatusCode IN ('Error', 'STATUS_CODE_ERROR') AND SpanAttributes['error.type'] != 'canceled'))))
 GROUP BY ServiceName

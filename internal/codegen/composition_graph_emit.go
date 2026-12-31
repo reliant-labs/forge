@@ -183,6 +183,20 @@ type routesGenView struct {
 	// the project's go.mod selects it (internal/connectmajor). False, the zero
 	// value, keeps every v1 render byte for byte.
 	ConnectV2 bool
+	// Mixed renders the file beside a legacy composition, whose mount
+	// surface (mounts_services_gen.go) already declares Inventory and
+	// MountOptions: the first is left out, the second is OptionsType's.
+	Mixed bool
+	// KeepOptions retains the options declaration even without routes or mounts.
+	KeepOptions bool
+}
+
+// OptionsType is the per-service mount options type routes_gen.go declares.
+func (v routesGenView) OptionsType() string {
+	if v.Mixed {
+		return "RouteOptions"
+	}
+	return "MountOptions"
 }
 
 // GenerateGraph emits the composition graph for a project in graph mode
@@ -204,6 +218,11 @@ func GenerateGraph(in GraphGenInput) error {
 	}
 	for _, w := range staleGraphMethods(m.compose, m.byName) {
 		fmt.Fprintf(in.warnings(), "  ⚠️  %s\n", w)
+	}
+	if in.Mixed {
+		for _, w := range m.unreachedMethodWarnings() {
+			fmt.Fprintf(in.warnings(), "  ⚠️  %s\n", w)
+		}
 	}
 	for _, w := range unresolvedGraphHelperWarnings(in.composeRel(), m.compose, m.built()) {
 		fmt.Fprintf(in.warnings(), "  ⚠️  %s\n", w)
@@ -232,7 +251,13 @@ func GenerateGraph(in GraphGenInput) error {
 	if err != nil {
 		return err
 	}
-	routesSrc, err := renderGoTemplate("routes_gen.go.tmpl", m.routesView)
+	routesView := m.routesView
+	if in.Mixed {
+		if routesView, err = m.mixedRoutes(in.ProjectDir); err != nil {
+			return err
+		}
+	}
+	routesSrc, err := renderGoTemplate("routes_gen.go.tmpl", routesView)
 	if err != nil {
 		return err
 	}
@@ -245,7 +270,11 @@ func GenerateGraph(in GraphGenInput) error {
 	if err := writeForgeOwned(in.ProjectDir, filepath.Join("internal", "app", "graph_gen.go"), graphSrc, in.Checksums); err != nil {
 		return fmt.Errorf("write internal/app/graph_gen.go: %w", err)
 	}
-	if err := writeForgeOwned(in.ProjectDir, filepath.Join("internal", "app", "routes_gen.go"), routesSrc, in.Checksums); err != nil {
+	routesRel := filepath.Join("internal", "app", "routes_gen.go")
+	if len(routesView.Services)+len(routesView.Audiences) == 0 && !routesView.KeepOptions {
+		// Adopted roots that serve nothing and no owned options need no file.
+		RetireGenerated(in.ProjectDir, routesRel, in.Checksums)
+	} else if err := writeForgeOwned(in.ProjectDir, routesRel, routesSrc, in.Checksums); err != nil {
 		return fmt.Errorf("write internal/app/routes_gen.go: %w", err)
 	}
 	if !m.disowned && m.compose != m.existing {
@@ -277,6 +306,8 @@ type graphModel struct {
 	compNode map[string]*graphNode // component FieldName → node
 	u        *graphUniverse
 
+	// composeFile is the constructor file, project-relative.
+	composeFile string
 	// existing is compose.go on disk, compose the reconciled file.
 	existing, compose string
 	disowned          bool
@@ -328,7 +359,7 @@ func assembleGraph(in GraphGenInput) (*graphModel, error) {
 	}
 
 	// Nodes: components, providers, then the generated ones.
-	m := &graphModel{byName: map[string]*graphNode{}, compNode: map[string]*graphNode{}, groups: groups, constructorProblems: constructorProblems}
+	m := &graphModel{composeFile: filepath.ToSlash(in.composeRel()), byName: map[string]*graphNode{}, compNode: map[string]*graphNode{}, groups: groups, constructorProblems: constructorProblems}
 	add := func(n *graphNode) error {
 		if prev, dup := m.byName[n.Name]; dup {
 			return fmt.Errorf("the composition graph has two nodes named %s (%s and %s): every node needs its own accessor g.%s() — rename the provider func", n.Name, prev.Doc, n.Doc, n.Name)
@@ -704,9 +735,9 @@ func addGraphRouteNodes(in GraphGenInput, compNode map[string]*graphNode, add fu
 	if err != nil {
 		return routesGenView{}, err
 	}
-	routesView := routesGenView{Module: in.ModulePath, ConnectImports: connectImports, ConnectV2: in.connectV2()}
-	routesImports := map[string]string{}
+	routesView := routesGenView{Module: in.ModulePath, ConnectImports: connectImports, ConnectV2: in.connectV2(), Mixed: in.Mixed}
 	byAudience := map[string][]routesServiceView{"user": nil}
+	routesImports := map[string]string{}
 	for _, row := range rows {
 		cn := compNode[row.FieldName]
 		if cn == nil {
@@ -729,14 +760,63 @@ func addGraphRouteNodes(in GraphGenInput, compNode map[string]*graphNode, add fu
 		name := audienceRoutesName(a)
 		av := routesAudienceView{Name: name, Audience: a, Default: a == "user", Services: byAudience[a]}
 		routesView.Audiences = append(routesView.Audiences, av)
-		if err := add(routesNode(av, routesImports, compNode)); err != nil {
+		if err := add(routesNode(av, routesView.OptionsType(), routesImports, compNode)); err != nil {
 			return routesGenView{}, err
 		}
 	}
-	routesView.Imports = sortedImports(routesImports, "fmt", "log/slog", "net/http", "strings", "connectrpc.com/connect", "connectrpc.com/connect/v2",
+	routesView.Imports = sortedRoutesImports(routesImports)
+	return routesView, nil
+}
+
+// sortedRoutesImports is routes_gen.go's service imports, without what the
+// template imports itself.
+func sortedRoutesImports(byAlias map[string]string) []graphImport {
+	return sortedImports(byAlias, "fmt", "log/slog", "net/http", "strings", "connectrpc.com/connect", "connectrpc.com/connect/v2",
 		"github.com/reliant-labs/forge/pkg/middleware", "github.com/reliant-labs/forge/pkg/mountkit",
 		"github.com/reliant-labs/forge/pkg/mountkit/inventory", "github.com/reliant-labs/forge/pkg/authn")
-	return routesView, nil
+}
+
+// mixedRoutes is routesView without what the adopted roots leave out: the
+// route sets none of them reaches, and the services in no route set kept.
+// Beside a legacy composition those are the legacy mount surface's to serve. A
+// route set the project's own internal/app code names is kept, reached or not:
+// a root declared before it is adopted types its fields and Deps with it.
+func (m *graphModel) mixedRoutes(projectDir string) (routesGenView, error) {
+	built, err := m.namedRoutes(projectDir)
+	if err != nil {
+		return routesGenView{}, err
+	}
+	for _, n := range m.built() {
+		built[n.Name] = true
+	}
+	for _, av := range m.routesView.Audiences {
+		if built[av.Name] {
+			for _, sv := range av.Services {
+				built[m.compNode[sv.FieldName].Name] = true
+			}
+		}
+	}
+	view := m.routesView
+	view.KeepOptions = built[view.OptionsType()]
+	view.Services, view.Audiences, view.ConnectImports = nil, nil, nil
+	byAlias, connect := map[string]string{}, map[string]bool{}
+	for _, sv := range m.routesView.Services {
+		cn := m.compNode[sv.FieldName]
+		if cn == nil || !built[cn.Name] {
+			continue
+		}
+		view.Services = append(view.Services, sv)
+		connect[sv.ConnectImport] = true
+		maps.Copy(byAlias, cn.Imports)
+	}
+	for _, av := range m.routesView.Audiences {
+		if built[av.Name] {
+			view.Audiences = append(view.Audiences, av)
+		}
+	}
+	view.ConnectImports = slices.Sorted(maps.Keys(connect))
+	view.Imports = sortedRoutesImports(byAlias)
+	return view, nil
 }
 
 // sortedAudiences is byAudience's keys, the user audience first.
@@ -756,7 +836,7 @@ func sortedAudiences(byAudience map[string][]routesServiceView) []string {
 
 // routesNode is one audience's route set as a graph node: a Deps field per
 // service it mounts, plus Logger and Options.
-func routesNode(av routesAudienceView, routesImports map[string]string, compNode map[string]*graphNode) *graphNode {
+func routesNode(av routesAudienceView, optionsType string, routesImports map[string]string, compNode map[string]*graphNode) *graphNode {
 	n := &graphNode{
 		Name: av.Name, LogName: logName(av.Name), Kind: nodeRoutes, Audience: av.Audience,
 		Doc:  fmt.Sprintf("the %s-audience route set (routes_gen.go)", av.Audience),
@@ -769,7 +849,7 @@ func routesNode(av routesAudienceView, routesImports map[string]string, compNode
 		n.DepsKeys[sv.FieldName] = true
 		n.Services = append(n.Services, compNode[sv.FieldName])
 	}
-	n.Deps = append(n.Deps, DepsField{Name: "Logger", Type: "*slog.Logger"}, DepsField{Name: "Options", Type: "MountOptions"})
+	n.Deps = append(n.Deps, DepsField{Name: "Logger", Type: "*slog.Logger"}, DepsField{Name: "Options", Type: optionsType})
 	return n
 }
 
@@ -1271,12 +1351,25 @@ func renderGraphProviders(modulePath, databaseDriver, projectDir string, major c
 		NoProjectAuthInterceptor: !projectDeclaresAuthInterceptorFor(projectDir, v2), ClaimsEnricher: projectDeclaresClaimsEnricher(projectDir),
 		DevSessionCookie: projectMiddlewareDeclares(projectDir, projectDevSessionCookieDecl) && configTypeDeclares(msgs, authConfig, configFields, "Environment"),
 		ConnectV2:        v2,
-		Sessions:         hasDB && hasBroker}
+		Sessions:         hasDB && hasBroker && loginBrokerTakesSessions(projectDir)}
 	content, err := templates.ProjectTemplates().Render("providers-graph.go.tmpl", data)
 	if err != nil {
 		return nil, data, fmt.Errorf("render providers-graph.go.tmpl: %w", err)
 	}
 	return content, data, nil
+}
+
+// loginBrokerTakesSessions reports whether the project's login_broker.go
+// declares what the Sessions wiring calls. A broker scaffolded before
+// server-side sessions does not, and it is the project's file, so providers.go
+// is born with the wiring that broker takes. A project with none yet is about
+// to get forge's, which does.
+func loginBrokerTakesSessions(projectDir string) bool {
+	src, err := os.ReadFile(filepath.Join(projectDir, "internal", "app", "login_broker.go"))
+	if err != nil {
+		return true
+	}
+	return bytes.Contains(src, []byte("func SessionRefresher(")) && bytes.Contains(src, []byte("func WithSessions("))
 }
 
 // GrowSignInProviders gives a project's providers.go the login broker's

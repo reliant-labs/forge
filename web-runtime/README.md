@@ -650,17 +650,17 @@ registers its own provider gets the spans through
 default by reflection (`src/rpc-forensics.ts`), keyed
 `forensics.arg.<proto field name>` (nested fields joined with `.`):
 
-| Field                                                                                                                        | Recorded                                                                                                                        |
-| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| number, bool                                                                                                                 | the value (a 64-bit integer beyond 2^53 as its decimal string)                                                                  |
-| enum                                                                                                                         | the value's name                                                                                                                |
-| string named like an id (`id`, `uuid`, `*_id`, `*_ids`, `*_uuid`, `*Id`, `*ID`, `*Ids`, `*Uuid`, `*UUID`)                    | the value, cut to 128 characters                                                                                                |
-| a string or number with a secret name, id-shaped or not (`pin`, `cvv`, `security_code`, `session_id`, `apiKeyId`: see below) | `"[len=N]"` (a number's digit count), never the value                                                                           |
-| any other string, bytes                                                                                                      | `"[len=N]"`                                                                                                                     |
-| repeated, map                                                                                                                | `"[count=N]"`                                                                                                                   |
-| `Timestamp`, `Duration`, `google.type` `Date`, `DateTime`, `TimeOfDay`, `Interval`, `Month`, `DayOfWeek`                     | `"[type=<Name>]"`, e.g. `"[type=Timestamp]"`: never the value or its subfields (a time is content: a birthdate, an appointment) |
-| other message                                                                                                                | its set fields, three levels deep (`"[message]"` below)                                                                         |
-| `[debug_redact = true]`                                                                                                      | never, not even its presence                                                                                                    |
+| Field                                                                                                                        | Recorded                                                                                                                                                     |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| number, bool                                                                                                                 | the value (a 64-bit integer beyond 2^53 as its decimal string)                                                                                               |
+| enum                                                                                                                         | the value's name                                                                                                                                             |
+| string named like an id (`id`, `uuid`, `*_id`, `*_ids`, `*_uuid`, `*Id`, `*ID`, `*Ids`, `*Uuid`, `*UUID`)                    | the value, cut to 128 characters; `"[len=N]"` when it looks like an email, an IP address or a credential, any unbroken run of 40 or more characters included |
+| a string or number with a secret name, id-shaped or not (`pin`, `cvv`, `security_code`, `session_id`, `apiKeyId`: see below) | `"[len=N]"` (a number's digit count), never the value                                                                                                        |
+| any other string, bytes                                                                                                      | `"[len=N]"`                                                                                                                                                  |
+| repeated, map                                                                                                                | `"[count=N]"`                                                                                                                                                |
+| `Timestamp`, `Duration`, `google.type` `Date`, `DateTime`, `TimeOfDay`, `Interval`, `Month`, `DayOfWeek`                     | `"[type=<Name>]"`, e.g. `"[type=Timestamp]"`: never the value or its subfields (a time is content: a birthdate, an appointment)                              |
+| other message                                                                                                                | its set fields, three levels deep (`"[message]"` below)                                                                                                      |
+| `[debug_redact = true]`                                                                                                      | never, not even its presence                                                                                                                                 |
 
 A name is secret (`isSecretNamed`) when, lowercased with `_` and `-` removed,
 it contains `token`, `secret`, `passw`, `credential`, `session`, `cookie`,
@@ -995,6 +995,12 @@ test-side check: it names each handler whose output the proto would not
 accept. It is a subpath of its own, outside the barrel, so an app that
 lazy-loads it for a demo keeps it out of its main bundle. The
 `frontend/mock-mode` skill has the recipe.
+
+A method nothing answers fails `Unimplemented`, and `isUnanswered(err)` tells
+it from a handler's own `Unimplemented`: it reads the error metadata
+`forge-fixture: unanswered` (`FIXTURE_ERROR_HEADER`, `FIXTURE_UNANSWERED`),
+through `cause`, so do not match the message. `/mock-transport` marks and
+exports the same.
 
 ## Transport scopes (`/transport-scope`)
 

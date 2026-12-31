@@ -270,6 +270,9 @@ testkit.Eventually(t, "server ready", func() bool { /* GET http://127.0.0.1:<por
 Call `testkit.Slow(t, "boots the whole server")` first when it runs over ~2s.
 A project whose serve.go predates `ServerConfig` adds it beside
 `serverkitConfig`: `func ServerConfig(cfg *config.Config) (serverkit.Config, error) { return serverkitConfig(cfg) }`.
+Where a root's port or database URL is in a config its command loads
+(`rootConfigs`), give `ServerConfig` a parameter for it and pass it on:
+`serverkitConfig(cfg, rootConfigs{ApiConfig: api})`.
 
 Forge's scaffolders emit Pattern 1 (unit; plus CRUD integration when entities exist) and Pattern 2 (contract) automatically. Hand-write Pattern 3 / Pattern 4 — those don't fit a generic helper.
 

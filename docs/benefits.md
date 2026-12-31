@@ -1831,6 +1831,23 @@ _Enforced · Forge, on any infrastructure_
 
 - skill `proto-breaking` (`forge skill load proto-breaking`)
 
+<a id="removed-rpcs-gate"></a>
+
+### Safe RPC removal
+
+`forge obs removed-rpcs <env>` fails a change that removes or renames an RPC the environment still receives calls for, and names the callers its traces show. When the metrics cannot prove nobody calls it, it says it cannot tell instead of passing.
+
+_Enforced · Forge, on any infrastructure_
+
+**Use:** Mark the RPC `option deprecated = true;`, move its callers, watch its calls reach zero, then remove it. A new project with a hosted env that serves its RPCs gets the check in `proto-breaking.yml`; set the `FORGE_OBS_TOKEN` secret to turn it on.
+
+**Evidence:**
+
+- command `forge obs removed-rpcs`
+- skill `observability/query/ops` (`forge skill load observability/query/ops`)
+- skill `proto-breaking` (`forge skill load proto-breaking`)
+- source [`internal/templates/ci/github/proto-breaking.yml.tmpl`](../internal/templates/ci/github/proto-breaking.yml.tmpl)
+
 <a id="open-signup-lint"></a>
 
 ### Open signup is deliberate
@@ -1953,6 +1970,7 @@ _Enforced · Forge, on any infrastructure_
 | `forge-graph-audience`                        | A listener serving a service through a chain authenticated by another audience: a daemon caller could reach a user service                                                                                                             | `--graph`               |
 | `forge-graph-assemble`                        | A composition graph that does not assemble (the error `generate` would fail with)                                                                                                                                                      | `--graph`               |
 | `forge-graph-optional-component`              | A consumer of an optional component (one that can be nil when not deployed) whose Deps field is not `forge:optional-dep`: it dereferences a nil on a self-hosted install                                                               | `--graph`               |
+| `forge-graph-adopted-roots`                   | Any of the graph findings above on a root adopted beside a legacy `Infra` / `NewComponents` composition, which was never judged                                                                                                        | `--graph`               |
 | `forgeconv-allocate-port-spacing`             | Two `allocate_port` bases congruent mod the block size collide at some worktree number, so two listeners bind one port once the stack ceiling is raised                                                                                | `--conventions`         |
 | `component-drift/orphan-entry`                | A `workloads.k` entry with no component in the code behind it                                                                                                                                                                          | bare `forge lint`       |
 | `component-drift/undeclared-component`        | A component in the code with no `workloads.k` entry, so nothing deploys it                                                                                                                                                             | bare `forge lint`       |
@@ -1996,6 +2014,7 @@ _Enforced · Forge, on any infrastructure_
 | `forge-go-markers-reason-missing`    | A marker whose reason is mandatory (`forge:auth-unscoped-ok`) written with none, which forge ignores; advisory                                                                                                                            | `--go-markers`      |
 | `forgeconv-open-signup`              | A login broker that mounts `POST /auth/register` unconditionally: outside development an unverified address gets a signed-in account, which opens email-bound invitations to takeover (advisory)                                          | bare `forge lint`   |
 | `forge-auth-required-no-sign-in`     | An rpc that requires a signed-in caller in a project nobody can sign in to (`--auth-mode none`): it answers 401 to every browser caller (advisory)                                                                                        | bare `forge lint`   |
+| `forge-delivery-policy-not-recorded` | A `delivery_policy` block with only default values, which forge does not record, so Reliant Cloud audits what the block says it enforces (advisory)                                                                                       | bare `forge lint`   |
 | `forgeconv-identity-methods`         | A `forge.ManagedIdentity` declaring a sign-in method or signup mode the project's own broker does not serve, so the declaration is converged and silently ignored                                                                         | bare `forge lint`   |
 | `forgeconv-unproven-signup`          | A deployed sign-up whose address nobody proves (identity mail `delivery = "none"`, or `auth_self_signup` outside development): the email is a contact field anyone can type, so whatever the app binds to it is bound to whoever typed it | bare `forge lint`   |
 | `forgeconv-unproven-signup-default`  | A config schema that defaults `auth_self_signup` to true, which turns the legacy sign-up on in every environment that does not set it, prod included: each such account's email is an address nobody proved                               | bare `forge lint`   |
@@ -2177,6 +2196,7 @@ _Enforced · Forge, on any infrastructure_
 | `pdb-blocks-drain`                      | A PodDisruptionBudget that can never allow a disruption blocks every node drain forever (checked over each env's real render, hand-written manifests included)                   | bare `forge lint` |
 | `hosted-image-base/host-bearing-image`  | An image naming a registry host on a hosted workload, where the platform admits only its own subtree                                                                             | bare `forge lint` |
 | `docker-build-context/outside-project`  | A `DockerBuild.context` that `forge env build` refuses, in an env that renders cleanly, so it is found only when a release is cut                                                | bare `forge lint` |
+| `fixtures-live-origin`                  | A frontend serving fixtures whose runtime config still names a live host, such as an `API_URL` copied from prod, so a demo session's requests or telemetry reach a real service  | bare `forge lint` |
 | `flux-job-ttl`                          | A Job with a TTL, which Flux re-creates every interval after the TTL deletes it, so it runs again and again                                                                      | bare `forge lint` |
 | `flux-job-unhashed`                     | A Job whose name carries no spec hash, so every reconcile after its first change fails on the immutable Job                                                                      | bare `forge lint` |
 | `flux-force-on-data`                    | A force-recreate annotation on a kind that holds data, so a reconcile can delete and re-create it                                                                                | bare `forge lint` |

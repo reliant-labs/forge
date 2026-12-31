@@ -269,7 +269,8 @@ func placementDeclarations(e *KCLEntities) ([]bundle.PlacementDeclaration, error
 	// objects. One with release_inputs is a consumer above; one without (ClusterRoles,
 	// PriorityClasses, routes) is declared here, so a sealed object never names
 	// an owner the inventory lacks. The bundle makes a group with controllers
-	// items and one without inventory only.
+	// items and one without inventory only, which orders nothing (a ConfigMap
+	// it alone renders into a namespace is an item of its own, with no edge).
 	declared := map[string]bool{}
 	for _, d := range out {
 		declared[d.Workload] = true

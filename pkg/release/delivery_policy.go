@@ -39,11 +39,17 @@ var vulnSeverities = []string{"none", "low", "medium", "high", "critical"}
 
 // ShapeDeliveryPolicy is what an env's releases must prove before they ship,
 // one control per hardening control of the delivery design, each with a mode
-// and its parameters. It is how the control plane learns what to enforce:
-// recorded on every ensure, enforced at record (builder, signature,
-// provenance, SBOM, vulnerabilities, kinds), at promote (approvals, the
-// promotion's signature), at the converger (Flux verification) and at
-// admission (pod images).
+// and its parameters. It is how the control plane learns what the env declares:
+// recorded on every ensure. Recording a control is not enforcing it.
+//
+// A control plane that supports them judges signing, the SBOM half of
+// provenance_sbom, vuln_gate, health_gate, required_gates, approval_hook,
+// license_gate, freeze and error_budget at promote, and flux_verify at promote
+// and at the converger. trusted_builder, admission_verify, signed_promotions,
+// bundle_kinds and approvals are recorded, and block no promotion until a
+// control plane advertises that it enforces them
+// ([CapabilityEnforcesTrustedBuilder] and its neighbours). The provenance half
+// of provenance_sbom is recorded too.
 //
 // Isolation controls between bindings (per-binding identity, kubeconfig-ref binding,
 // narrowed impersonation, ledger and pointer integrity, ingest validation,
@@ -170,7 +176,8 @@ type ShapeControl struct {
 
 // ShapeTrustedBuilder is the trusted-builder control: only artifacts built by
 // the platform's builder for the org, or by one of Builders (`<kind>:<id>`),
-// are eligible.
+// are eligible. Recorded, not enforced yet: it blocks no promotion until a
+// control plane advertises [CapabilityEnforcesTrustedBuilder].
 type ShapeTrustedBuilder struct {
 	Mode     DeliveryMode `json:"mode"`
 	Builders []string     `json:"builders"`

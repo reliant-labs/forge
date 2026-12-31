@@ -132,6 +132,8 @@ func gradableRules() []string {
 		RuleChangesSourceConflict,
 		// auth scaffold
 		ruleOpenSignup, ruleIdentityMethods, ruleUnprovenSignup, ruleUnprovenSignupDefault, ruleAuthRequiredNoSignIn,
+		// a delivery_policy block forge does not record
+		rulePolicyBlockNotRecorded,
 		// secrets
 		secrets.RuleClusterKind, secrets.RuleESPolicy, secrets.RuleKeyCoverage, secrets.RuleUnreferenced,
 		secrets.RuleImmutablePin, secrets.RuleOutOfBandReason, secrets.RuleWildcardRead, secrets.RuleEscrow,
@@ -140,6 +142,8 @@ func gradableRules() []string {
 		ruleTelemetryScrapeUnbounded, ruleTelemetryMetricUncollected, ruleTelemetryRateOnGauge, ruleTelemetryHighCardinality,
 		// Kubernetes inventory declarations that ship nothing
 		ruleInventoryDeadDeclaration,
+		// a fixture frontend that can still reach a live service
+		ruleFixturesLiveOrigin,
 		// schema markers
 		"forge-column-markers", ruleIdentitySubjectUnreadable, "forge-closed-set", dbGrantsRule, dbGrantsUnverifiedRule,
 		ruleCRUDTableUnowned,
@@ -176,6 +180,9 @@ func gradableRules() []string {
 		RuleFlakeCheck,
 		// the quarantine list's graveyard guard (lint_quarantine.go)
 		ruleQuarantineOverdue, ruleQuarantineUnowned,
+		// the graph rules on roots adopted beside a legacy composition
+		// (rolled out as one unit)
+		ruleGraphAdoptedRoots,
 		// golangci-lint's build-tag passes (rolled out as one unit)
 		rolloutGolangciBuildTags,
 	}

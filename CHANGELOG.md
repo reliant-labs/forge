@@ -7,6 +7,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.64.0] - 2026-12-31
+
+### Added
+
+- **fix:** narrow-deps --dry-run lists what it would narrow and writes nothing ([#4168](https://github.com/reliant-labs/forge/pull/4168))
+- **lint:** forge lint warns when a frontend serving fixtures can still reach a live service ([#4169](https://github.com/reliant-labs/forge/pull/4169))
+- **alerting:** how long each rule evaluation runs, and how late it starts, are metrics ([#4182](https://github.com/reliant-labs/forge/pull/4182))
+- **deploy:** env deploy and env status --wait stop waiting for a stopped app, and exit 2 naming it ([#4180](https://github.com/reliant-labs/forge/pull/4180))
+- **deploy:** a deploy that leaves a stopped app behind prints the command that starts it ([#4187](https://github.com/reliant-labs/forge/pull/4187))
+
+### Changed
+
+- quarantine flaky TestHostedSecretBeforeFirstDeploy (internal/cli) ([#4162](https://github.com/reliant-labs/forge/pull/4162))
+- **cli:** the schema tests search a package's source once, not once per type ([#4185](https://github.com/reliant-labs/forge/pull/4185))
+
+### Fixed
+
+- **devidp:** a second sign-up or magic-link request for a new address no longer fails or breaks the first link ([#4157](https://github.com/reliant-labs/forge/pull/4157))
+- **scaffold:** a new web frontend's mock user comes from the runtime's fixedSession ([#4158](https://github.com/reliant-labs/forge/pull/4158))
+- **generate:** an internal package's test harness fills its required dependencies ([#4165](https://github.com/reliant-labs/forge/pull/4165))
+- **lint:** the SEO audit judges a static host's redirect file as a redirect, not a page ([#4164](https://github.com/reliant-labs/forge/pull/4164))
+- **release:** the image workflows check the whole tree out, so go.mod is there ([#4170](https://github.com/reliant-labs/forge/pull/4170))
+- **bundle:** a manifests group can ship a lone ConfigMap into a namespace where forge runs nothing ([#4163](https://github.com/reliant-labs/forge/pull/4163))
+- **fix:** cmd-server-config lists a serve.go whose serverkitConfig reads the command's configs ([#4167](https://github.com/reliant-labs/forge/pull/4167))
+- **lint:** the optional-deps guard sees checks made by callers and the constructor ([#4175](https://github.com/reliant-labs/forge/pull/4175))
+- **composition:** an adopted root's route sets compile beside the legacy mount surface ([#4176](https://github.com/reliant-labs/forge/pull/4176))
+- **lint:** the optional-deps guard is not put off by another struct's field of the same name ([#4177](https://github.com/reliant-labs/forge/pull/4177))
+- **deploy:** a rollback past vuln_gate no longer prints that the gate blocks it ([#4178](https://github.com/reliant-labs/forge/pull/4178))
+- **lint:** component-drift no longer reports root-bound, build-only or derived-schema workloads as orphans ([#4166](https://github.com/reliant-labs/forge/pull/4166))
+- **ci:** the full shards hang detector is 90m and the OpenBao smoke has no fixed docker-run budget ([#4183](https://github.com/reliant-labs/forge/pull/4183))
+
+## [v1.63.0] - 2026-12-30
+
+### Added
+
+- **web-runtime:** tell a method no fixture answers from a handler's own Unimplemented with isUnanswered ([#4156](https://github.com/reliant-labs/forge/pull/4156))
+
+### Fixed
+
+- **identity:** a new instance is ready only once Zitadel knows its host ([#4155](https://github.com/reliant-labs/forge/pull/4155))
+- **composition:** an adopted root's command compiles: the config package has the reach loaders it calls ([#4159](https://github.com/reliant-labs/forge/pull/4159))
+
+## [v1.62.1] - 2026-12-30
+
+### Fixed
+
+- **release:** install cosign from a ref that exists, so the component images publish ([#4153](https://github.com/reliant-labs/forge/pull/4153))
+
+## [v1.62.0] - 2026-12-30
+
+### Added
+
+- add dedicated mobile workspace credential ([#4131](https://github.com/reliant-labs/forge/pull/4131))
+- **deploy:** a job declares how often it is tried again (backoffLimit) ([#4148](https://github.com/reliant-labs/forge/pull/4148))
+
+### Changed
+
+- **deploy:** say which delivery controls are enforced and which are only recorded ([#4132](https://github.com/reliant-labs/forge/pull/4132))
+- **cli:** the mobile-only env up e2e binds its api below the ephemeral range and retries a taken port ([#4133](https://github.com/reliant-labs/forge/pull/4133))
+- **deploy:** say what a hosted access gate can be relied on for ([#4135](https://github.com/reliant-labs/forge/pull/4135))
+- **testreport:** writing a test report no longer builds a replacer for every test id ([#4138](https://github.com/reliant-labs/forge/pull/4138))
+- **cli:** install argument tests pass behind a proxy ([#4142](https://github.com/reliant-labs/forge/pull/4142))
+- quarantine flaky TestAdviseSlowQueryFromPgStatStatements (pkg/dbanalyze) ([#4141](https://github.com/reliant-labs/forge/pull/4141))
+- **debug:** the debug tests do not depend on GOFLAGS being set ([#4144](https://github.com/reliant-labs/forge/pull/4144))
+- **windows:** two red Windows runs in a row on main open an issue ([#4145](https://github.com/reliant-labs/forge/pull/4145))
+- **ciguard:** bring back the scheduled-red test, without its "Text file busy" race ([#4147](https://github.com/reliant-labs/forge/pull/4147))
+- **genai:** turn off the Anthropic client's own span beside genai.StartChat ([#4151](https://github.com/reliant-labs/forge/pull/4151))
+
+### Fixed
+
+- **deploy:** a setting the control plane will not enforce stops a new release; a rollback goes on with a warning ([#4124](https://github.com/reliant-labs/forge/pull/4124))
+- **obsdash:** a new pod's first call counts as a request in ServiceSilent ([#4130](https://github.com/reliant-labs/forge/pull/4130))
+- **slots:** on Windows forge machine slot pressure works while other commands wait for a slot ([#4136](https://github.com/reliant-labs/forge/pull/4136))
+- **cli:** forge app delete --cancel says that it starts nothing ([#4137](https://github.com/reliant-labs/forge/pull/4137))
+- **pgtest:** NewFromTemplate recovers when the shared server has gone, as New does ([#4139](https://github.com/reliant-labs/forge/pull/4139))
+- **observe:** email addresses with unusual characters are recognised too ([#4143](https://github.com/reliant-labs/forge/pull/4143))
+
 ## [v1.61.4] - 2026-12-30
 
 No notable changes.
@@ -11369,7 +11446,11 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.61.4...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.64.0...HEAD
+[v1.64.0]: https://github.com/reliant-labs/forge/compare/v1.63.0...v1.64.0
+[v1.63.0]: https://github.com/reliant-labs/forge/compare/v1.62.1...v1.63.0
+[v1.62.1]: https://github.com/reliant-labs/forge/compare/v1.62.0...v1.62.1
+[v1.62.0]: https://github.com/reliant-labs/forge/compare/v1.61.4...v1.62.0
 [v1.61.4]: https://github.com/reliant-labs/forge/compare/v1.61.3...v1.61.4
 [v1.61.3]: https://github.com/reliant-labs/forge/compare/v1.61.2...v1.61.3
 [v1.61.2]: https://github.com/reliant-labs/forge/compare/v1.61.1...v1.61.2

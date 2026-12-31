@@ -32,6 +32,27 @@ The verbs, flags and JSON: `observability/query`; how stacks are captured and
 grouped: `observability/error-stacks`; one outage as one incident:
 `observability/query/incidents`.
 
+## Planned maintenance
+
+Declare a database restart, a migration or a failover drill, so the errors it
+causes open no issues:
+
+```bash
+forge obs maintenance declare prod --from 2026-12-20T02:00:00Z --to 2026-12-20T03:00:00Z \
+    --reason "Postgres minor version upgrade"
+forge obs maintenance list prod --since 7d   # what covers prod, and what ended in the last week
+```
+
+A new issue seen only inside the window is ignored until it ends, and a
+resolved one is not reopened. An error that goes on after the window regresses
+as usual. Server errors only. A window is at most 24 hours, may be declared
+while the work already runs, and cannot be changed or withdrawn: check its
+times. `--all-envs` covers every environment of the organization. `declare`
+needs `obs:triage`.
+
+It silences no alert (`observability/alerts`) and tells the public nothing:
+that is `forge obs statuspage maintenance` (`observability/status-page`).
+
 ## Issue assignment
 
 ```bash

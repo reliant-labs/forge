@@ -144,12 +144,15 @@ type wireRelease struct {
 	SnapshotRelease json.RawMessage `json:"snapshotRelease,omitempty"`
 	ID              string          `json:"id"`
 	Version         string          `json:"version"`
-	GitCommit       string          `json:"gitCommit,omitempty"`
-	GitTag          string          `json:"gitTag,omitempty"`
-	GitDirty        bool            `json:"gitDirty,omitempty"`
-	Artifacts       []wireArtifact  `json:"artifacts"`
-	CreatedByUserID string          `json:"createdByUserId,omitempty"`
-	CreatedAt       time.Time       `json:"createdAt"`
+	// Project is the forge project the release was cut in (DeployRelease
+	// tag 12): "" for one cut before releases carried a project.
+	Project         string         `json:"project,omitempty"`
+	GitCommit       string         `json:"gitCommit,omitempty"`
+	GitTag          string         `json:"gitTag,omitempty"`
+	GitDirty        bool           `json:"gitDirty,omitempty"`
+	Artifacts       []wireArtifact `json:"artifacts"`
+	CreatedByUserID string         `json:"createdByUserId,omitempty"`
+	CreatedAt       time.Time      `json:"createdAt"`
 	// Run is the CI run that cut this release (DeployRelease.run, tag 9).
 	Run *wireRun `json:"run,omitempty"`
 	// Provenance is DeployRelease.provenance (tag 10): the tree hash, forge
@@ -500,6 +503,9 @@ type wireWorkloadRollout struct {
 	// control plane. On a ForgeApplied row it is "applied by forge (not
 	// observed by the control plane)".
 	Reason string `json:"reason,omitempty"`
+	// StoppedReason is set while the app is stopped and does not run the pin
+	// (deploy_stopped.go). Absent from an older control plane.
+	StoppedReason deploytarget.StopReason `json:"stoppedReason,omitempty"`
 }
 
 // wireRollout is controlplane.v1.DeployRollout: the single server-computed
@@ -1514,7 +1520,7 @@ func (s *hostedStore) ListThrough(ctx context.Context, version string) ([]releas
 // true for, and no further than hostedReleaseListLimit releases.
 func (s *hostedStore) listUntil(ctx context.Context, reached func(page []wireRelease) bool) ([]release.Release, error) {
 	var wires []wireRelease
-	err := s.eachReleasePage(ctx, func(page []wireRelease) bool {
+	err := s.eachReleasePage(ctx, "", func(page []wireRelease) bool {
 		wires = append(wires, page...)
 		return len(wires) < hostedReleaseListLimit && !reached(page)
 	})
@@ -1545,7 +1551,7 @@ func (s *hostedStore) HeldVersions(ctx context.Context, want map[string]struct{}
 	if len(want) == 0 {
 		return have, nil
 	}
-	err := s.eachReleasePage(ctx, func(page []wireRelease) bool {
+	err := s.eachReleasePage(ctx, "", func(page []wireRelease) bool {
 		for _, w := range page {
 			if _, ok := want[w.Version]; ok {
 				have[w.Version] = struct{}{}
@@ -1559,17 +1565,53 @@ func (s *hostedStore) HeldVersions(ctx context.Context, want map[string]struct{}
 	return have, nil
 }
 
+// PromotedReleases reads the releases of want that were ever promoted to env,
+// through every page of them, not List's newest 500.
+//
+// A version can name two releases: this project's, and one cut before releases
+// carried a project (project ""), which the listing includes. With both
+// promoted to env, this project's is answered, as Get answers it. With only
+// the older one promoted, that one is: it is what env applied, where Get, which
+// knows no env, answers this project's. A release that cannot be decoded is
+// left out, so Get reports why.
+func (s *hostedStore) PromotedReleases(ctx context.Context, env string, want map[string]bool) (map[string]*release.Release, error) {
+	id, err := s.envID(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	have, own := map[string]*release.Release{}, map[string]bool{}
+	err = s.eachReleasePage(ctx, id, func(page []wireRelease) bool {
+		for _, w := range page {
+			ours := w.Project == s.project
+			if !want[w.Version] || own[w.Version] || (!ours && w.Project != "") {
+				continue
+			}
+			own[w.Version] = ours
+			delete(have, w.Version)
+			if r, err := releaseFromWire(w); err == nil {
+				have[w.Version] = &r
+			}
+		}
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	return have, nil
+}
+
 // eachReleasePage calls fn with each page of this project's releases, newest
-// first, until fn returns false or the last page.
+// first, until fn returns false or the last page. promotedTo, an environment
+// id, keeps only the releases ever promoted to it; "" keeps every one.
 //
 // Scoped to this project: promote's direction logic orders this list to
 // decide whether a promote moves forward or back, and another project's
 // versions interleaved into it would make that ordering meaningless.
-func (s *hostedStore) eachReleasePage(ctx context.Context, fn func([]wireRelease) bool) error {
+func (s *hostedStore) eachReleasePage(ctx context.Context, promotedTo string, fn func([]wireRelease) bool) error {
 	before := ""
 	cursors := map[string]bool{}
 	for {
-		page, next, err := s.releasePage(ctx, hostedReleasePageSize, before)
+		page, next, err := s.releasePage(ctx, promotedTo, hostedReleasePageSize, before)
 		if err != nil {
 			return err
 		}
@@ -1578,7 +1620,7 @@ func (s *hostedStore) eachReleasePage(ctx context.Context, fn func([]wireRelease
 		// ignores before_release_id and answers one page). Ask that one for
 		// the most it answers at once, as forge did before it paged.
 		if before == "" && next == "" && len(page) >= hostedReleasePageSize {
-			page, _, err = s.releasePage(ctx, hostedReleaseListLimit, "")
+			page, _, err = s.releasePage(ctx, promotedTo, hostedReleaseListLimit, "")
 			if err != nil {
 				return err
 			}
@@ -1599,8 +1641,8 @@ func (s *hostedStore) eachReleasePage(ctx context.Context, fn func([]wireRelease
 
 // releasePage is one ListReleases call: up to limit releases strictly older
 // than release id before ("" for the newest), and the cursor to the next
-// page, "" on the last.
-func (s *hostedStore) releasePage(ctx context.Context, limit int, before string) ([]wireRelease, string, error) {
+// page, "" on the last. promotedTo is eachReleasePage's.
+func (s *hostedStore) releasePage(ctx context.Context, promotedTo string, limit int, before string) ([]wireRelease, string, error) {
 	var resp struct {
 		Releases []wireRelease `json:"releases"`
 		Next     string        `json:"nextBeforeReleaseId"`
@@ -1608,6 +1650,9 @@ func (s *hostedStore) releasePage(ctx context.Context, limit int, before string)
 	req := map[string]any{"limit": limit}
 	if s.project != "" {
 		req["project"] = s.project
+	}
+	if promotedTo != "" {
+		req["promotedToEnvironmentId"] = promotedTo
 	}
 	if before != "" {
 		req["beforeReleaseId"] = before

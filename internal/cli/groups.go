@@ -32,6 +32,7 @@ import (
 // blank-imports the groups above).
 func init() {
 	factory.SetProjectStoreLoader(loadProjectStore)
+	factory.SetTypedFrontendRuntimeValues(renderTypedFrontendRuntimeValues)
 	factory.SetGenAPI(factory.GenAPI{
 		// The scaffold group holds the project's generate lock for each
 		// command's whole run (HoldProjectLock), so the pipeline closures

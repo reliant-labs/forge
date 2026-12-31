@@ -50,6 +50,7 @@ func renderedWorkflows(t *testing.T) map[string][]byte {
 		{"ci k3d", "ci.yml.tmpl", k3d},
 		{"ci minimal", "ci.yml.tmpl", minimal},
 		{"proto-breaking", "proto-breaking.yml.tmpl", full},
+		{"proto-breaking removed rpcs", "proto-breaking.yml.tmpl", removedRPCsData()},
 		{"build-images", "build-images.yml.tmpl", BuildImagesWorkflowData{ProjectName: "demo", BuildEnv: "staging", VulnDocker: true, ForgeVersion: "v1.10.0"}},
 		// A pin before `forge vuln` renders the Trivy scan and SBOM action.
 		{"build-images pre-vuln", "build-images.yml.tmpl", BuildImagesWorkflowData{ProjectName: "demo", BuildEnv: "staging", VulnDocker: true, ForgeVersion: "v1.9.0"}},

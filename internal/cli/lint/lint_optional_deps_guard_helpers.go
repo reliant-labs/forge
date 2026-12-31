@@ -55,8 +55,9 @@
 // connect-go v2's `connect.Errorf` and its `.WithCause`/`.WithDetail`
 // clones), a forge svcerr constructor, an svcerr wrapper of one of these, and a local
 // the enclosing branch proved non-nil (`if err != nil { return err }`).
-// Every other error expression, a call to some other function included,
-// is taken to be a possible success, which under-credits the helper (flag
+// So does a call to a function of the package whose every return is one of
+// these (`notConfigured("no database")`). Every other error expression, a
+// call to some other function included, is taken to be a possible success, which under-credits the helper (flag
 // more) rather than over-credits it.
 
 package lint
@@ -156,6 +157,10 @@ type optionalGuardPackage struct {
 	// errVars are the package-level vars named Err*: sentinels, so
 	// returning one is a failure exit.
 	errVars map[string]bool
+	// packageFuncs are the package's functions that are not methods, and
+	// nonNilErr caches alwaysNonNilErr.
+	packageFuncs map[string]helperFunc
+	nonNilErr    map[*ast.FuncDecl]bool
 }
 
 func newOptionalGuardPackage(fset *token.FileSet) *optionalGuardPackage {
@@ -166,6 +171,9 @@ func newOptionalGuardPackage(fset *token.FileSet) *optionalGuardPackage {
 		summaries:  map[string]*helperSummary{},
 		inProgress: map[string]bool{},
 		errVars:    map[string]bool{},
+
+		packageFuncs: map[string]helperFunc{},
+		nonNilErr:    map[*ast.FuncDecl]bool{},
 	}
 }
 
@@ -175,7 +183,11 @@ func (p *optionalGuardPackage) collect(f *ast.File) {
 	for _, decl := range f.Decls {
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
-			if d.Body == nil || d.Recv == nil {
+			if d.Body == nil {
+				continue
+			}
+			if d.Recv == nil {
+				p.packageFuncs[d.Name.Name] = helperFunc{decl: d, imports: imports}
 				continue
 			}
 			if recv := receiverTypeName(d); recv != "" {
@@ -216,6 +228,8 @@ func (p *optionalGuardPackage) newWalker(fn *ast.FuncDecl, imports map[string]st
 		imports:     imports,
 		recvType:    receiverTypeName(fn),
 		errBindings: map[string]errBinding{},
+		params:      map[string]bool{},
+		locals:      localNames(fn),
 	}
 	// Receiver / params typed Deps (or *Deps) root the bare `d.X` form —
 	// methods on Deps itself (validateDeps-style helpers) and
@@ -232,6 +246,9 @@ func (p *optionalGuardPackage) newWalker(fn *ast.FuncDecl, imports map[string]st
 	}
 	if fn.Type.Params != nil {
 		for _, f := range fn.Type.Params.List {
+			for _, n := range f.Names {
+				w.params[n.Name] = true
+			}
 			if isDepsType(f.Type) {
 				for _, n := range f.Names {
 					w.depsIdents[n.Name] = true
@@ -351,7 +368,7 @@ func (w *optionalGuardWalker) recordReturn(r *ast.ReturnStmt, guarded map[string
 func (w *optionalGuardWalker) errNonNil(e ast.Expr, guarded map[string]bool) bool {
 	switch v := unparen(e).(type) {
 	case *ast.Ident:
-		return guarded[nonNilKeyPrefix+v.Name] || w.helpers.errVars[v.Name]
+		return guarded[nonNilKeyPrefix+v.Name] || w.helpers.errVars[v.Name] && !w.isLocal(v.Name)
 	case *ast.UnaryExpr:
 		_, lit := unparen(v.X).(*ast.CompositeLit)
 		return v.Op == token.AND && lit
@@ -361,9 +378,15 @@ func (w *optionalGuardWalker) errNonNil(e ast.Expr, guarded map[string]bool) boo
 		_, isImport := w.importPath(v.X)
 		return isImport && strings.HasPrefix(v.Sel.Name, "Err")
 	case *ast.CallExpr:
+		if id, ok := unparen(v.Fun).(*ast.Ident); ok {
+			return !w.isLocal(id.Name) && w.helpers.alwaysNonNilErr(w.helpers.packageFuncs[id.Name])
+		}
 		sel, ok := unparen(v.Fun).(*ast.SelectorExpr)
 		if !ok {
 			return false
+		}
+		if key, ok := w.helperKey(v); ok {
+			return w.helpers.alwaysNonNilErr(w.helpers.funcs[key])
 		}
 		// connect-go v2's *Error builders return a clone of a non-nil
 		// receiver: `connect.NewError(c, "msg").WithCause(err)`.

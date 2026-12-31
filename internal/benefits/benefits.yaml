@@ -1995,6 +1995,26 @@ benefits:
     evidence:
       - skill: proto-breaking
 
+  - id: removed-rpcs-gate
+    category: guardrails
+    title: Safe RPC removal
+    claim: >-
+      `forge obs removed-rpcs <env>` fails a change that removes or renames an
+      RPC the environment still receives calls for, and names the callers its
+      traces show. When the metrics cannot prove nobody calls it, it says it
+      cannot tell instead of passing.
+    availability: forge
+    use: >-
+      Mark the RPC `option deprecated = true;`, move its callers, watch its
+      calls reach zero, then remove it. A new project with a hosted env that
+      serves its RPCs gets the check in `proto-breaking.yml`; set the
+      `FORGE_OBS_TOKEN` secret to turn it on.
+    evidence:
+      - command: obs removed-rpcs
+      - skill: observability/query/ops
+      - skill: proto-breaking
+      - path: internal/templates/ci/github/proto-breaking.yml.tmpl
+
   - id: open-signup-lint
     category: guardrails
     title: Open signup is deliberate
@@ -2286,6 +2306,11 @@ benefits:
           A consumer of an optional component (one that can be nil when not
           deployed) whose Deps field is not `forge:optional-dep`: it
           dereferences a nil on a self-hosted install
+      - id: forge-graph-adopted-roots
+        lane: --graph
+        bug_class: >-
+          Any of the graph findings above on a root adopted beside a legacy
+          `Infra` / `NewComponents` composition, which was never judged
       - id: forgeconv-allocate-port-spacing
         lane: --conventions
         bug_class: >-
@@ -2441,6 +2466,12 @@ benefits:
         bug_class: >-
           An rpc that requires a signed-in caller in a project nobody can sign
           in to (`--auth-mode none`): it answers 401 to every browser caller
+          (advisory)
+      - id: forge-delivery-policy-not-recorded
+        lane: ""
+        bug_class: >-
+          A `delivery_policy` block with only default values, which forge does
+          not record, so Reliant Cloud audits what the block says it enforces
           (advisory)
       - id: forgeconv-identity-methods
         lane: ""
@@ -2885,6 +2916,12 @@ benefits:
         bug_class: >-
           A `DockerBuild.context` that `forge env build` refuses, in an env that
           renders cleanly, so it is found only when a release is cut
+      - id: fixtures-live-origin
+        lane: ""
+        bug_class: >-
+          A frontend serving fixtures whose runtime config still names a live
+          host, such as an `API_URL` copied from prod, so a demo session's
+          requests or telemetry reach a real service
       - id: flux-job-ttl
         lane: ""
         bug_class: >-
@@ -6394,6 +6431,7 @@ reasons:
       - lint-rules-data-integrity
       - static-export-lint
       - proto-breaking-gate
+      - removed-rpcs-gate
       - generated-drift
       - lint-skip-is-failure
       - lint-rollout-grace

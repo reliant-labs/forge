@@ -72,9 +72,16 @@ func TestDeployJSONDispatchCarriesTimings(t *testing.T) {
 					t.Fatalf("missing attempt or promotion: %s", out)
 				}
 				found := false
+				timed := map[string]bool{}
 				for _, phase := range doc.Phases {
+					timed[phase.Name] = true
 					if strings.HasSuffix(phase.Name, "/fixture-follow") {
 						found = true
+					}
+				}
+				for _, name := range []string{"rollback-floors", "pgo-check", "hosted-platforms", "change-set", "vulnerabilities", "convergence"} {
+					if !timed["promote/"+name] {
+						t.Errorf("the promote stage does not time %s: %v", name, timed)
 					}
 				}
 				if !found {

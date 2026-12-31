@@ -46,7 +46,9 @@ type PublicAPI struct {
 - `internal/app/graph_compose.go` (yours, reconciled like compose.go): one
   constructor method per node the adopted roots reach, and nothing else;
 - `internal/app/graph_gen.go` and `routes_gen.go`: the graph of exactly that
-  reach — no default `Server` root, since the legacy server is still the server;
+  reach — no default `Server` root, since the legacy server is still the server,
+  and no `routes_gen.go` at all while no adopted root serves anything (and none
+  of your internal/app code names a route set);
 - `cmd/<bin>/cmd/roots_gen.go`: one command per adopted root, once the command
   tree declares `runRoot` (generate says what to add) and `root.go` adds
   `rootCommands(deps)`.
@@ -56,12 +58,28 @@ an internal/app file). An adopted root may not reach anything that builds the
 legacy composition: a provider or constructor that names `Infra`, `OpenInfra`,
 `NewComponents` or `Components` fails generate, naming the root and the node,
 so no process ever builds both. A `//forge:root` without `adopt` stays inert
-beside the legacy composition, as before.
+beside the legacy composition, as before. `forge lint --graph` judges the
+adopted roots (their audiences, and a warning for a provider none of them
+reaches) and says that it did not judge the legacy composition.
 
-Not yet projected for adopted roots: `deploy/kcl`'s `ROOTS` and
-`roots_gen.go` in your config package (`pkg/config`, or `internal/config` since v1.19.0), so a workload keeps the legacy env until the project
-is in graph mode. When every process is a root, run the codemod: it asks for
-graph_compose.go's methods to move into compose.go, which it rewrites.
+`deploy/kcl/config_gen.k`'s `ROOTS` and `roots_gen.go` in your config package
+(`pkg/config`, or `internal/config` since v1.19.0) list the adopted roots. Bind
+a workload to one as in Step 3 and it gets only the env that root reaches; a
+workload on a legacy command keeps `appConfigEnvMap`, and its env, as they are.
+A bound workload runs exactly its root's args. For one that passes settings as
+flags, give those config fields an `env_var`, or keep its explicit args and
+leave it unbound.
+
+A process that must not load AppConfig (a probe that may hold no credential)
+declares its settings in a config of its own, bound to its command with
+`option (forge.v1.binary_config) = {binary: "<bin>", command: ["<cmd>"]}`, and
+its nodes read `g.<Message>`. `runRoot` skips `config.LoadReach` for it (branch
+on `root.Name`) and hands the graph an empty config (`Cfg: &config.Config{}`),
+since a graph refuses a nil one.
+
+The codemod (Step 1) is the last step: it moves graph_compose.go's methods into
+compose.go and takes `adopt` off the roots. If you have a `runRoot` of your own
+by then, it is kept and runs every root.
 
 ## Step 1 — the codemod
 
@@ -83,21 +101,45 @@ It is all or nothing. On the composition forge scaffolded and reconciled it:
   method in `compose.go`, keeping every Deps value you set (`c.Tasks` and a
   producer local become `g.Tasks()`); a compose.go holding only the
   conventional Logger/Config values is re-scaffolded instead;
+- returns nil for a decorated `//forge:optional-component` that is absent, where
+  `NewComponents` wrapped the nil: `forge lint --graph` names each consumer
+  field that must become `// forge:optional-dep`;
+- moves the methods of `graph_compose.go`, if you adopted roots one at a time,
+  into `compose.go`; a component both files construct with different values is
+  listed, and you decide;
 - deletes `lifecycle.go`, `server.go`, `mounts_services_gen.go` and
   `cmd/<bin>/cmd/{services,workers,operators}/`; rewrites `root.go`
   (`root.AddCommand(rootCommands(deps)...)`, no group factories) and
   `main.go` (`cmd.Execute()`); retypes `APIKeyValidator(*Infra)` to `*DB`; and
   points the e2e harness at `server`.
 
-The one root afterwards is the generated default, `server`: every service,
-worker and operator — what `<bin> server` ran. The retired per-component
-subcommands are listed; a workload in `deploy/kcl` that runs one is named
-too.
+Each root then runs what its command handed `Serve`:
+
+| The legacy project | The roots |
+|---|---|
+| `<bin> server` ran every service, worker and operator, and you declared no root | the generated default `server`; nothing is written |
+| `<bin> server` ran fewer workers, or you declared roots | `server` written out in `internal/app/roots.go`, with exactly those workers |
+| a per-component subcommand whose component `server` did not run | a root under that command's name, so its process survives |
+| no `server` command | none is written; with no other root declared or derived the codemod stops, because `forge generate` would add a default `server` running everything |
+
+A service whose proto declares another `audience` is never on the `server` root:
+its API listener serves the user audience only. Once a project declares a root,
+forge generates no default one, so a new worker runs only on the roots you add it
+to. The retired subcommands are listed; a workload in `deploy/kcl` that runs one
+is named too.
 
 Anything it cannot map without deciding for you is listed with its file:line,
 and **nothing is written**. A conversion that compiles but changes what a
 process serves — collapsing two deployment groups into one `server`, say — is
 worse than none. Clear each item, then run it again.
+
+It deletes only what forge scaffolded or generated, compared token by token
+(comments and layout aside): a command, function or generated file you wrote or
+edited is listed instead. Through v1.64.0 it deleted a hand-written command in
+those three directories without saying so, when the command returned its
+`&cobra.Command{…}` directly or added only `Args`, `Aliases`, `Example`,
+`Hidden` or other help text. If you converted with one of those versions, check
+`git show --stat --diff-filter=D <the conversion's commit>` for such a file.
 
 ## Step 2 — clearing what it lists
 
@@ -108,9 +150,15 @@ worse than none. Clear each item, then run it again.
 | `OpenInfra` takes options; a `ServeSpec.<Knob>` | Reach — see the worked example below. |
 | `NewComponents` wiring forge did not scaffold (sub-builders, locals, conditionals) | Write each component's `new<X>` method in `compose.go` by hand: one node per method, its Deps values naming other nodes (`g.Repo()`), the graph inputs (`g.Cfg`, `g.Log`, `g.Ctx`) or providers. A conditional value is the method's body (`if g.Cfg.X == "" { … }`). A true cycle is a `func() T` field (a lazy edge). |
 | supervision forge did not scaffold (`lifecyclekit.Singleton`, a wrapper) | A component of its own with `Run` (and `Drain`/`Close`): `type LeasedReaper struct{ … }`, `func NewLeasedReaper(LeasedReaperDeps) (*LeasedReaper, error)`. The graph supervises it from its methods. |
+| the spec a command runs with is not a literal, or mounts only some services | Declare that command's root yourself (`//forge:root <name>`), with exactly the nodes it runs: the generated API listener serves every user-audience service, so a subset needs a route set of your own. |
+| the project has no `server` command and declares no root | One `//forge:root <name>` struct per process it runs. |
+| `new<X>` and `NewComponents` construct `<X>` differently | Make the two agree, or give one a type of its own: a converted project has one `<X>`. |
 | `RunOperators` sets `operatorkit.Options.<X>` | The generated controller manager does not take it from the project: run the operators under a root of their own with a hand-written manager node. |
 | `<X> is retired by the graph` (wire files, tests, `cmd.Serve` callers) | Rewrite over the graph: a test builds the node it tests from its constructor, or a `Graph{…}` and its accessor; a command that called `Serve` with its own spec is a root. |
 | a per-component subcommand with flags or setup | A root (`//forge:root <name> command=<name>`), with the setup in `runRoot` (branch on `root.Name`) or a provider. |
+| a command in one of those directories that runs no process with `Serve` (a tool, a child another command execs) | Move its file into `cmd/<bin>/cmd` and return it from `userCommands` (`commands.go`). |
+| a function of `providers.go` / `lifecycle.go` / `server.go` that is not as forge scaffolded it | Move what you added into a provider, a component or `runRoot`, and restore the rest. |
+| a generated file that is not a forge render | It was edited or disowned: move what you need out of it, and delete it. |
 
 ## Worked example: control-plane's ServeSpec knobs
 

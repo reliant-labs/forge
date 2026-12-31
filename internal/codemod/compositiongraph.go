@@ -17,6 +17,7 @@ import (
 	"golang.org/x/tools/go/ast/astutil"
 	"golang.org/x/tools/imports"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/codegen"
 )
@@ -41,6 +42,10 @@ import (
 //     operators} subcommands go; serve.go is re-scaffolded as runRoot;
 //     root.go and main.go stop naming the retired commands; the e2e
 //     harness runs `server`.
+//   - graph_compose.go, the constructor methods of roots adopted one at a
+//     time, moves into compose.go.
+//   - The roots are what each legacy command handed Serve
+//     (compositiongraph_roots.go).
 //
 // Anything else — an Infra field forge did not put there, a ServeSpec knob,
 // a hand-written command that calls Serve, code that names a retired symbol
@@ -69,11 +74,16 @@ exactly as before. This codemod converts the composition forge scaffolded:
     translated: infra.Log → g.Log, infra.DB → g.DB().DB, c.Tasks → g.Tasks());
   - lifecycle.go, server.go and the per-component subcommands are retired,
     and root.go / main.go stop naming them;
-  - the e2e harness runs ` + "`server`" + `, the one root a project has until it
-    declares more.
+  - the constructor methods of roots adopted one at a time move from
+    graph_compose.go into compose.go, and their ` + "`adopt`" + ` option goes;
+  - the e2e harness runs ` + "`server`" + `.
 
-The default root, ` + "`server`" + `, reaches every service, worker and operator,
-which is what ` + "`<bin> server`" + ` ran. Anything the codemod cannot map without
+Each root runs what its command handed Serve, read from the code. When
+` + "`<bin> server`" + ` ran every service, worker and operator, it stays the default root
+forge generates. When it ran fewer, or the project declares roots of its own,
+the codemod writes ` + "`server`" + ` out in internal/app/roots.go with exactly those
+workers, and a root for each per-component command whose component no ` + "`server`" + `
+ran. A project with no ` + "`server`" + ` command gets none. Anything the codemod cannot map without
 deciding for you — an Infra field of your own, a ServeSpec knob, a command
 that calls Serve, code that names Infra or Components — is listed with its
 file:line and the edit that clears it, and then NOTHING is written. Clear
@@ -114,6 +124,16 @@ type cgPlan struct {
 	blocked []string
 	notes   []string
 	skipRef map[string]bool // file:line references a rewrite already handles
+
+	comps     []cgComp  // the Components fields
+	server    *cgProc   // the legacy `server` command; nil when there is none
+	procs     []*cgProc // the per-component subcommands
+	declared  []string  // the roots the project declares
+	rootNames []string  // the roots the codemod writes
+	// ownRunRoot is true when the tree's own runRoot is kept, and serve.go
+	// with it.
+	ownRunRoot bool
+	audiences  map[string]string // non-user audiences, by service (audienceOf)
 }
 
 type cgFile struct {
@@ -168,9 +188,11 @@ func runCompositionGraph(dir string, opts Options) (Report, error) {
 	p.planLifecycle()
 	p.planAPIKeyValidator()
 	p.planLegacyGenerated()
+	p.planRoots()
+	p.planAudiences()
 	p.planE2E()
 	p.planKCL()
-	p.planMixed()
+	p.planAdopted()
 	p.scanReferences()
 
 	rep := Report{Verify: []string{"forge generate", "go build ./...", "forge lint --graph"}}
@@ -191,23 +213,38 @@ func runCompositionGraph(dir string, opts Options) (Report, error) {
 	}
 	sort.Strings(writes)
 	for _, rel := range writes {
-		rep.Rewrites = append(rep.Rewrites, "rewrite "+rel)
+		verb := "rewrite "
+		if p.files[rel] == nil {
+			verb = "create "
+		}
+		rep.Rewrites = append(rep.Rewrites, verb+rel)
+	}
+	scaffolds := "providers.go, serve.go (runRoot)"
+	if p.ownRunRoot {
+		scaffolds = "providers.go"
 	}
 	rep.Next = append(rep.Next,
-		"run `forge generate`: it scaffolds providers.go, serve.go (runRoot) and the generated graph (graph_gen.go, routes_gen.go, roots_gen.go), then `go build ./...` and `forge lint --graph`",
+		"run `forge generate`: it scaffolds "+scaffolds+" and the generated graph (graph_gen.go, routes_gen.go, roots_gen.go), then `go build ./...` and `forge lint --graph`",
 		fmt.Sprintf("review `git diff HEAD -- %s/serve.go`: an edit you made to the old Serve — an interceptor, CORS, edge middleware — now belongs in providers.go (NewUserChain, NewAPIListener) or in runRoot (process policy)", p.tree),
-		"the one root is `server`, the generated default: every service, worker and operator, as `"+p.bin+" server` ran. Split a process by declaring a `//forge:root <name>` struct in internal/app (`forge skill load architecture`, \"Roots and commands\")",
+		p.rootsNext(),
 	)
 	if len(p.retired) > 0 {
-		rep.Next = append(rep.Next, fmt.Sprintf("retired subcommands (one root runs them all now): `%s %s`", p.bin, strings.Join(p.retired, "`, `"+p.bin+" ")))
+		rep.Next = append(rep.Next, fmt.Sprintf("retired subcommands (the `server` root runs what they ran): `%s %s`", p.bin, strings.Join(p.retired, "`, `"+p.bin+" ")))
 	}
-	rep.Next = append(rep.Next, "deploy/kcl is untouched and still runs `server`; to give each workload exactly its root's config, bind it with `config_gen.root_of(\"server\")` and project its env with `config_gen.workloadEnvMap(cfg, w)` (migrations/v1.0.0/composition-graph — this changes the rendered env)")
+	rep.Next = append(rep.Next, "deploy/kcl is untouched and still runs the same commands; to give each workload exactly its root's config, bind it with `config_gen.root_of(\"server\")` and project its env with `config_gen.workloadEnvMap(cfg, w)` (migrations/v1.0.0/composition-graph — this changes the rendered env)")
 	rep.Next = append(rep.Next, p.notes...)
 	if !write {
 		return rep, nil
 	}
 	for _, rel := range writes {
-		if err := writeFile(filepath.Join(dir, filepath.FromSlash(rel)), p.writes[rel]); err != nil {
+		dst := filepath.Join(dir, filepath.FromSlash(rel))
+		if p.files[rel] == nil {
+			if err := atomicfile.WriteFile(dst, p.writes[rel], 0o644); err != nil {
+				return Report{}, err
+			}
+			continue
+		}
+		if err := writeFile(dst, p.writes[rel]); err != nil {
 			return Report{}, err
 		}
 	}
@@ -378,15 +415,20 @@ func declName(d ast.Decl) string {
 		}
 		return x.Name.Name
 	case *ast.GenDecl:
+		// Every name of a group: one is no stand-in for the rest.
+		var names []string
 		for _, s := range x.Specs {
 			switch sp := s.(type) {
 			case *ast.TypeSpec:
-				return "type " + sp.Name.Name
+				names = append(names, sp.Name.Name)
 			case *ast.ValueSpec:
-				if len(sp.Names) > 0 {
-					return x.Tok.String() + " " + sp.Names[0].Name
+				for _, n := range sp.Names {
+					names = append(names, n.Name)
 				}
 			}
+		}
+		if len(names) > 0 {
+			return x.Tok.String() + " " + strings.Join(names, ", ")
 		}
 	}
 	return "declaration"
@@ -414,14 +456,23 @@ func (p *cgPlan) planProviders() {
 			p.block(f, fld.Pos(), "Infra embeds %s: make what it provides a provider func in providers.go", exprString(f, fld.Type))
 		}
 	}
-	stock := map[string]bool{"type Infra": true, "(Infra).DefaultClient": true, "(Infra).transport": true, "OpenInfra": true, "openDatabase": true}
+	p.blockSideEffects(f)
 	for _, d := range f.ast.Decls {
-		if isImports(d) || blankVar(d) || stock[declName(d)] {
+		if isImports(d) || blankVar(d) || declName(d) == "type Infra" {
+			continue
+		}
+		if forms, ok := stockProviders[declName(d)]; ok {
+			if declName(d) == "OpenInfra" && !stockOpenInfraParams(d.(*ast.FuncDecl)) {
+				continue // blocked below
+			}
+			if !isForm(code(f, d), forms...) {
+				p.block(f, d.Pos(), "%s is not as forge scaffolded it, and %s is re-scaffolded for the graph: make what you added a provider (`func New<X>(<X>Deps) (T, error)`) in a file of its own in internal/app, and restore the rest", declName(d), f.rel)
+			}
 			continue
 		}
 		p.block(f, d.Pos(), "%s: %s is re-scaffolded for the graph, so this declaration needs a file of its own in internal/app first (a provider, if it opens something: `func New<X>(<X>Deps) (T, error)`)", declName(d), f.rel)
 	}
-	if _, fd := p.findFunc("OpenInfra", false); fd != nil && (fd.Type.Params.NumFields() != 3 || hasVariadic(fd)) {
+	if _, fd := p.findFunc("OpenInfra", false); fd != nil && !stockOpenInfraParams(fd) {
 		p.block(f, fd.Pos(), "OpenInfra takes options (%s): what each option switches on is a component a root reaches or not — declare roots, and make what the option guarded a provider only those roots reach", exprString(f, fd.Type.Params))
 	}
 	p.remove(f.rel, f.rel == "internal/app/providers.go")
@@ -439,6 +490,10 @@ func upperFirst(s string) string {
 		return s
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+func stockOpenInfraParams(fd *ast.FuncDecl) bool {
+	return fd.Type.Params.NumFields() == 3 && !hasVariadic(fd)
 }
 
 func hasVariadic(fd *ast.FuncDecl) bool {
@@ -464,10 +519,23 @@ type cgNode struct {
 	alias, ctor  string
 	fallible     bool
 	wrap         string // "alias.NewWithMiddleware" when wrapped
+	optional     bool   // its package is //forge:optional-component
 	keys         []string
 	values       map[string]string // translated
 	conventional bool
-	nils         []string // keys whose value is a bare nil the author wrote
+	nils         []string        // keys whose value is a bare nil the author wrote
+	unset        map[string]bool // keys dropped as forge's placeholders
+	pos          token.Pos
+}
+
+// constructor is n's graph constructor method over the Deps literal deps, as
+// generate writes one.
+func (n *cgNode) constructor(deps string) codegen.GraphConstructor {
+	return codegen.GraphConstructor{
+		Name: n.field, Doc: n.field, Type: n.typ,
+		Call: n.alias + "." + n.ctor + "(" + deps + ")",
+		Wrap: n.wrap, Fallible: n.fallible, Optional: n.optional,
+	}
 }
 
 // trailingComment is the text of the line comment after kv on its line
@@ -484,18 +552,24 @@ func trailingComment(f *cgFile, kv *ast.KeyValueExpr) string {
 	return ""
 }
 
-// planCompose translates NewComponents into graph constructor methods.
+// planCompose translates NewComponents into graph constructor methods, and
+// moves in those of the roots adopted beside it (graph_compose.go).
 func (p *cgPlan) planCompose() {
 	f, fd := p.findFunc("NewComponents", false)
 	if f == nil {
+		p.moveMixedCompose()
 		return
 	}
 	fieldType := map[string]string{}
 	if cf, ts := p.findType("Components"); cf != nil {
 		if st, ok := ts.Type.(*ast.StructType); ok {
+			paths := importNames(cf.ast)
 			for _, fld := range st.Fields.List {
 				for _, n := range fld.Names {
-					fieldType[n.Name] = exprString(cf, fld.Type)
+					typ := exprString(cf, fld.Type)
+					fieldType[n.Name] = typ
+					alias, _, _ := strings.Cut(strings.TrimPrefix(typ, "*"), ".")
+					p.comps = append(p.comps, cgComp{name: n.Name, typ: typ, alias: alias, path: paths[alias]})
 				}
 			}
 		}
@@ -533,15 +607,35 @@ func (p *cgPlan) planCompose() {
 		carried = append(carried, exprString0(f, d))
 	}
 
+	p.blockSideEffects(f)
+
 	conventional := len(carried) == 0
 	for _, n := range nodes {
-		conventional = conventional && n.conventional
+		// A constructor or a wrapper the author chose is carried over.
+		conventional = conventional && n.conventional && n.ctor == "New" && n.wrap == ""
 	}
+	nodes, mixed, methods := p.mixedMethods(f, nodes)
 	if conventional {
-		p.remove(f.rel, f.rel == "internal/app/compose.go")
-		return
+		if len(methods) == 0 {
+			p.remove(f.rel, f.rel == "internal/app/compose.go")
+			return
+		}
+		// generate writes the conventional nodes' methods again.
+		nodes = nil
 	}
-	src, err := renderGraphCompose(f, nodes, carried)
+	carried = append(carried, methods...)
+	from := []*cgFile{f}
+	if mixed != nil {
+		from = append(from, mixed)
+		legacyImports := importNames(f.ast)
+		for name, ipath := range importNames(mixed.ast) {
+			if other := legacyImports[name]; other != "" && other != ipath && name != "_" {
+				p.block(mixed, token.NoPos, "it imports %s as %s, which %s imports %s as, and the two files become one: rename one import before converting", ipath, name, f.rel, other)
+				return
+			}
+		}
+	}
+	src, err := renderGraphCompose(from, nodes, carried)
 	if err != nil {
 		p.block(f, token.NoPos, "the translated compose.go does not format (%v) — convert it by hand", err)
 		return
@@ -598,8 +692,8 @@ func (p *cgPlan) readConstructions(f *cgFile, fd *ast.FuncDecl, infraName, compN
 				n.fallible = true
 				pending[local.Name] = n
 				if i+1 < len(list) {
-					if _, isIf := list[i+1].(*ast.IfStmt); isIf {
-						i++ // the `if err != nil { return … }` guard
+					if stockGuard(list[i+1], f) {
+						i++
 					}
 				}
 				continue
@@ -740,7 +834,10 @@ func (p *cgPlan) ctorNode(f *cgFile, e ast.Expr, infra, comp string, producer ma
 	if lt, ok := lit.Type.(*ast.SelectorExpr); !ok || !isIdent(lt.X, alias.Name) || lt.Sel.Name != "Deps" {
 		return nil
 	}
-	n := &cgNode{alias: alias.Name, ctor: fn.Sel.Name, values: map[string]string{}, conventional: true}
+	n := &cgNode{alias: alias.Name, ctor: fn.Sel.Name, values: map[string]string{}, conventional: true, unset: map[string]bool{}, pos: e.Pos()}
+	if rel, ok := strings.CutPrefix(importPathOf(f.ast, n.alias), p.module+"/"); ok {
+		n.optional = codegen.OptionalComponentPackage(filepath.Join(p.dir, filepath.FromSlash(rel)))
+	}
 	for _, el := range lit.Elts {
 		kv, ok := el.(*ast.KeyValueExpr)
 		if !ok {
@@ -760,6 +857,7 @@ func (p *cgPlan) ctorNode(f *cgFile, e ast.Expr, infra, comp string, producer ma
 		// It leaves the node conventional: a re-scaffolded compose.go
 		// resolves every key afresh too.
 		if codegen.LegacyComposePlaceholder(src, trailingComment(f, kv)) {
+			n.unset[key.Name] = true
 			continue
 		}
 		v, ok := p.translate(f, kv.Value, infra, comp, producer)
@@ -872,16 +970,25 @@ const graphComposeHeader = `// forge-scaffold (USER-OWNED, RECONCILED): the comp
 `
 
 // renderGraphCompose writes compose.go for nodes, in the graph's method
-// shape, plus the declarations carried over from the legacy file.
-func renderGraphCompose(f *cgFile, nodes []*cgNode, carried []string) ([]byte, error) {
+// shape, plus the declarations carried over from the files it replaces.
+func renderGraphCompose(from []*cgFile, nodes []*cgNode, carried []string) ([]byte, error) {
 	var b strings.Builder
 	b.WriteString(graphComposeHeader)
 	b.WriteString("package app\n\nimport (\n")
-	for _, im := range f.ast.Imports {
-		if im.Name != nil {
-			fmt.Fprintf(&b, "\t%s %s\n", im.Name.Name, im.Path.Value)
-		} else {
-			fmt.Fprintf(&b, "\t%s\n", im.Path.Value)
+	seen := map[string]bool{}
+	for _, f := range from {
+		for _, im := range f.ast.Imports {
+			ipath, _ := strconv.Unquote(im.Path.Value)
+			line := "\t" + im.Path.Value + "\n"
+			name := path.Base(ipath)
+			if im.Name != nil {
+				name = im.Name.Name
+				line = "\t" + name + line
+			}
+			if key := name + " " + ipath; !seen[key] {
+				seen[key] = true
+				b.WriteString(line)
+			}
 		}
 	}
 	b.WriteString(")\n")
@@ -892,24 +999,17 @@ func renderGraphCompose(f *cgFile, nodes []*cgNode, carried []string) ([]byte, e
 			fmt.Fprintf(&lit, "\t\t%s: %s,\n", k, n.values[k])
 		}
 		lit.WriteString("\t}")
-		ctor := n.alias + "." + n.ctor + "(" + lit.String() + ")"
-		fmt.Fprintf(&b, "\n// new%s constructs %s.\nfunc (g *Graph) new%s() (%s, error) {\n", n.field, n.field, n.field, n.typ)
-		switch {
-		case n.wrap != "" && n.fallible:
-			fmt.Fprintf(&b, "\tsvc, err := %s\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn %s(svc), nil\n", ctor, n.wrap)
-		case n.wrap != "":
-			fmt.Fprintf(&b, "\treturn %s(%s), nil\n", n.wrap, ctor)
-		case n.fallible:
-			fmt.Fprintf(&b, "\treturn %s\n", ctor)
-		default:
-			fmt.Fprintf(&b, "\treturn %s, nil\n", ctor)
-		}
-		b.WriteString("}\n")
+		b.WriteString(n.constructor(lit.String()).Method())
 	}
 	for _, c := range carried {
 		b.WriteString("\n" + c + "\n")
 	}
-	return imports.Process("compose.go", []byte(b.String()), &imports.Options{Comments: true, TabIndent: true, TabWidth: 8, FormatOnly: false})
+	return processImports("compose.go", []byte(b.String()))
+}
+
+// processImports formats src and drops the imports it does not use.
+func processImports(name string, src []byte) ([]byte, error) {
+	return imports.Process(name, src, &imports.Options{Comments: true, TabIndent: true, TabWidth: 8, FormatOnly: false})
 }
 
 // namesLegacy reports whether d mentions one of names as an identifier.
@@ -934,57 +1034,25 @@ func (p *cgPlan) planLifecycle() {
 			return
 		}
 	}
+	p.blockSideEffects(f)
 	for _, d := range f.ast.Decls {
 		if isImports(d) || blankVar(d) {
 			continue
 		}
 		name := declName(d)
-		switch name {
-		case "type OperatorEntry", "type operatorMarker", "(operatorMarker).Name", "(OperatorEntry).Marker",
-			"(Components).AllWorkers", "(Components).AllOperators", "HasOperators":
-			continue
-		case "RunOperators":
+		if name == "RunOperators" {
+			before := len(p.blocked)
 			p.checkRunOperators(f, d.(*ast.FuncDecl))
-			continue
+			if len(p.blocked) > before {
+				continue
+			}
 		}
-		fd, ok := d.(*ast.FuncDecl)
-		if ok && recvType(fd) == "Components" && strings.HasPrefix(fd.Name.Name, "Worker") && isWrapWorker(fd) {
-			continue
-		}
-		if ok && recvType(fd) == "Components" && strings.HasPrefix(fd.Name.Name, "Operator") && isOperatorEntry(fd) {
+		if stockLifecycle(f, d) {
 			continue
 		}
 		p.block(f, d.Pos(), "%s is supervision forge did not scaffold (a lease, a wrapper, a custom accessor): the graph supervises each worker node from its own Run/Drain/Close — make the wrapper a component of its own (`type LeasedX struct{…}` with Run) a root reaches", name)
 	}
 	p.remove(f.rel, false)
-}
-
-func isWrapWorker(fd *ast.FuncDecl) bool {
-	if fd.Body == nil || len(fd.Body.List) != 1 {
-		return false
-	}
-	ret, ok := fd.Body.List[0].(*ast.ReturnStmt)
-	if !ok || len(ret.Results) != 1 {
-		return false
-	}
-	c, ok := ret.Results[0].(*ast.CallExpr)
-	if !ok || len(c.Args) != 2 {
-		return false
-	}
-	sel, ok := c.Fun.(*ast.SelectorExpr)
-	return ok && sel.Sel.Name == "WrapWorker"
-}
-
-func isOperatorEntry(fd *ast.FuncDecl) bool {
-	if fd.Body == nil || len(fd.Body.List) != 1 {
-		return false
-	}
-	ret, ok := fd.Body.List[0].(*ast.ReturnStmt)
-	if !ok || len(ret.Results) != 1 {
-		return false
-	}
-	cl, ok := ret.Results[0].(*ast.CompositeLit)
-	return ok && isIdent(cl.Type, "OperatorEntry") && len(cl.Elts) == 3
 }
 
 func (p *cgPlan) checkRunOperators(f *cgFile, fd *ast.FuncDecl) {
@@ -1045,17 +1113,6 @@ func (p *cgPlan) planAPIKeyValidator() {
 	end := f.fset.Position(star.X.End()).Offset
 	p.writes[f.rel] = append(append(append([]byte(nil), src[:off]...), "DB"...), src[end:]...)
 	p.skipRef[refKey(f.rel, f.fset.Position(star.X.Pos()).Line)] = true
-}
-
-// planMixed: the constructor methods of roots adopted beside the legacy
-// composition (codegen.MixedComposeFile) become compose.go's when the project
-// converts, and two files declaring one method do not compile. The codemod
-// does not merge owned code for you.
-func (p *cgPlan) planMixed() {
-	rel := "internal/app/" + codegen.MixedComposeFile
-	if f, ok := p.files[rel]; ok {
-		p.block(f, token.NoPos, "%s holds the constructor methods of the roots adopted beside the legacy composition; once converted they belong in compose.go, which is rewritten as the graph's: move each `func (g *Graph) new<X>()` there after converting, or delete %s now and let `forge generate` inject them again (an owned value expression you wrote is then yours to re-apply)", rel, codegen.MixedComposeFile)
-	}
 }
 
 // current is a file's bytes as this plan leaves them so far.

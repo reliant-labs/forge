@@ -217,7 +217,7 @@ func TestObsTargetCachePreservesClusterLocation(t *testing.T) {
 	dir := obsTargetProject(t, "https://cp.example.com")
 	fp := obsTargetFingerprint(dir, "prod")
 	facts := obsbackend.Facts{Env: "prod", Declared: true, Enabled: true, HasCluster: true, ControlPlane: "https://cp.example.com",
-		SelfInstrumented: []string{"app"}}
+		SelfInstrumented: []string{"app"}, RPCHosts: []obsbackend.RPCHost{{Service: "app", Context: "app", Hosted: true}, {Service: "api", Main: "cmd/api", Object: "Deployment/api"}}, RPCUnread: []string{"Deployment/temporal"}}
 	writeObsTarget(dir, "prod", fp, obsTarget{Facts: facts})
 	got, ok := readObsTarget(dir, "prod", fp)
 	if !ok || !reflect.DeepEqual(got.Facts, facts) {

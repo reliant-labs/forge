@@ -181,6 +181,26 @@ func TestCollectGraphJSON_AnUnreadableProjectIsAWrappedError(t *testing.T) {
 	}
 }
 
+// A mixed project's run says which roots it judged and that the legacy
+// composition was not; the note never gates.
+func TestMixedGraphNote(t *testing.T) {
+	got := ranNote(mixedGraphNote([]string{"Public", "Tick"}))
+	want := "judged the adopted roots (Public, Tick) only: the legacy Infra / NewComponents composition beside them is not judged"
+	if got.Message != want || anyErrorFinding([]lintJSONFinding{got}) {
+		t.Errorf("note = %+v, want the message %q", got, want)
+	}
+}
+
+// A legacy project has no graph: no finding, and no note either.
+func TestCollectGraphJSON_LegacyProjectIsUnchanged(t *testing.T) {
+	dir := t.TempDir()
+	writeLintFile(t, dir, "go.mod", "module example.com/x\n\ngo 1.27.3\n")
+	writeLintFile(t, dir, "internal/app/compose.go", "package app\n\ntype Infra struct{}\n")
+	if got, err := collectGraphJSON(dir, nil); err != nil || len(got) != 0 {
+		t.Fatalf("a legacy project gained findings: %+v, %v", got, err)
+	}
+}
+
 func TestClosedSetFixHint(t *testing.T) {
 	t.Run("no fix available points at the declaration", func(t *testing.T) {
 		got := closedSetFixHint(closedset.Finding{})

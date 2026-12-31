@@ -68,7 +68,8 @@ Whether a change is safe depends on who consumes the proto, not on forge.
   contract (often a `buf breaking` gate in CI). Never remove or renumber a field
   or RPC in one step: add the new shape beside the old, mark the old one
   `[deprecated = true]`, and remove it only when the contract allows, with its
-  tag and name `reserved`. Load `proto-breaking` for the flow.
+  tag and name `reserved`. `forge obs removed-rpcs <env>` says if an RPC
+  is still called. Load `proto-breaking` for the flow.
 
 If you cannot tell which kind a proto is, treat it as published and ask.
 

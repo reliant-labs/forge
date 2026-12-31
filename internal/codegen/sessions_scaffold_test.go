@@ -49,6 +49,39 @@ func TestProvidersGraph_SessionsWireTheBrokerAndTheAuthenticator(t *testing.T) {
 	}
 }
 
+// A login broker scaffolded before server-side sessions declares neither
+// SessionRefresher nor WithSessions, and forge never rewrites it: a
+// providers.go born beside it must not call them.
+func TestRenderGraphProviders_SessionsNeedABrokerThatTakesThem(t *testing.T) {
+	for name, tc := range map[string]struct {
+		broker string
+		want   bool
+	}{
+		"no broker yet":   {"", true},
+		"today's broker":  {"package app\n\nfunc WithSessions() {}\n\nfunc SessionRefresher() {}\n", true},
+		"before sessions": {"package app\n\nfunc RegisterLoginBroker() {}\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.broker != "" {
+				if err := os.MkdirAll(filepath.Join(dir, "internal", "app"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "internal", "app", "login_broker.go"), []byte(tc.broker), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			src, data, err := renderGraphProviders("example.com/rbc", "postgres", dir, 0, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if data.Sessions != tc.want || strings.Contains(string(src), "SessionRefresher(") != tc.want || !strings.Contains(string(src), "RegisterLoginBroker(") {
+				t.Errorf("sessions wired = %v, want %v, the broker mounted either way", data.Sessions, tc.want)
+			}
+		})
+	}
+}
+
 func TestWriteSessionsMigration(t *testing.T) {
 	dir := t.TempDir()
 	if err := writeSessionsMigration(dir); err != nil {

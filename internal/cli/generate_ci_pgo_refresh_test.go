@@ -299,6 +299,13 @@ func TestCIEnvBuildsPGOBinary(t *testing.T) {
 			if got := ciEnvBuildsPGOBinary(root, tc.e); got != tc.want {
 				t.Errorf("ciEnvBuildsPGOBinary = %v, want %v", got, tc.want)
 			}
+			// proto-breaking.yml's check does not follow the PGO setting.
+			if strings.Contains(name, "PGO turned off") && !ciEnvServesRPCs(root, tc.e) {
+				t.Error("turning PGO off took the env out of the removed-rpcs check")
+			}
+			if strings.Contains(name, "a static site") && ciEnvServesRPCs(root, tc.e) {
+				t.Error("a static site's env serves no rpc")
+			}
 		})
 	}
 }

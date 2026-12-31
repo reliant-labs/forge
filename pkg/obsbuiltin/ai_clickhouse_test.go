@@ -297,7 +297,7 @@ func TestAICallCountsOnceOnClickHouse(t *testing.T) {
 		{"both failed", []fixtureSpan{{id: "app", status: "Error", attrs: chat()}, {parent: "app", status: "Error", attrs: chat()}}, "1\t0\t1"},
 		{"a failed attempt under a call that succeeded", []fixtureSpan{{id: "app", attrs: chat(input, "100")}, {parent: "app", status: "Error", attrs: chat()}}, "1\t100\t0"},
 		{"parent just before the range", []fixtureSpan{{at: before, id: "app", attrs: chat(input, "100")}, {parent: "app", attrs: chat(input, "90")}}, "0\t0\t0"},
-		{"parent in another environment", []fixtureSpan{{env: "e2", id: "app", attrs: chat(input, "100")}, {parent: "app", attrs: chat(input, "90")}}, "1\t90\t0"},
+		{"parent in another environment", []fixtureSpan{{env: "e2", id: "app", attrs: chat(input, "100", genai.AttrCostUSD, "0.1")}, {parent: "app", attrs: chat(input, "90", genai.AttrCostUSD, "0.09")}}, "1\t90\t0"},
 	}
 	var spans []fixtureSpan
 	for _, tc := range cases {
@@ -322,6 +322,23 @@ func TestAICallCountsOnceOnClickHouse(t *testing.T) {
 		sql := "SELECT countIf(c), sumIf(" + aiIn + ", c), countIf(c AND " + aiError + ") FROM (SELECT *, " + aiCall + " AS c FROM otel_traces WHERE " + aiScope + " AND TraceId = " + lit(tc.name) + ")"
 		if got := ch.run(sql, start, end, "e1"); got != tc.want {
 			t.Errorf("%s: calls, tokens, failed = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	// A selected parent in a different environment still answers only for
+	// its own environment, including when the scope is unrestricted.
+	crossEnvSQL := "SELECT countIf(c), sumIf(" + aiIn + ", c), round(sumIf(" + aiCost + ", c), 2) FROM (SELECT *, " + aiCall + " AS c FROM otel_traces WHERE " + aiScope + " AND TraceId = 'parent in another environment')"
+	for name, envs := range map[string][]string{
+		"both environments": {"e1", "e2"},
+		"unrestricted":      nil,
+	} {
+		sql := crossEnvSQL
+		if envs == nil {
+			// The harness binds an empty restricted scope to the no-env sentinel.
+			// Use the empty array that an unrestricted SQLPanel binds instead.
+			sql = strings.ReplaceAll(sql, "{env_ids:Array(String)}", "CAST([], 'Array(String)')")
+		}
+		if got := ch.run(sql, start, end, envs...); got != "2\t190\t0.19" {
+			t.Errorf("%s: calls, tokens, cost = %q, want 2, 190, 0.19", name, got)
 		}
 	}
 	// The dashboards read through the same predicate: thirteen calls, 660 tokens.

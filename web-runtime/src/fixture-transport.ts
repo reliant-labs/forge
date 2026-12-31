@@ -25,7 +25,8 @@
 //      handler.
 //   2. The service DEFAULTS (`defaults`): a deterministic, schema-valid
 //      response built from the method's descriptor (mock-values.ts).
-//   3. Otherwise Unimplemented, naming the method.
+//   3. Otherwise Unimplemented, naming the method and marked so that
+//      `isUnanswered` tells it from a handler's own.
 //
 // Imported through the "@reliantlabs/forge-web-runtime/fixture-transport"
 // subpath, never the barrel, so a production bundle that only lazy-loads it
@@ -62,6 +63,13 @@ import {
   serviceDefaults,
   type AnyServiceDefaults,
 } from "./mock-values.js";
+import { unansweredError } from "./unanswered.js";
+
+export {
+  FIXTURE_ERROR_HEADER,
+  FIXTURE_UNANSWERED,
+  isUnanswered,
+} from "./unanswered.js";
 
 /** One JSON fixture and the message it must decode to. See {@link fixtureJson}. */
 export interface FixtureJson<Desc extends DescMessage = DescMessage> {
@@ -474,9 +482,8 @@ function serviceImpl(
       }
     };
     const unimplemented = () =>
-      new ConnectError(
+      unansweredError(
         `fixture-transport: no route, scenario handler or service default for ${key}`,
-        Code.Unimplemented,
       );
     switch (method.methodKind) {
       case "unary":

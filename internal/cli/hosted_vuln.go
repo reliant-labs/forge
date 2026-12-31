@@ -77,6 +77,9 @@ type hostedVulnFeatures struct {
 	// records the calling org's SBOM of a static site's published files.
 	// Gates making one at a cut (planHostedSiteSBOM).
 	PublishedSiteSBOM bool
+	// advertised is the same answer's bundle_document_features, which also
+	// name what the control plane enforces (recorded_only_settings.go).
+	advertised []string
 }
 
 // acceptsUploads reports whether RecordReleaseSBOM is live. "vuln-findings"
@@ -91,7 +94,8 @@ func (f hostedVulnFeatures) acceptsUploads() bool { return f.SBOMUpload || f.Fin
 // is returned: not knowing is not "none".
 func readHostedVulnFeatures(ctx context.Context, client cloudCaller) (hostedVulnFeatures, error) {
 	var caps struct {
-		Features []string `json:"vulnerabilityFeatures"`
+		Features   []string `json:"vulnerabilityFeatures"`
+		Advertised []string `json:"bundleDocumentFeatures"`
 	}
 	if err := client.Call(ctx, procDeployCapabilities, map[string]any{}, &caps); err != nil {
 		if hostedUnimplemented(err) {
@@ -99,7 +103,7 @@ func readHostedVulnFeatures(ctx context.Context, client cloudCaller) (hostedVuln
 		}
 		return hostedVulnFeatures{}, err
 	}
-	out := hostedVulnFeatures{Features: caps.Features}
+	out := hostedVulnFeatures{Features: caps.Features, advertised: caps.Advertised}
 	for _, f := range caps.Features {
 		out.SBOMUpload = out.SBOMUpload || f == hostedVulnFeatureSBOMUpload
 		out.Findings = out.Findings || f == hostedVulnFeatureFindings
@@ -285,6 +289,7 @@ const (
 //
 // An anonymous (--claimable) deploy prints none of the above but one thing:
 // a refused upload, as a single line for the whole cut (claimableSBOMNote).
+// (An artifact with no SBOM to upload was named by generateReleaseSBOMs.)
 // Its SBOMs are evidence the deploy plan and the env's provenance_sbom gate
 // read, so their absence is something its human must know. Whatever the
 // outcome, it is remembered for the plan that follows (sbomUploadOutcome).
@@ -296,6 +301,7 @@ func (s *hostedStore) recordReleaseSBOMs(ctx context.Context, r release.Release)
 		}
 	}
 	sort.Strings(names)
+	noteSBOMsNotMade(ctx, s.endpoint, s.sbomProject(r), r.Version, sbomsNotMade(r.Artifacts))
 	source := r.SourceSBOM.HasSBOM()
 	warn := s.warn
 	if warn == nil {
@@ -382,10 +388,7 @@ func (s *hostedStore) recordReleaseSBOMs(ctx context.Context, r release.Release)
 	if len(names) == 0 {
 		return
 	}
-	project := r.Project
-	if project == "" {
-		project = s.project
-	}
+	project := s.sbomProject(r)
 	kept := false
 	defer func() { noteSBOMUploadOutcome(ctx, s.endpoint, project, r.Version, kept) }()
 	if store == nil {
@@ -405,6 +408,15 @@ func (s *hostedStore) recordReleaseSBOMs(ctx context.Context, r release.Release)
 		// same way, or the first refusal stopped the rest.
 		fmt.Fprintln(loud, claimableSBOMNote(s.endpoint, r.Version, why))
 	}
+}
+
+// sbomProject is the project r's SBOMs are filed under: its own, else the
+// store's.
+func (s *hostedStore) sbomProject(r release.Release) string {
+	if r.Project != "" {
+		return r.Project
+	}
+	return s.project
 }
 
 // sbomPushNotKept is why the control plane did not keep every SBOM of names
@@ -553,6 +565,30 @@ func sbomUploadOutcome(ctx context.Context, endpoint, project, version string) (
 	return v.(bool), true
 }
 
+// sbomsNotMadeKey is an upload key's entry for the artifacts this deploy's
+// cut made no SBOM for.
+type sbomsNotMadeKey string
+
+// noteSBOMsNotMade records which artifacts this deploy's cut made no SBOM
+// for, and why (sbomsNotMade), for the refusal that may follow.
+func noteSBOMsNotMade(ctx context.Context, endpoint, project, version string, notMade []string) {
+	if outcomes, ok := ctx.Value(sbomUploadOutcomesKey{}).(*sync.Map); ok && len(notMade) > 0 {
+		outcomes.Store(sbomsNotMadeKey(sbomUploadKey(endpoint, project, version)), notMade)
+	}
+}
+
+// sbomsNotMadeBy is what noteSBOMsNotMade recorded in this deploy, nil when
+// it cut no such release or made every SBOM.
+func sbomsNotMadeBy(ctx context.Context, endpoint, project, version string) []string {
+	outcomes, ok := ctx.Value(sbomUploadOutcomesKey{}).(*sync.Map)
+	if !ok {
+		return nil
+	}
+	v, _ := outcomes.Load(sbomsNotMadeKey(sbomUploadKey(endpoint, project, version)))
+	notMade, _ := v.([]string)
+	return notMade
+}
+
 // sbomNotKeptNote is what an sbom_missing refusal of version says beside its
 // usual next step, a re-cut with SBOMs, when that step cannot help: this
 // deploy's own cut generated the release's SBOMs and the control plane at
@@ -571,28 +607,35 @@ func sbomNotKeptNote(ctx context.Context, endpoint, project, version string) (no
 	case known && !kept:
 		return fmt.Sprintf("release %s's cut generated its SBOMs, but %s did not keep them (the cut's warnings said why), and a re-cut sends them the same way. "+
 			"Fix what the cut reported, then cut a new release (forge env build <env> --release <new version>)", version, endpoint), true
-	case !known && claimable:
+	case !known && claimable && len(sbomsNotMadeBy(ctx, endpoint, project, version)) == 0:
 		return fmt.Sprintf("if the cut said %s did not keep release %s's SBOMs, a re-cut by this unclaimed deploy is answered the same way: claim the deploy first", endpoint, version), false
 	}
 	return "", false
 }
 
-// explainSBOMMissing adds sbomNotKeptNote to a control plane's sbom_missing
-// refusal of version, whose own text always asks for a re-cut. The reason
-// and exit code are the control plane's, unchanged; only the detail grows.
+// explainSBOMMissing adds to a control plane's sbom_missing refusal of
+// version, whose own text always asks for a re-cut, what this deploy knows:
+// why its cut made no SBOM (the control plane sees only that none arrived),
+// and sbomNotKeptNote. The reason and exit code are the control plane's,
+// unchanged; only the detail grows.
 func (s *hostedStore) explainSBOMMissing(ctx context.Context, version string, refused *promoteRefusedError) {
 	if refused == nil || refused.Reason != reasonSBOMMissing {
 		return
 	}
-	note, _ := sbomNotKeptNote(ctx, s.endpoint, s.project, version)
-	if note == "" {
-		return
+	var notes []string
+	if notMade := sbomsNotMadeBy(ctx, s.endpoint, s.project, version); len(notMade) > 0 {
+		notes = append(notes, fmt.Sprintf("release %s's cut made no SBOM for %s. A re-cut is refused the same way until that is fixed",
+			version, strings.Join(notMade, "; ")))
 	}
-	if refused.Detail == "" {
-		refused.Detail = "Note: " + note
-		return
+	if note, _ := sbomNotKeptNote(ctx, s.endpoint, s.project, version); note != "" {
+		notes = append(notes, note)
 	}
-	refused.Detail += "\n  Note: " + note
+	for _, note := range notes {
+		if refused.Detail != "" {
+			refused.Detail += "\n  "
+		}
+		refused.Detail += "Note: " + note
+	}
 }
 
 // The upload's request timeout: the client's default 30s, plus a second per

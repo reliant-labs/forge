@@ -308,6 +308,14 @@ var shippedRules = []rolloutGroup{
 // newRules holds the rules introduced with explicit grace, each row keyed to
 // the release that really ships it.
 var newRules = []rolloutGroup{
+	// A delivery_policy block with only default values, which forge does not
+	// record (lint_policy_block.go). The lane is advisory (its findings are
+	// warnings at any pin); the row is what lets lint.rules raise it.
+	{
+		IntroducedIn: nextRelease,
+		Grace:        &rolloutGrace{Reason: "A block that only spells out the defaults was never reported; warn for a release so each project can state a value of its own or drop the block"},
+		Rules:        []string{rulePolicyBlockNotRecorded},
+	},
 	// (forge.v1.admin_field).row_subject (forge skill load api-admin): a
 	// row list naming a subject no admin action declares, on a field that
 	// is not a repeated message, or on a request field.
@@ -487,6 +495,12 @@ var newRules = []rolloutGroup{
 	// forge lint: an env whose DockerBuild.context is a path `forge env build`
 	// refuses (lint_build_context.go). The rule reports it before a build.
 	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "A project can render an env it never builds (a sample, or a context since replaced by a promoted image); warn for a release before a context the build refuses fails forge lint"}, Rules: []string{ruleBuildContextOutsideProject}},
+	// forge lint: a frontend that serves fixtures and can still reach a live
+	// service (fixtures_origins.go, forge#2725).
+	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "A fixture env that renders today may carry a live origin; warn for a release so each can blank it or allow it with a reason before it fails forge lint"}, Rules: []string{ruleFixturesLiveOrigin}},
+	// forge lint --graph judged nothing beside a legacy composition; it now
+	// judges the roots such a project adopted, under the rules above.
+	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "A project adopting roots one at a time was never judged by forge lint --graph; warn for a release so each can fix an audience or an unguarded optional component on the roots it already runs"}, Rules: []string{ruleGraphAdoptedRoots}},
 }
 
 // rolloutLinkFixture is a grace row linked into a test build of the forge

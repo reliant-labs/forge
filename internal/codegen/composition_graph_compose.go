@@ -78,32 +78,45 @@ func renderGraphMethod(n *graphNode, assigns []graphAssign) string {
 		lit.WriteString("\n")
 	}
 	lit.WriteString("\t}")
-	call := n.Ctor + "(" + lit.String() + ")"
+	c := GraphConstructor{Name: n.Name, Doc: n.Doc, Type: n.Type, Call: n.Ctor + "(" + lit.String() + ")", Fallible: n.Fallible, Optional: n.Optional}
+	if n.Wrapped {
+		c.Wrap = n.importAlias() + "." + n.MiddlewareCtor
+	}
+	return c.Method()
+}
 
-	var b strings.Builder
-	fmt.Fprintf(&b, "\n// new%s constructs %s.\n", n.Name, n.Doc)
-	fmt.Fprintf(&b, "func (g *Graph) new%s() (%s, error) {\n", n.Name, n.Type)
+// GraphConstructor is a node's constructor method, as generate and
+// `forge fix composition-graph` both write it.
+type GraphConstructor struct {
+	Name, Doc, Type string
+	Call            string // pkg.New(pkg.Deps{…})
+	Wrap            string // the decorator's constructor, "" when undecorated
+	Fallible        bool   // Call returns an error too
+	Optional        bool   // OptionalComponentPackage
+}
+
+// Method renders the whole method.
+func (c GraphConstructor) Method() string {
+	return fmt.Sprintf("\n// new%s constructs %s.\nfunc (g *Graph) new%s() (%s, error) {\n%s}\n", c.Name, c.Doc, c.Name, c.Type, c.Body())
+}
+
+// Body renders the method's statements.
+func (c GraphConstructor) Body() string {
 	switch {
-	case n.Wrapped && n.Optional && n.Fallible:
+	case c.Wrap != "" && c.Optional && c.Fallible:
 		// An optional component's nil is "absent": wrapping it would hand
 		// consumers a non-nil decorator over nothing.
-		fmt.Fprintf(&b, "\tsvc, err := %s\n\tif err != nil || svc == nil {\n\t\treturn nil, err\n\t}\n\treturn %s(svc), nil\n",
-			call, n.importAlias()+"."+n.MiddlewareCtor)
-	case n.Wrapped && n.Optional:
-		fmt.Fprintf(&b, "\tsvc := %s\n\tif svc == nil {\n\t\treturn nil, nil\n\t}\n\treturn %s(svc), nil\n",
-			call, n.importAlias()+"."+n.MiddlewareCtor)
-	case n.Wrapped && n.Fallible:
-		fmt.Fprintf(&b, "\tsvc, err := %s\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn %s(svc), nil\n",
-			call, n.importAlias()+"."+n.MiddlewareCtor)
-	case n.Wrapped:
-		fmt.Fprintf(&b, "\treturn %s(%s), nil\n", n.importAlias()+"."+n.MiddlewareCtor, call)
-	case n.Fallible:
-		fmt.Fprintf(&b, "\treturn %s\n", call)
-	default:
-		fmt.Fprintf(&b, "\treturn %s, nil\n", call)
+		return fmt.Sprintf("\tsvc, err := %s\n\tif err != nil || svc == nil {\n\t\treturn nil, err\n\t}\n\treturn %s(svc), nil\n", c.Call, c.Wrap)
+	case c.Wrap != "" && c.Optional:
+		return fmt.Sprintf("\tsvc := %s\n\tif svc == nil {\n\t\treturn nil, nil\n\t}\n\treturn %s(svc), nil\n", c.Call, c.Wrap)
+	case c.Wrap != "" && c.Fallible:
+		return fmt.Sprintf("\tsvc, err := %s\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn %s(svc), nil\n", c.Call, c.Wrap)
+	case c.Wrap != "":
+		return fmt.Sprintf("\treturn %s(%s), nil\n", c.Wrap, c.Call)
+	case c.Fallible:
+		return fmt.Sprintf("\treturn %s\n", c.Call)
 	}
-	b.WriteString("}\n")
-	return b.String()
+	return fmt.Sprintf("\treturn %s, nil\n", c.Call)
 }
 
 // importAlias is the alias of a component node's package.

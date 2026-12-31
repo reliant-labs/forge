@@ -329,7 +329,11 @@ func (q AISessionsQuery) Compile() (Stmt, error) {
 	if c := b.envCond(parents); c != "" {
 		parentScope += " AND " + c
 	}
-	call := genaisql.CountedCall(b.table(q.Scope, "otel_traces"), parentScope)
+	environment := envIDExpr
+	if q.Scope.EnvIDColumn {
+		environment = envIDColumn
+	}
+	call := genaisql.CountedCall(b.table(q.Scope, "otel_traces"), parentScope, environment)
 	sql := "WITH " + spanAttr(key) + " AS group_key,\n     " + call + " AS ai_is_call,\n     " + aiSessionWith + "\n" +
 		"SELECT " + aiSessionCols + "\n" +
 		"FROM " + b.table(q.Scope, "otel_traces") + "\n" + where(conds) + "\n" +

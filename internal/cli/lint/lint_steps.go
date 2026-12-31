@@ -683,6 +683,19 @@ func lintPipeline() []linterStep {
 			collect: collectInventoryJSON,
 		},
 
+		// 13d-ter-septies. A frontend serving fixtures whose runtime config
+		// still names a live origin (see fixtures_origins.go). Gates through
+		// the warn-first rollout.
+		{
+			name:  "fixtures-live-origin lint",
+			gates: true,
+			scope: scopeByFile,
+			shouldRun: func(rc *lintRunCtx) (bool, string) {
+				return rc.cwd != "" && dirExists(filepath.Join(rc.cwd, deployKCLDirFor(rc.cfg))), ""
+			},
+			collect: collectFixturesOriginsJSON,
+		},
+
 		// 13d-quater. identity-share-with: a forge.ManagedIdentity share_with
 		// whose owner env is missing, declares no identity, is itself a sharer
 		// or is not hosted. One env's render cannot see another's, so this
@@ -695,6 +708,21 @@ func lintPipeline() []linterStep {
 				return rc.cwd != "" && dirExists(filepath.Join(rc.cwd, deployKCLDirFor(rc.cfg))), ""
 			},
 			collect: collectIdentityShareJSON,
+		},
+
+		// 13d-quinquies. A delivery_policy block with only default values,
+		// which forge does not record (see lint_policy_block.go). ADVISORY:
+		// warnings; lint.rules can raise it.
+		{
+			name:  "delivery-policy-block lint",
+			gates: false,
+			scope: scopeByFile,
+			shouldRun: func(rc *lintRunCtx) (bool, string) {
+				return rc.cwd != "" && dirExists(filepath.Join(rc.cwd, deployKCLDirFor(rc.cfg))), ""
+			},
+			collect: func(rc *lintRunCtx) ([]lintJSONFinding, bool, error) {
+				return collectPolicyBlockJSON(rc.ctx, rc.cwd, rc.cfg), false, nil
+			},
 		},
 
 		// 13d-bis. Column-markers — flags a COMMENT ON TABLE/VIEW/COLUMN/

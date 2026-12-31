@@ -55,7 +55,7 @@ func aiAlertSpans(env, since string) string {
 // aiAlertCall is aiCall for a rule over aiAlertSpans(env, since): a model call,
 // counted once.
 func aiAlertCall(env, since string) string {
-	return genaisql.CountedCall("otel_traces", aiAlertSpans(env, since+" - "+genaisql.ParentLookbackSQL))
+	return genaisql.CountedCall("otel_traces", aiAlertSpans(env, since+" - "+genaisql.ParentLookbackSQL), "ResourceAttributes['deployment.environment.name']")
 }
 
 // minutesAgo is now() less n minutes.

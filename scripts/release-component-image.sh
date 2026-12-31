@@ -24,7 +24,8 @@
 #                                   both platforms as a consumer would, THEN attach
 #                                   the digest to the release and, for a stable tag
 #                                   whose image inputs changed since the tag
-#                                   kcl/base.k pins, open the pin pull request. A
+#                                   kcl/base.k pins, open the pin pull request,
+#                                   labelled hold or not at all. A
 #                                   failed verification attaches and pins nothing.
 #
 # Outputs are appended to $GITHUB_OUTPUT (stdout outside Actions). Environment:
@@ -46,11 +47,13 @@ set -euo pipefail
 COMPONENT="${COMPONENT:-forge-ml-remediator}"
 # What differs between the components: the workflow that signs, the build
 # script, the kcl/base.k constant the pin writes, the pin's branch and title
-# scope, and the docs/releasing.md section.
+# scope, the docs/releasing.md section, and what else merging the pin does.
+pin_effect=""
 case "$COMPONENT" in
 forge-ml-remediator)
   workflow_file=release-ml-remediator.yml build_script=scripts/build-ml-remediator-image.sh
-  pin_var=ML_REMEDIATOR_IMAGE pin_branch=ml-remediator pin_scope=ml doc_section="The ML remediation executor image" ;;
+  pin_var=ML_REMEDIATOR_IMAGE pin_branch=ml-remediator pin_scope=ml doc_section="The ML remediation executor image"
+  pin_effect="Merging this turns the remediation executor on by default, from the next release, for every env that declares \`forge.Remediation\` in a mode other than \`off\` and has no \`control_plane\`." ;;
 forge-query)
   workflow_file=release-query-image.yml build_script=scripts/build-query-image.sh
   pin_var=FORGE_QUERY_IMAGE pin_branch=query pin_scope=deploy doc_section="The forge-query image" ;;
@@ -66,7 +69,7 @@ out="${GITHUB_OUTPUT:-/dev/stdout}"
 tag_re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 digest_re='^sha256:[0-9a-f]{64}$'
 
-usage() { sed -n '2,43p' "$0" >&2; exit 2; }
+usage() { sed -n '2,44p' "$0" >&2; exit 2; }
 die() { echo "::error::$*" >&2; exit 1; }
 notice() { echo "::notice::$*" >&2; }
 
@@ -189,7 +192,7 @@ pinned_tag() {
 }
 
 pin() {
-  local tag="$1" ref="$2" inputs="$3" branch="release/$pin_branch-$1" pinned specs
+  local tag="$1" ref="$2" inputs="$3" branch="release/$pin_branch-$1" pinned specs body
   [ -n "${GH_TOKEN:-}" ] || die "GH_TOKEN is unset: the pin pull request needs it"
   git fetch --depth=1 origin main
   git checkout -B "$branch" FETCH_HEAD
@@ -212,11 +215,45 @@ pin() {
   fi
   git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
     commit -am "fix($pin_scope): pin the $COMPONENT image of $tag"
+  push_pin "HEAD:refs/heads/$branch"
+  body="Pins $pin_var in kcl/base.k to \`$ref\`, built from $tag, signed with cosign and attested by $workflow_file (docs/releasing.md, \"$doc_section\").
+
+Checked while this was opened: $(anonymous_pull "$ref").
+
+\`hold\` stays until the image has been pulled by digest without signing in, for linux/amd64 and linux/arm64: forge renders no pull secret for it."
+  [ -z "$pin_effect" ] || body="$body
+
+$pin_effect"
+  # gh opens the pull request and labels it in a second call. A pin without
+  # its hold must not stay open: deleting its branch closes it, and lets a
+  # retry push the branch again.
+  if ! gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+    --title "fix($pin_scope): pin the $COMPONENT image of $tag" --label hold --body "$body"; then
+    push_pin ":refs/heads/$branch" || die "the pin pull request was not opened with its hold label, and its branch $branch could not be deleted: close it by hand"
+    die "the pin pull request was not opened with its hold label: its branch $branch is deleted"
+  fi
+}
+
+# push_pin pushes one refspec to the pin's remote.
+push_pin() {
   git -c credential.helper= -c credential.helper="$credential_helper" \
-    push "${IMAGE_REMOTE:-https://github.com/$GITHUB_REPOSITORY}" "HEAD:refs/heads/$branch"
-  gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
-    --title "fix($pin_scope): pin the $COMPONENT image of $tag" \
-    --body "Pins $pin_var in kcl/base.k to \`$ref\`, built from $tag, signed with cosign and attested by $workflow_file (docs/releasing.md, \"$doc_section\")."
+    push "${IMAGE_REMOTE:-https://github.com/$GITHUB_REPOSITORY}" "$1"
+}
+
+# anonymous_pull says whether the registry serves the image to a caller with
+# no credentials. It informs the pin's reader and never fails: the digest is
+# valid either way.
+anonymous_pull() {
+  local config err
+  config="$(mktemp -d)"
+  if err="$(env -u GH_TOKEN -u BUILDX_BUILDER DOCKER_CONFIG="$config" docker buildx imagetools inspect "$1" 2>&1)"; then
+    echo "the image can be pulled without signing in"
+  elif grep -qiE 'forbidden|unauthorized' <<< "$err"; then
+    echo "the image is private: an organization owner has to make it public first"
+  else
+    echo "whether the image can be pulled without signing in is not known, the registry did not answer"
+  fi
+  rm -rf "$config"
 }
 
 cmd_finish() {

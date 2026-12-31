@@ -51,7 +51,9 @@
 # scripts/golangci-tag-passes.sh lists (golangci-lint --build-tags=e2e,... from
 # the root or pkg/) runs over the changed directories it names, so a change
 # to an e2e or integration test, or one that breaks one, is linted before it
-# merges. No package and no tagged pass: it says so and exits 0 before
+# merges. A directory two of those passes name (internal/cli: e2e and
+# integration) is linted once, under the tags of both, when that finds the same
+# (one_pass below); --quick and --plan keep a pass per tag set. No package and no tagged pass: it says so and exits 0 before
 # loading anything.
 #
 # What it leaves to the Lint job on main: packages the diff did not touch,
@@ -204,6 +206,92 @@ if ! at_pin; then
   rm -f "$tools_log"
 fi
 golangci-lint version
+
+# one_pass DIR PKG UNION TAGS...: 0 when one pass over PKG under UNION, the tags
+# of every TAGS, can stand for a pass per TAGS. Every file a TAGS builds is in
+# UNION's build, so none goes unlinted. PKG type-checks under UNION and under
+# each TAGS alone, so no file behind one of them uses a name only another
+# declares, and `unused` finds what the separate passes find. And what PKG
+# depends on is the same source under both (same_deps): a dependency whose
+# function returns an error under one TAGS and nothing under UNION would hide an
+# errcheck finding. Anything else, a type error included, is left to the
+# separate passes to report.
+one_pass() (
+  cd "$1" || exit 1
+  pkg=$2 union=$3
+  shift 3
+  files() {
+    go list -e -tags="$1" -f '{{range .GoFiles}}{{println .}}{{end}}{{range .CgoFiles}}{{println .}}{{end}}{{range .TestGoFiles}}{{println .}}{{end}}{{range .XTestGoFiles}}{{println .}}{{end}}' "$pkg"
+  }
+  self=$(go list -e -f '{{.Dir}}' "$pkg") || exit 1
+  # The Go files of every package PKG and its tests depend on, as IMPORT|FILE.
+  # A package rebuilt for PKG's test (IMPORT [PKG.test]) counts as itself.
+  deps() {
+    # shellcheck disable=SC2016 # a go list template, not shell
+    go list -e -deps -test -tags="$1" -f '{{$p := .ImportPath}}{{$d := .Dir}}{{range .GoFiles}}{{$d}}|{{$p}}|{{$d}}/{{.}}{{println}}{{end}}{{range .CgoFiles}}{{$d}}|{{$p}}|{{$d}}/{{.}}{{println}}{{end}}' "$pkg" |
+      awk -F'|' -v self="$self" 'NF && $1 != self { sub(/ \[.*/, "", $2); print $2 "|" $3 }' | LC_ALL=C sort -u
+  }
+  # same_deps ALONE JOINED: every package of ALONE has the same files in JOINED.
+  # One difference is let through: a file that holds nothing but an unexported
+  # true/false variable (pkg/testkit's lane_*.go). Its type is bool in both, and
+  # no other file can make a constant of it, so linters read all other code of the
+  # package the same. A constant is not let through: an unchanged file can
+  # export it (const Enabled = lane), and a branch on it is folded away.
+  same_deps() {
+    local f
+    while IFS= read -r f; do
+      awk '/^[ \t]*(\/\/.*)?$/ { next }
+        !pkg && /^package [A-Za-z0-9_]+$/ { pkg = 1; next }
+        pkg && !flag && /^var [a-z_][A-Za-z0-9_]* = (true|false)$/ { flag = 1; next }
+        { bad = 1; exit }
+        END { exit bad || !flag }' "$f" || return 1
+    done < <(LC_ALL=C comm -3 <(printf '%s\n' "$1") \
+      <(awk -F'|' 'NR == FNR { in_alone[$1] = 1; next } $1 in in_alone' <(printf '%s\n' "$1") <(printf '%s\n' "$2")) | sed 's/^\t//; s/^[^|]*|//')
+  }
+  linted=$(files "$union") || exit 1
+  joined_deps=$(deps "$union") || exit 1
+  for t in "$@"; do
+    built=$(files "$t") || exit 1
+    [[ -z $(comm -13 <(sort -u <<<"$linted") <(sort -u <<<"$built")) ]] || exit 1
+    alone_deps=$(deps "$t") || exit 1
+    same_deps "$alone_deps" "$joined_deps" || exit 1
+  done
+  # One analyzer: go vet type-checks the package and its tests before it runs any.
+  for t in "$union" "$@"; do go vet -atomic -tags="$t" "$pkg" >/dev/null 2>&1 || exit 1; done
+)
+# join_passes: moves each directory that more than one tagged pass names, and
+# one_pass accepts, out of those passes into one under all their tags.
+join_passes() {
+  local -A sets=() joined=()
+  local t d key union left=() p=()
+  for t in "${tagged[@]}"; do
+    read -ra p <<<"$t"
+    for d in "${p[@]:2}"; do sets["${p[0]} $d"]+="${p[1]} "; done
+  done
+  for key in "${!sets[@]}"; do
+    read -ra p <<<"${sets[$key]}"
+    ((${#p[@]} > 1)) || continue
+    union=$(printf '%s\n' "${p[@]}" | tr ',' '\n' | LC_ALL=C sort -u | paste -sd, -)
+    ! one_pass "${key%% *}" "${key#* }" "$union" "${p[@]}" || joined[$key]=$union
+  done
+  for t in "${tagged[@]}"; do
+    read -ra p <<<"$t"
+    local keep=()
+    for d in "${p[@]:2}"; do [[ -n ${joined["${p[0]} $d"]:-} ]] || keep+=("$d"); done
+    ((${#keep[@]} == 0)) || left+=("${p[0]} ${p[1]} ${keep[*]}")
+  done
+  for key in "${!joined[@]}"; do left+=("${key%% *} ${joined[$key]} ${key#* }"); done
+  tagged=("${left[@]}")
+}
+# Whether passes can be joined is asked beside the untagged passes, which do not
+# depend on it: over internal/cli the answer took 59 to 209 s, and no linter ran
+# meanwhile. No answer leaves every pass as it was.
+join_pid="" join_out=""
+if ((!quick && ${#tagged[@]} > 1)); then
+  join_out=$(mktemp "${TMPDIR:-/tmp}/ci-golangci-join.XXXXXX") || exit 2
+  (join_passes && printf '%s\n' "${tagged[@]}") >"$join_out" &
+  join_pid=$!
+fi
 rc=0
 if ((${#root[@]})); then
   echo "── golangci-lint (root, .golangci.yml)"
@@ -212,6 +300,10 @@ fi
 if ((${#lib[@]})); then
   echo "── golangci-lint (pkg/, pkg/.golangci.yml)"
   (cd pkg && run_pass "${lib[@]}") || rc=1
+fi
+if [[ -n $join_pid ]]; then
+  if wait "$join_pid"; then mapfile -t tagged <"$join_out"; fi
+  rm -f "$join_out"
 fi
 for t in "${tagged[@]}"; do
   read -ra p <<<"$t"

@@ -175,6 +175,10 @@ func TestRootsKCL_RefusesAnUnknownRootAndAnUnreachedSecret(t *testing.T) {
 			main: "import config_gen\n\n_w = {name = \"tick\", config_secrets = [\"DATABASE_URL\"]} | config_gen.root_of(\"worker\")\nenv = config_gen.workloadEnvMap(config_gen.AppConfig {}, _w)\n",
 			want: `which root "worker" does not reach`,
 		},
+		"flags after the root's args": {
+			main: "import config_gen\n\n_w = {name = \"tick\"} | config_gen.root_of(\"worker\") | {args = config_gen.ROOTS[\"worker\"].args + [\"--listen\", \":9\"]}\nenv = config_gen.workloadEnvMap(config_gen.AppConfig {}, _w)\n",
+			want: "give its config field an env_var and set it in the env's config, or keep the explicit args and do not bind the workload to a root",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := writeRootsKCLProject(t, tc.main)

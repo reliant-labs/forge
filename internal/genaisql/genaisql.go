@@ -41,10 +41,12 @@ var answers = "(toUInt64OrZero(" + attr(genai.AttrUsageInputTokens) + ") + toUIn
 //
 // table is otel_traces as the statement names it. scope is the statement's
 // environment and range, the range starting ParentLookback earlier. A parent
-// that is not in it (never stored, or not yet) hides nothing.
+// that is not in it (never stored, or not yet) hides nothing. environment is
+// the row's environment expression; a parent in another environment never
+// answers for this call, even when both environments are in scope.
 //
-// The ids are compared by hash: 8 bytes a call in memory, not two strings.
-func CountedCall(table, scope string) string {
-	return "(" + IsCall() + " AND cityHash64(TraceId, ParentSpanId) NOT IN (SELECT cityHash64(TraceId, SpanId) FROM " + table +
+// The ids are compared by hash: 8 bytes a call in memory, not three strings.
+func CountedCall(table, scope, environment string) string {
+	return "(" + IsCall() + " AND cityHash64(" + environment + ", TraceId, ParentSpanId) NOT IN (SELECT cityHash64(" + environment + ", TraceId, SpanId) FROM " + table +
 		" WHERE " + scope + " AND mapContains(SpanAttributes, '" + genai.AttrOperationName + "') AND " + IsCall() + " AND " + answers + "))"
 }

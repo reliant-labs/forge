@@ -110,7 +110,9 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
   `scripts/ci-golangci-changed.sh HEAD^1`, the pinned golangci-lint (`install-release-tool`)
   over the packages the entry changed, root `.golangci.yml` and, under `pkg/`, `pkg/.golangci.yml`, then again under
   `--build-tags` for each changed directory holding build-tagged files (`scripts/golangci-tag-passes.sh`: e2e,
-  integration), reporting the findings in the files it changed (`--new-from-rev --whole-files`). A typical diff lints in
+  integration; a directory with both, `internal/cli`, once under all of them when each set type-checks alone and its
+  dependencies are the same source),
+  reporting the findings in the files it changed (`--new-from-rev --whole-files`). A typical diff lints in
   well under the tier's other jobs; `internal/cli` is the slow case. Run it locally with
   `scripts/ci-golangci-changed.sh` (base: the merge base with `origin/main`; `--plan` lists
   the packages). Packages the diff did not touch stay with **Lint** on main.
@@ -236,6 +238,8 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
   pushes to main, the Windows job, which the main gate does not read: two red ones in a row have
   an issue "Pushes to main are red: CI" with the same label, closed once a push is green. It
   holds no merge and no release.
+  The same job fails, and so gets an issue, when a `uses:` in `.github` names an action, tag or
+  commit that does not exist upstream (`scripts/action-refs.sh`).
 - **Expo versions** — `expo-versions.yml` (daily): one `deps:expo-outdated` issue while Expo
   recommends newer versions than the mobile scaffold pins. The gate asks Expo nothing: a check
   that compares with what a service publishes today belongs in a scheduled job, not in a test.

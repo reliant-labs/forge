@@ -80,7 +80,9 @@ func (g *ProjectGenerator) generateCIFiles() error {
 	// yet, so the project runs forge's pin. Asking the module graph
 	// (toolpin.BufFor) would exec `go list -m` to learn that.
 	forgeBuf := toolpin.ForgeBuf()
-	in := CIInputs{Frontends: frontends, HostedEnvs: g.hostedEnvs, PGOEnvs: g.pgoEnvs, Buf: &forgeBuf}
+	// The envs whose binary can be profiled are the ones that run the API, and
+	// a project being born turns PGO off for none, so they serve its rpcs too.
+	in := CIInputs{Frontends: frontends, HostedEnvs: g.hostedEnvs, PGOEnvs: g.pgoEnvs, RPCEnvs: g.pgoEnvs, Buf: &forgeBuf}
 	for _, f := range CIWorkflowsFor(g.Path, cfg, in) {
 		content, err := f.Render()
 		if err != nil {

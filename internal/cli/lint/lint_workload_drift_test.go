@@ -444,6 +444,130 @@ prune = fw.Workload {
 	}
 }
 
+// TestComponentDrift_RootsAndBuildsAreNotOrphans: reliant's workloads.k binds
+// its processes to composition roots, two of them through a schema derived
+// from fw.Workload, and declares what it only builds: images, a CLI with
+// build variants, a desktop app. None is stale, a build variant is not a
+// workload at all, and none is reported as running a missing command. A
+// build of a Go command that is gone, and an unmatched workload, still warn.
+func TestComponentDrift_RootsAndBuildsAreNotOrphans(t *testing.T) {
+	dir := scaffoldedWorkloadsProject(t, "demo", false)
+	withWorkers(t, dir, "billing")
+	withCmdTree(t, dir, "demo", "server", "version", "db")
+	appendWorkloads(t, dir, `
+_demo_build = forge.GoBuild {cmd = "./cmd/demo", output_name = "demo"}
+
+schema APIServerWorkload(fw.Workload):
+    check:
+        name, "no name"
+
+api_server = APIServerWorkload {
+    name = "demo-api-server"
+    kind = "service"
+    build = _demo_build
+    serves = ["billing"]
+} | _pod | config_gen.root_of("api")
+
+temporal_worker = fw.Workload {
+    name = "demo-temporal-worker"
+    kind = "worker"
+    build = _demo_build
+} | _pod | config_gen.root_of("worker")
+
+edge = APIServerWorkload {
+    name = "demo-edge"
+    build = _demo_build
+    args = ["edge"]
+}
+
+image = fw.Workload {
+    name = "demo-image"
+    kind = "tool"
+    runtime = forge.BuildOnly {}
+    build = image_build({})
+}
+
+variants = lambda -> [forge.BuildVariant] {
+    [forge.BuildVariant {
+        name = "${p[0]}-${p[1]}"
+        goos = p[0]
+    } for p in _PLATFORMS]
+}
+
+cli = fw.Workload {
+    name = "demo-cli"
+    kind = "tool"
+    runtime = forge.BuildOnly {build_variants = variants()}
+    build = forge.GoBuild {cmd = "./cmd/demo"}
+}
+
+gone_cli = fw.Workload {
+    name = "gone-cli"
+    kind = "tool"
+    runtime = forge.BuildOnly {}
+    build = forge.GoBuild {cmd = "./cmd/gone"}
+}
+`)
+	findings, err := collectComponentDrift(dir, &config.ProjectConfig{Name: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(orphanNames(findings), ","); got != "demo-edge,gone-cli" {
+		t.Errorf("orphans = %q, want only demo-edge (nothing runs or matches it) and gone-cli (its command is gone)", got)
+	}
+	for _, f := range findings {
+		if f.NoCommand || f.Undeclared {
+			t.Errorf("unexpected finding %+v", f)
+		}
+	}
+}
+
+// TestComponentDrift_AOneLineCommandInALambda: control-plane declares a job
+// inside a lambda that runs `dbrole`, a command written on one line. A
+// commented-out command is still none.
+func TestComponentDrift_AOneLineCommandInALambda(t *testing.T) {
+	dir := scaffoldedWorkloadsProject(t, "demo", false)
+	withCmdTree(t, dir, "demo", "server", "version", "db")
+	src := "package cmd\n\nimport \"github.com/spf13/cobra\"\n\nfunc newDBRoleCmd() *cobra.Command {\n" +
+		"\t// return &cobra.Command{Use: \"gone\"}\n\tparent := &cobra.Command{Use: \"dbrole\", Short: \"roles\"}\n\treturn parent\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "cmd", "demo", "cmd", "dbrole.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	appendWorkloads(t, dir, `
+_demo_build = forge.GoBuild {cmd = "./cmd/demo", output_name = "demo"}
+
+eraser = lambda remove: bool -> fw.Workload {
+    fw.Workload {
+        name = "dbrole-eraser"
+        kind = "job"
+        build = _demo_build
+        args = ["dbrole", "eraser"] + (["--remove"] if remove else [])
+    }
+}
+
+stale = lambda -> fw.Workload {
+    fw.Workload {
+        name = "stale"
+        kind = "job"
+        build = _demo_build
+        args = ["gone"]
+    }
+}
+`)
+	findings, err := collectComponentDrift(dir, &config.ProjectConfig{Name: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(orphanNames(findings), ","); got != "stale" {
+		t.Errorf("orphans = %q, want only stale (dbrole is a command of the binary)", got)
+	}
+	for _, f := range findings {
+		if f.NoCommand {
+			t.Errorf("a workload inside a lambda is reported as running no command: %+v", f)
+		}
+	}
+}
+
 // TestComponentDrift_NoGoProjectHasNoOrphans: a project adopted in place with
 // no Go (an Express app: forge.yaml, deploy/kcl/, no go.mod, no module_path)
 // has no component for any workload to match, so none is drift (report

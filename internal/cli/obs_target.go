@@ -42,7 +42,7 @@ import (
 )
 
 const (
-	obsTargetVersion = 10
+	obsTargetVersion = 12
 	// obsTargetMaxAge bounds how long a stamp is trusted even when every input
 	// it names is unchanged: a main.k may read a file outside deploy/kcl, which
 	// the stamp cannot see.
@@ -99,6 +99,7 @@ func obsTargetFromEntities(env string, e *KCLEntities) obsTarget {
 			f.SelfInstrumented = append(f.SelfInstrumented, w.Name)
 		}
 	}
+	f.RPCHosts, f.RPCUnread = rpcHostsOf(e), rpcHostsUnread(e)
 	if !serves {
 		f.RunWorkloads = runs
 	}
@@ -160,6 +161,10 @@ type obsTargetFile struct {
 	Health         *release.ShapeReleaseHealth `json:"release_health,omitempty"`
 	// SelfInstrumented is Facts.SelfInstrumented.
 	SelfInstrumented []string `json:"self_instrumented,omitempty"`
+	// RPCHosts is Facts.RPCHosts.
+	RPCHosts []obsbackend.RPCHost `json:"rpc_hosts,omitempty"`
+	// RPCUnread is Facts.RPCUnread.
+	RPCUnread []string `json:"rpc_unread,omitempty"`
 	// RunWorkloads is Facts.RunWorkloads.
 	RunWorkloads []string `json:"run_workloads,omitempty"`
 	// ClientApps is Facts.ClientApps.
@@ -279,7 +284,7 @@ func readObsTarget(projectDir, env, fingerprint string) (obsTarget, bool) {
 		Facts: obsbackend.Facts{
 			Env: env, Declared: f.Declared, Enabled: f.Enabled, Destination: f.Destination,
 			HasHosted: f.HasHosted, HasLocal: f.HasLocal, HasCluster: f.HasCluster, LocalLifecycle: f.LocalLifecycle, NoLocalStore: f.NoLocalStore, ControlPlane: f.ControlPlane, ReleaseHealth: f.Health,
-			SelfInstrumented: f.SelfInstrumented, RunWorkloads: f.RunWorkloads, ClientApps: f.ClientApps, Read: f.Read,
+			SelfInstrumented: f.SelfInstrumented, RPCHosts: f.RPCHosts, RPCUnread: f.RPCUnread, RunWorkloads: f.RunWorkloads, ClientApps: f.ClientApps, Read: f.Read,
 			Namespaces: f.Namespaces, UptimeRead: f.UptimeRead, UptimeChecks: f.UptimeChecks,
 		},
 	}, true
@@ -295,7 +300,7 @@ func writeObsTarget(projectDir, env, fingerprint string, t obsTarget) {
 		Version: obsTargetVersion, At: time.Now().UTC(), Fingerprint: fingerprint, Env: env,
 		Declared: t.Facts.Declared, Enabled: t.Facts.Enabled, Destination: t.Facts.Destination,
 		HasHosted: t.Facts.HasHosted, HasLocal: t.Facts.HasLocal, HasCluster: t.Facts.HasCluster, LocalLifecycle: t.Facts.LocalLifecycle, NoLocalStore: t.Facts.NoLocalStore, ControlPlane: t.Facts.ControlPlane, TokenEnv: t.TokenEnv,
-		Health: t.Facts.ReleaseHealth, SelfInstrumented: t.Facts.SelfInstrumented, RunWorkloads: t.Facts.RunWorkloads, ClientApps: t.Facts.ClientApps,
+		Health: t.Facts.ReleaseHealth, SelfInstrumented: t.Facts.SelfInstrumented, RPCHosts: t.Facts.RPCHosts, RPCUnread: t.Facts.RPCUnread, RunWorkloads: t.Facts.RunWorkloads, ClientApps: t.Facts.ClientApps,
 		Read: t.Facts.Read, Namespaces: t.Facts.Namespaces, UptimeRead: t.Facts.UptimeRead, UptimeChecks: t.Facts.UptimeChecks,
 	})
 	if err != nil {

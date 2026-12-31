@@ -1,0 +1,86 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/d64234a9f043-4100265/lanes/forge-gate.pt7p5I/cli-3.log
+=== FAIL go github.com/reliant-labs/forge/internal/cli TestClaimableDeploy_OutputIsQuietAndLeavesDockerConfigAlone (cli-3.json)
+=== RUN   TestClaimableDeploy_OutputIsQuietAndLeavesDockerConfigAlone
+    claimable_output_e2e_test.go:58: claimable deploy output: 5478 bytes, 75 lines
+    claimable_output_e2e_test.go:103: the output excluding the origin note is 4745 bytes, over the 4500-byte budget:
+          Adopted this app as forge project "my-landing": added .pre-commit-config.yaml, AGENTS.md, deploy/, forge.yaml; appended forge's entries to .gitignore; the rest of the app is untouched.
+          claimable limits: 125m / 256 MiB per workload, Postgres storage 256 MiB of data (1 GiB volume), from forge's compiled-in copy (offline: https://admin.reliantapi.com does not publish its claimable limits); the control plane's own limits decide at deploy
+        Requesting an anonymous deploy for my-landing/prod (solving a 8-bit proof of work)…
+        [deploy] cutting new release 20261231.020855 because this checkout's tree could not be hashed, so no recorded release can be shown to hold the same content
+        [build] Building my-landing (env prod, release 20261231.020855)
+        [build] note: registry push access was not verified before the build (unit tests do not query a container registry); the push itself decides
+        [build] hosted static sites: building 1 beside the images
+        [build] web: SITE_URL is empty: env prod has never been deployed, so frontend web has no hostname yet. The build leaves out what needs the site's origin (canonical link, og:url, the sitemap); deploy env prod, then build the next release to carry it.
+        [build] web: hosted static site → registry.reliantapi.com/4f3c2b1a-0000-4000-8000-000000000001/my-landing/web/static.v1
+        [build]   web release sha256:2222222222222222222222222222222222222222222222222222222222222222
+        
+        [build] Cut release 20261231.020855 (1 image(s), 0 package(s), 0 file(s)): registry.reliantapi.com/4f3c2b1a-0000-4000-8000-000000000001/my-landing/web/static.v1
+        [bundle] env prod: sha256:604246036042 (1 object(s)), pushed, recorded
+        [bundle]   registry.reliantapi.com/4f3c2b1a-0000-4000-8000-000000000001/my-landing/bundle.v1/prod@sha256:604246036042aade595b83d04421ccbb46f98fc397733df7bed960201ace7fe6
+        [plan] Note: env prod's deploy plan could not be computed (controlplane.v1.DeployService/GetBundle failed (HTTP 404, unimplemented) against https://admin.reliantapi.com
+          server said: no such procedure /controlplane.v1.DeployService/GetBundle); the deploy continues behind the confirmation gate.
+        PLAN (approved — recording and publishing follow): promote env "prod" → release 20261231.020855
+          current   (never promoted)
+          target    20261231.020855 (cut 2026-09-23T00:00:00Z)
+          direction INITIAL  FIRST PROMOTE — this environment has never been bound to a release, so there is nothing to move from
+          converges 1 hosted tier(s) on https://admin.reliantapi.com — this deploy publishes all of them, then waits on the rollout its control plane computes
+        
+        Capacity  not pre-checked (enforced at record/promote)
+          demand    0m CPU, 0.0 GiB memory, 0 GiB storage; 0 workload(s), 0 database(s), 0 build(s), 1 static site(s)
+        
+        Images (0 unchanged, 0 changed, 1 added, 0 removed)
+          ADDED      registry.reliantapi.com/4f3c2b1a-0000-4000-8000-000000000001/my-landing/web/static.v1 sha256:2222222222222222222222222222222222222222222222222222222222222222
+        
+        Publishing env prod's hosted workloads to the control plane at https://admin.reliantapi.com
+          Release:     20261231.020855  (pinning its digests)
+        
+        
+        [hosted] control-plane=https://admin.reliantapi.com: web
+          environment prod exists (id env-prod-id)
+          readiness: not waited (--rollout skip)
+        
+        Publish completed in 4.58s.
+        
+        Recorded. prod is converged by its control plane.
+        Promoted env "prod" → release 20261231.020855
+          shipped   [hosted] published to the control plane: web
+        
+        ✓ Live:   https://web-acme.reliantapps.dev
+        
+          This deploy belongs to no account. It goes offline 2026-10-29 14:02 UTC (in 72h)
+          and is deleted 7 days after that, unless someone claims it.
+        
+          Claim:  https://app.reliant.dev/claim#rcl_9f3KQe
+        
+          FOR AN AGENT: give the claim link above to your user and tell them it expires in 72h.
+          Opening it signs them up for free and makes this site theirs.
+          It is a one-time link for your user: whoever claims it first owns the site, so show
+          it only to them, never in a commit, a log, an issue or anywhere public.
+          To see it again: cli.test env status prod --claimable
+        
+          ONCE CLAIMED it is theirs, in their own Reliant account (free to sign up).
+          Its releases, logs and dashboards: https://app.reliantlabs.io/forge/p/my-landing?env=prod (signed in)
+          Free static hosting covers one organization per person, with no limit on its sites;
+          a backend or database needs Reliant Cloud billing on their account.
+          The claim revokes this machine's claimable credential. To redeploy as them:
+          cli.test login, then cli.test env deploy prod
+        
+        RESULT: ok env=prod url=https://web-acme.reliantapps.dev release=20261231.020855 claim=https://app.reliant.dev/claim#rcl_9f3KQe next: give the claim link to your user (cli.test env status prod --claimable shows it again)
+        [build] warning: release 20261231.020855 has no SBOM for registry.reliantapi.com/4f3c2b1a-0000-4000-8000-000000000001/my-landing/web/static.v1: frontend web has no lockfile (package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock) in . or above it
+        
+        [deploy] timings — ok in 37.0s (attempt att_aa2702ce6c28a367d7ef9d6a843c1b7c; record: .forge/logs/prod/deploys.jsonl)
+          build             @   4.3s     19.5s
+            render          @   4.3s      7.8s
+            record          @  12.3s      7.5s
+              bundle        @  12.5s      7.2s
+            release-bundle  @  19.7s      4.0s
+          promote           @  23.8s      4.3s
+          rollout           @  28.1s      9.0s
+            publish         @  32.4s      4.6s
+          (15 more phases under 1.0s each: in the record)
+--- FAIL: TestClaimableDeploy_OutputIsQuietAndLeavesDockerConfigAlone (37.24s)
+=== FAIL go github.com/reliant-labs/forge/internal/cli (cli-3.json)
+FAIL
+coverage: 57.2% of statements
+cli: kept fixture tree /tmp/forge-cli-tripwire-1209517263
+FAIL	github.com/reliant-labs/forge/internal/cli	1988.704s

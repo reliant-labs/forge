@@ -177,6 +177,16 @@ output = inputs.exists("internal/generated/config.yaml")`,
 output = inputs.decode_file("internal/generated/config.yaml")`,
 		`import json as inputs
 output = inputs.decode_file("internal/generated/config.yaml")`,
+		`import crypto
+output = crypto.filesha256("internal/generated/config.yaml")`,
+		`import crypto as c
+output = c.filesha512("internal/generated/config.yaml")`,
+		`import crypto as c
+hash = c.fileblake3
+output = hash("internal/generated/config.yaml")`,
+		`import crypto as c
+id = c.uuid
+output = id()`,
 	} {
 		t.Run(declaration, func(t *testing.T) {
 			resetDevStackGlobals(t)
@@ -202,6 +212,23 @@ output = inputs.decode_file("internal/generated/config.yaml")`,
 				t.Fatalf("renders around an external input edit started %d children, want 2", n)
 			}
 		})
+	}
+}
+
+// A dev env that asks for a free port does not end the sharing for the others.
+func TestKCLEvalCache_ResolvePortInAnotherEnvKeepsSharing(t *testing.T) {
+	resetDevStackGlobals(t)
+	started := fakeKCLChildren(t, nil)
+	dir := kclCacheProject(t)
+	writeKCLFiles(t, dir, map[string]string{"deploy/kcl/dev/main.k": "import kcl_plugin.forge as fp\nport = fp.resolve_port(\"web\", 3000)\n"})
+	ctx := withKCLEvalCache(t.Context())
+	for range 2 {
+		if _, err := evalProd(ctx, dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := started.Load(); n != 1 {
+		t.Fatalf("two identical renders started %d children, want 1", n)
 	}
 }
 

@@ -12,7 +12,11 @@ func TestCandidatePublicGitHubMetadataFailsClosed(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the public API shell adapter with fixture curl; runs in task test")
 	}
-	requireCICommands(t, "bash", "jq")
+	requireCICommands(t, "bash", "jq", "date")
+	realDate, err := exec.LookPath("date")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, mode, endpoint, token string
 		args                        []string
@@ -28,7 +32,7 @@ func TestCandidatePublicGitHubMetadataFailsClosed(t *testing.T) {
 		// forge#2459: a rate limit is retried when GitHub's retry time fits the
 		// budget, and otherwise reported as infrastructure (exit 75).
 		{"retry after Retry-After", "retry-after", "pulls/7", "", nil, `"body":"proof"`, 0, "3\n"},
-		{"retry at X-RateLimit-Reset", "reset-soon", "pulls/7", "", nil, `"body":"proof"`, 0, "SOON\n"},
+		{"retry at X-RateLimit-Reset", "reset-soon", "pulls/7", "", nil, `"body":"proof"`, 0, "6\n"},
 		{"secondary rate limit backs off", "secondary", "pulls/7", "", nil, `"body":"proof"`, 0, "2\n"},
 		{"a reset beyond the budget is not waited for", "reset-late", "pulls/7", "", nil,
 			"infrastructure: GitHub API rate limit (HTTP 403) reading repos/reliant-labs/forge/pulls/7 after 1 attempt(s); the limit resets at", 75, ""},
@@ -43,6 +47,9 @@ func TestCandidatePublicGitHubMetadataFailsClosed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeCIFixture(t, dir, "curl", []byte(fakePublicCurl), 0o700)
+			// Freeze the clock shared by curl's reset header and the adapter's
+			// retry calculation: host scheduling must not shorten the wait.
+			writeCIFixture(t, dir, "date", []byte("#!/usr/bin/env bash\nif [[ $* == +%s ]]; then echo 1700000000; else exec \"$REAL_DATE\" \"$@\"; fi\n"), 0o700)
 			writeCIFixture(t, dir, "sleep", []byte("#!/usr/bin/env bash\necho \"$1\" >>\"$STATE/sleeps\"\n"), 0o700)
 			args := []string{"../../scripts/ci-public-gh.sh", "api"}
 			if strings.HasSuffix(tc.endpoint, "/events") {
@@ -52,7 +59,7 @@ func TestCandidatePublicGitHubMetadataFailsClosed(t *testing.T) {
 			args = append(args, tc.args...)
 			cmd := exec.Command("bash", args...)
 			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
-				"MODE="+tc.mode, "STATE="+dir, "WANT_TOKEN="+tc.token, "GITHUB_TOKEN="+tc.token, "GH_TOKEN=ignored-by-adapter")
+				"MODE="+tc.mode, "STATE="+dir, "REAL_DATE="+realDate, "WANT_TOKEN="+tc.token, "GITHUB_TOKEN="+tc.token, "GH_TOKEN=ignored-by-adapter")
 			got, err := cmd.CombinedOutput()
 			exit := 0
 			if ee, ok := err.(*exec.ExitError); ok {
@@ -65,13 +72,6 @@ func TestCandidatePublicGitHubMetadataFailsClosed(t *testing.T) {
 			}
 			sleeps, _ := os.ReadFile(filepath.Join(dir, "sleeps"))
 			want := tc.sleeps
-			if want == "SOON\n" {
-				// Reset is 5s out; the adapter waits until one second past it.
-				if s := strings.TrimSpace(string(sleeps)); s != "5" && s != "6" {
-					t.Fatalf("want one wait of ~6s until X-RateLimit-Reset, got %q", sleeps)
-				}
-				return
-			}
 			if string(sleeps) != want {
 				t.Fatalf("want waits %q, got %q", want, sleeps)
 			}

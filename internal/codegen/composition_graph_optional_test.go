@@ -87,6 +87,74 @@ func TestOptionalWrappedComponentReturnsNilUnwrapped(t *testing.T) {
 	}
 }
 
+// A package marked //forge:optional-component after generate wrote its method
+// gets the nil-returning one, key edits included; a body forge did not write
+// is left alone.
+func TestReconcileGraphCompose_AMarkedComponentGainsTheNilCheck(t *testing.T) {
+	const (
+		call  = "alpha.New(alpha.Deps{Logger: slog.Default()})"
+		guard = "\n\tif err != nil {\n\t\treturn nil, err\n\t}"
+		wrap  = "\n\treturn alpha.NewServiceWithForgeMiddleware(svc), nil"
+	)
+	flat := func(s string) string { return strings.Join(strings.Fields(s), "") }
+	head, _, _ := strings.Cut(`package app
+
+import (
+	"log/slog"
+
+	alpha "example.com/p/internal/handlers/alpha"
+)
+
+func (g *Graph) newStore() (*Store, error) {
+	return NewStore(StoreDeps{Ctx: g.Ctx})
+}
+
+func (g *Graph) newAlpha() (alpha.Service, error) {
+	BODY`, "BODY")
+	wantFallible := "svc, err := CALL\n\tif err != nil || svc == nil {\n\t\treturn nil, err\n\t}" + wrap
+	wantInfallible := "svc := CALL\n\tif svc == nil {\n\t\treturn nil, nil\n\t}" + wrap
+	for name, tc := range map[string]struct {
+		fallible, unmarked bool
+		body               string
+		want               string // "" when the body stays as it is
+	}{
+		"fallible":                {fallible: true, body: "svc, err := CALL" + guard + wrap, want: wantFallible},
+		"infallible":              {body: "return alpha.NewServiceWithForgeMiddleware(CALL), nil", want: wantInfallible},
+		"fallible, undecorated":   {fallible: true, body: "return CALL", want: wantFallible},
+		"infallible, undecorated": {body: "return CALL, nil", want: wantInfallible},
+		"unmarked, fallible":      {fallible: true, unmarked: true, body: "svc, err := CALL" + guard + wrap},
+		"unmarked, infallible":    {unmarked: true, body: "return alpha.NewServiceWithForgeMiddleware(CALL), nil"},
+		"already checked":         {fallible: true, body: wantFallible},
+		"the author's guard":      {fallible: true, body: "svc, err := CALL\n\tif err != nil {\n\t\tg.Log.Error(\"alpha\")\n\t\treturn nil, err\n\t}" + wrap},
+		"the author's statement":  {fallible: true, body: "g.Log.Info(\"alpha\")\n\tsvc, err := CALL" + guard + wrap},
+		"the author's name":       {fallible: true, body: "inner, err := CALL" + guard + "\n\treturn alpha.NewServiceWithForgeMiddleware(inner), nil"},
+		"the author's comment":    {body: "return alpha.NewServiceWithForgeMiddleware( // mine\n\t\tCALL), nil"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			nodes, r := graphFixture()
+			n := nodes[0]
+			n.Deps[1].Type = "*Store"
+			n.Fallible, n.Wrapped, n.Optional, n.MiddlewareCtor = tc.fallible, true, !tc.unmarked, "NewServiceWithForgeMiddleware"
+			out, problems, err := reconcileGraphCompose(head+strings.Replace(tc.body, "CALL", call, 1)+"\n}\n", nodes, r)
+			if err != nil || len(problems) > 0 {
+				t.Fatalf("err=%v problems=%+v", err, problems)
+			}
+			want := tc.want
+			if want == "" {
+				want = tc.body
+			}
+			before, after, _ := strings.Cut(want, "CALL")
+			_, body, _ := strings.Cut(out, "newAlpha() (alpha.Service, error) {")
+			if !strings.HasPrefix(flat(body), flat(before+"alpha.New(alpha.Deps{Logger: slog.Default(),")) || !strings.HasSuffix(flat(body), flat("})"+after+"}")) || !strings.Contains(body, "g.Store()") {
+				t.Errorf("newAlpha, want %q:\n%s", want, body)
+			}
+			if again, _, err := reconcileGraphCompose(out, nodes, r); err != nil || again != out {
+				t.Errorf("not converged after one pass (err=%v):\n%s", err, again)
+			}
+		})
+	}
+}
+
 func TestOptionalComponentDirectiveIsRead(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "doc.go"), []byte("// Package orgmove moves orgs.\n//\n//forge:optional-component: nil without a control plane\npackage orgmove\n"), 0o644); err != nil {

@@ -7,6 +7,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.66.0] - 2026-12-31
+
+### Added
+
+- **deploy:** say when a delivery_policy block with only default values is not recorded ([#4214](https://github.com/reliant-labs/forge/pull/4214))
+- **fix:** composition-graph converts a project that adopted roots, and keeps what each process runs ([#4196](https://github.com/reliant-labs/forge/pull/4196))
+- **testing:** scaffold a test that calls a write declared idempotent twice ([#4217](https://github.com/reliant-labs/forge/pull/4217))
+- **frontend:** support imported hooks in adopted Vite workspaces ([#4215](https://github.com/reliant-labs/forge/pull/4215))
+
+### Changed
+
+- **deploy:** read a stream's field ownership in parallel batches ([#4213](https://github.com/reliant-labs/forge/pull/4213))
+- isolate recorded bundle digests per test and write secretrolls fake kubectl once ([#4225](https://github.com/reliant-labs/forge/pull/4225))
+- **deploy:** a wider key for the KCL evaluation cache, compared before it is trusted ([#4226](https://github.com/reliant-labs/forge/pull/4226))
+- **cli:** the coverage collect tests pass with recording turned off ([#4230](https://github.com/reliant-labs/forge/pull/4230))
+
+### Fixed
+
+- **obs:** count raw manifests that run the project's image in removed-rpcs ([#4216](https://github.com/reliant-labs/forge/pull/4216))
+- **scaffold:** give the ClickStack collector a minute to reach its OpAMP supervisor ([#4218](https://github.com/reliant-labs/forge/pull/4218))
+- **generate:** a package marked optional later gets the nil-returning constructor ([#4223](https://github.com/reliant-labs/forge/pull/4223))
+- **deploy:** the ownership check no longer leaves empty parents behind ([#4212](https://github.com/reliant-labs/forge/pull/4212))
+- **scaffold:** the ClickStack loop finds the running collector supervisor ([#4228](https://github.com/reliant-labs/forge/pull/4228))
+- **ml:** forge pins both component images, and a pin starts no remediation executor ([#4229](https://github.com/reliant-labs/forge/pull/4229))
+- **scaffold:** proto-breaking.yml asks only an env that keeps a workload running, as forge generate does ([#4232](https://github.com/reliant-labs/forge/pull/4232))
+
+## [v1.65.0] - 2026-12-31
+
+### Added
+
+- **lint:** forge lint --graph judges the roots a legacy project has adopted ([#4181](https://github.com/reliant-labs/forge/pull/4181))
+- **obs:** declare and list planned maintenance with forge obs maintenance ([#4192](https://github.com/reliant-labs/forge/pull/4192))
+- **codegen:** routes_gen.go beside a legacy composition holds only what the adopted roots serve ([#4186](https://github.com/reliant-labs/forge/pull/4186))
+- **obs:** obs trace shows the redacted arguments of a failed or slow call, and an email in an ID field is no longer recorded ([#4193](https://github.com/reliant-labs/forge/pull/4193))
+- **deploy:** a workload can bind to a root adopted beside the legacy composition ([#4184](https://github.com/reliant-labs/forge/pull/4184))
+- **obs:** forge obs removed-rpcs fails a change that removes an RPC the env still receives calls for ([#4194](https://github.com/reliant-labs/forge/pull/4194))
+- **deploy:** warn when a delivery_policy setting at enforce is only recorded ([#4210](https://github.com/reliant-labs/forge/pull/4210))
+
+### Changed
+
+- **observe:** the personal data check parses each URL once, not once per handle ([#4189](https://github.com/reliant-labs/forge/pull/4189))
+- **orm:** Detached does not move RunTx or a store off an explicit transaction ([#4195](https://github.com/reliant-labs/forge/pull/4195))
+- **lint:** the changed-package lint runs internal/cli's tagged code in one pass, not two ([#4188](https://github.com/reliant-labs/forge/pull/4188))
+- **cli:** budget the anonymous deploys no-SBOM warning apart from the quiet-output cap ([#4204](https://github.com/reliant-labs/forge/pull/4204))
+- **deploy:** read an env's migration history in pages, not one call per release ([#4206](https://github.com/reliant-labs/forge/pull/4206))
+- **deploy:** plan the platform charts three at a time ([#4207](https://github.com/reliant-labs/forge/pull/4207))
+- **lint:** the changed-package lint asks whether tagged passes can be joined while the first pass runs ([#4211](https://github.com/reliant-labs/forge/pull/4211))
+
+### Fixed
+
+- **testreport:** parse a Vitest report without holding its coverage map in memory ([#4191](https://github.com/reliant-labs/forge/pull/4191))
+- **ci:** forge ci run names a check that was not determined beside its verdict ([#4179](https://github.com/reliant-labs/forge/pull/4179))
+- **codegen:** the test harness imports no mock for an optional dep ([#4197](https://github.com/reliant-labs/forge/pull/4197))
+- **deploy:** an anonymous deploy says why its release has no SBOM ([#4190](https://github.com/reliant-labs/forge/pull/4190))
+- **fix:** composition-graph no longer deletes a hand-written command that returns its cobra.Command directly (v1.0.0 to v1.64.0 could, without saying so) ([#4198](https://github.com/reliant-labs/forge/pull/4198))
+- **deploy:** the refusal of a loosened delivery policy says how to keep it, a block of defaults included ([#4199](https://github.com/reliant-labs/forge/pull/4199))
+- **merge-driver:** the driver command no longer asks a standalone forge for a forge subcommand ([#4205](https://github.com/reliant-labs/forge/pull/4205))
+- **deploy:** a chart renders although another helm repository in the machine's list has no cached index ([#4208](https://github.com/reliant-labs/forge/pull/4208))
+- **frontend:** build workspace images from the project root ([#4209](https://github.com/reliant-labs/forge/pull/4209))
+
 ## [v1.64.0] - 2026-12-31
 
 ### Added
@@ -11446,7 +11506,9 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.64.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.66.0...HEAD
+[v1.66.0]: https://github.com/reliant-labs/forge/compare/v1.65.0...v1.66.0
+[v1.65.0]: https://github.com/reliant-labs/forge/compare/v1.64.0...v1.65.0
 [v1.64.0]: https://github.com/reliant-labs/forge/compare/v1.63.0...v1.64.0
 [v1.63.0]: https://github.com/reliant-labs/forge/compare/v1.62.1...v1.63.0
 [v1.62.1]: https://github.com/reliant-labs/forge/compare/v1.62.0...v1.62.1

@@ -608,6 +608,9 @@ func registryPath(projectDir string) string {
 	return filepath.Join(RepoAnchor(projectDir), registryRel)
 }
 
+// RegistryPath is the file ListStacks reads for projectDir.
+func RegistryPath(projectDir string) string { return registryPath(projectDir) }
+
 // readRegistry loads the {key: entry} map. A missing file is an empty registry (the
 // first-ever named key). A corrupt file is an error — silently discarding it
 // would re-assign blocks already in use by a live stack, colliding ports.

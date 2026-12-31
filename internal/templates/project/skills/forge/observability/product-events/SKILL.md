@@ -105,6 +105,7 @@ result). Events your own code emits with `observe.Track` are never switched off.
 import { track, setTelemetryUser } from "@reliantlabs/forge-web-runtime";
 
 track("onboarding_completed", { plan: "pro" });   // after initBrowserTelemetry
+track("member_invited", {}, { org: orgId });      // the org this one event is about
 setTelemetryUser(session.user.id);                // the opaque subject, never an email
 ```
 

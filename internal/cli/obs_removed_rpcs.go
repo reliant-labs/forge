@@ -38,6 +38,10 @@ const defaultRemovedRPCsWindow = 14 * 24 * time.Hour
 
 const overrideRemovedRPCsFlag = "override-removed-rpcs"
 
+// rrMetrics are the metrics a service is heard of by (pkg/obsquery's
+// rpc_calls.go).
+const rrMetrics = "rpc.server.calls and go.goroutine.count"
+
 // removedRPCsNotChecked is what the verdict says nothing about.
 const removedRPCsNotChecked = "removed or renumbered fields, messages and enum values (buf breaking), HTTP routes that are not rpcs, and protos outside proto/"
 
@@ -54,6 +58,7 @@ var obsRemovedRPCsSchema = obsout.Schema{
 		"removed.callers", "removed.callers.service", "removed.callers.release", "removed.callers.calls",
 		"removed.client_releases", "removed.client_releases.release", "removed.client_releases.calls",
 		"deprecated", "deprecated.name", "deprecated.proto_file", "deprecated.proto_line", "deprecated.verdict", "deprecated.calls", "deprecated.last_call",
+		"not_considered",
 		"coverage", "coverage.service", "coverage.hours", "coverage.window_hours", "coverage.first_seen", "coverage.last_seen", "coverage.covers_window",
 		"scope", "scope.env", "scope.backend", "scope.env_id", "scope.from", "scope.to",
 		"warnings", "suggested",
@@ -85,8 +90,8 @@ const (
 	// rrReasonWindowNotCovered: the metrics of a workload that could serve the
 	// rpc start after the window does, or have a gap in it.
 	rrReasonWindowNotCovered = "window_not_covered"
-	// rrReasonServerUnknown: a workload that could serve the rpc
-	// (rpcHostRules) exports no metrics.
+	// rrReasonServerUnknown: neither metric of rrMetrics was seen from a
+	// workload that could serve the rpc (rpcHostRules).
 	rrReasonServerUnknown = "server_unknown"
 	// rrReasonCallsUnsettled: the rpc's counter stood above zero when it was
 	// first seen, too early in the window to say when those calls were made
@@ -177,9 +182,12 @@ type obsRemovedRPCsDoc struct {
 	Removed     []rrRemovedDoc    `json:"removed"`
 	Deprecated  []rrDeprecatedDoc `json:"deprecated"`
 	Coverage    []rrCoverageDoc   `json:"coverage"`
-	Scope       obsout.Scope      `json:"scope"`
-	Warnings    []string          `json:"warnings,omitempty"`
-	Suggested   []string          `json:"suggested,omitempty"`
+	// NotConsidered is what the env runs that the verdict leaves out
+	// (rpcHostsUnread), "Kind/name".
+	NotConsidered []string     `json:"not_considered,omitempty"`
+	Scope         obsout.Scope `json:"scope"`
+	Warnings      []string     `json:"warnings,omitempty"`
+	Suggested     []string     `json:"suggested,omitempty"`
 }
 
 type obsRemovedRPCsOpts struct {
@@ -225,11 +233,18 @@ Calls are the rpc.server.calls metric every forge server records, which is not
 sampled, so one call in the window is enough to fail. "No calls" passes only
 when every workload that could serve the rpc exported metrics through the whole
 window, give or take 1% of it (at least two hours). That is every long-running
-workload the env declares, except one whose image cannot hold the handler (a
-third-party image, a web frontend, another repository or Go module) and a Go
-binary that does not import it when another one does. One that is silent, or
+workload the env declares, except one whose build cannot hold the handler (a web
+frontend, another repository or Go module) and a Go binary that does not import
+it when another one does. An image forge does not build counts, whatever its
+name: it may be this project's, pushed by another pipeline. Metrics means one of
+` + rrMetrics + `. A workload that sent neither, or
 that started inside the window, makes the answer "cannot tell"; --since names a
-shorter window, which the output states. An env the control plane runs and first
+shorter window, which the output states.
+
+An object declared as raw YAML (forge.Manifests) counts when one of its
+containers runs an image the env builds, unless it only runs sleep (an image
+pre-pull). The others, and Helm charts, are not considered, and the output
+names them (not_considered). An env the control plane runs and first
 deployed inside the window is judged from that deploy (first_deploy), since
 nothing could call it earlier.
 
@@ -414,7 +429,8 @@ func (doc *obsRemovedRPCsDoc) readCalls(ctx context.Context, d obsDeps, o *obsRe
 	if err != nil {
 		return rrReasonQueryFailed, err
 	}
-	baseHosts, inventoryErr := removedRPCsHostsAtFn(ctx, o.dir, doc.Base, env)
+	baseHosts, baseUnread, inventoryErr := removedRPCsHostsAtFn(ctx, o.dir, doc.Base, env)
+	doc.NotConsidered = slices.Compact(slices.Sorted(slices.Values(slices.Concat(o.facts.RPCUnread, baseUnread))))
 	hosts := append(slices.Clone(o.facts.RPCHosts), baseHosts...)
 	rules := newRPCHostRules(o.dir)
 	rules.readReach(ctx, doc.Base, hosts)
@@ -774,17 +790,18 @@ func (ev rpcEvidence) covers(rpcService, handlerPkg string) (code, why string) {
 		c, ok := ev.coverageOf(name)
 		switch {
 		case !ok:
-			silent = append(silent, name)
+			silent = append(silent, ev.nameOf(name))
 		case !rrGapless(ev.rng.From, ev.rng.To, c.Hours) && (least == nil || c.Hours < least.Hours):
 			least = &c
 		}
 	}
 	if len(silent) > 0 {
-		verb := "exports"
+		who, exports, runs, not := "it", "it exports", "it runs", "it does not"
 		if len(silent) > 1 {
-			verb = "export"
+			who, exports, runs, not = "them", "they export", "they run", "they do not"
 		}
-		return rrReasonServerUnknown, fmt.Sprintf("%s could serve %s but %s no metrics, so a call would not have been seen", rrList(silent), rpcService, verb)
+		return rrReasonServerUnknown, fmt.Sprintf("%s could serve %s, and neither metric this check looks for (%s) was seen from %s in %s, so a call may have gone unseen. If %s this project's code, make sure %s them; if %s, pass --%s \"<reason>\"",
+			rrList(silent), rpcService, rrMetrics, who, ev.period(), runs, exports, not, overrideRemovedRPCsFlag)
 	}
 	switch {
 	case least == nil:
@@ -795,6 +812,17 @@ func (ev rpcEvidence) covers(rpcService, handlerPkg string) (code, why string) {
 	}
 	return rrReasonWindowNotCovered, fmt.Sprintf("%s, which could serve it, exported metrics for %.0f of the %.0f hours of %s (%s to %s)",
 		least.Service, least.Hours, ev.windowHours(), ev.period(), least.FirstSeen.Format(time.RFC3339), least.LastSeen.Format(time.RFC3339))
+}
+
+// nameOf is a service for a reason, with the raw object that runs it when that
+// is not already its name.
+func (ev rpcEvidence) nameOf(service string) string {
+	for _, h := range ev.hosts {
+		if h.Service == service && h.Object != "" && h.Object != service {
+			return service + " (" + h.Object + ")"
+		}
+	}
+	return service
 }
 
 // coveredDays is the longest window in whole days, up to now, that the metrics
@@ -910,6 +938,9 @@ func printRemovedRPCs(w io.Writer, doc obsRemovedRPCsDoc, since time.Duration) {
 	}
 	for _, s := range doc.Suggested {
 		fmt.Fprintf(w, "next: %s\n", s)
+	}
+	if len(doc.NotConsidered) > 0 {
+		fmt.Fprintf(w, "Not considered, because nothing ties them to a build of this env (raw manifests, Helm charts): %s. A call one of them answers is seen only if it exports rpc.server.calls.\n", strings.Join(doc.NotConsidered, ", "))
 	}
 	fmt.Fprintf(w, "Not checked: %s.\n", removedRPCsNotChecked)
 }

@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/reliant-labs/forge/pkg/mlremediate"
 )
 
 // BundleSchema is the BundleDoc schema this package reads and writes.
@@ -758,6 +760,15 @@ type Shape struct {
 	// bundle-document feature ([BundleFeatureProtection]). Decoding it is not
 	// enforcing it ([CapabilityEnforcesProtection]).
 	Protection []ShapeProtection `json:"protection,omitempty"`
+	// Remediation is the env's declared remediation policies
+	// (forge.Remediation on its forge.MLStack), one per cluster, sorted by
+	// cluster: the document the release's forge-ml-remediation ConfigMap
+	// carries on that cluster. A policy of mode "off" renders no ConfigMap
+	// and is recorded here all the same. Omitted when undeclared, so every
+	// shape recorded before the field encodes and hashes exactly as it did; a
+	// control plane that predates it refuses the whole shape, so it is a
+	// bundle-document feature ([BundleFeatureRemediation]).
+	Remediation []mlremediate.Policy `json:"remediation,omitempty"`
 }
 
 // ApplierForge is [Shape.Applier] for an env forge applies by declaration. It is
@@ -1602,6 +1613,9 @@ func (s Shape) Validate() error {
 	if err := validateProtection(s.Protection); err != nil {
 		return err
 	}
+	if err := validateRemediation(s.Remediation); err != nil {
+		return err
+	}
 	if err := validateReleaseProbes(s.ReleaseProbes); err != nil {
 		return err
 	}
@@ -1829,6 +1843,7 @@ func (s Shape) Canonical() Shape {
 	out.AdminActions = s.AdminActions.canonical()
 	out.AgentEvents = canonicalAgentEvents(s.AgentEvents)
 	out.Protection = canonicalProtection(s.Protection)
+	out.Remediation = canonicalRemediation(s.Remediation)
 	out.ReleaseProbes = canonicalReleaseProbes(s.ReleaseProbes)
 	out.Databases = canonicalShapeDatabases(s.Databases)
 	out.ExternalDatabases = canonicalExternalDatabases(s.ExternalDatabases)

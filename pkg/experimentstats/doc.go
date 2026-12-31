@@ -37,6 +37,11 @@
 //     overrides every other verdict. Units assigned to an arm the plan does
 //     not have fail it outright. The test is skipped while any expected count
 //     is below 5, where the chi-square approximation does not hold.
+//   - Unmeasurable: when the success event was recorded and none of those
+//     events names a unit (Input.OutcomeEvents), zero conversions is a gap in
+//     the instrumentation, not a result. The verdict is inconclusive with
+//     ReasonOutcomeMissingUnit from the first such event, with no comparisons.
+//     A sample-ratio mismatch still overrides it.
 //
 // # Fixed horizon: no peeking
 //

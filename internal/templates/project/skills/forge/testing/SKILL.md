@@ -113,7 +113,7 @@ stays real at every tier.
 <!-- @forge-only:start -->
 ## Library entry point: `pkg/tdd`
 
-The canonical entry point for table-driven tests in a forge project is the `github.com/reliant-labs/forge/pkg/tdd` library. Forge's scaffolders (`forge project new`, `forge scaffold service`, `forge scaffold package`, `forge generate`) emit unit / contract test files (plus CRUD integration tests when entities exist) that already import it. Scaffolded per-RPC rows are self-destructing — `WantErr: connect.CodeUnimplemented` fails the moment the handler is implemented, demanding a real assertion in its place; `pkg/tdd` has no permissive any-outcome mode. Treat the helpers below as the default vocabulary for new test files; reach for hand-rolled `for _, tc := range cases` only when the shape doesn't fit.
+`github.com/reliant-labs/forge/pkg/tdd` is the entry point for table-driven tests, and forge's scaffolded test files already import it. A scaffolded per-RPC row is self-destructing: it fails the moment the handler is implemented, demanding a real assertion in its place. Use the helpers below by default; hand-roll `for _, tc := range cases` only when the shape doesn't fit.
 
 | Helper | Use |
 |--------|-----|
@@ -121,6 +121,7 @@ The canonical entry point for table-driven tests in a forge project is the `gith
 | `tdd.ContractCase` + `tdd.TableContract` | tests of an `internal/<pkg>` contract's Service implementation (`contract.go` or `//forge:contract`) |
 | `tdd.E2EClient(t, srv, factory)` | `httptest.Server` → typed Connect client |
 | `tdd.NewMock(opts...)` | terse Forge MockService construction |
+| `tdd.WriteTwice(t, db, call)` | a write declared idempotent: call it twice, the second must change no row (`testing/write-twice`) |
 | `tdd.AssertConnectError`, `tdd.WithTimeout`, `tdd.SetupMockDB` | standalone helpers |
 
 See `testing/patterns` for copy-paste-ready templates.
@@ -327,6 +328,7 @@ is compiled into the default lane, where nothing skips it.
 - `testing/flow` — hand-written multi-entity RPC tests: seed the FK spine with `seedplan.SeedGraph`, drive the real service against a migrated DB, assert the derived result + the negative/gap case.
 - `testing/e2e` — full-stack flows behind `//go:build e2e`.
 - `testing/patterns` — copy-paste-ready table-driven templates for the four most common test shapes.
+- `testing/write-twice` — check that a write is safe to repeat: the test forge scaffolds for an rpc declared `idempotent`, and `tdd.WriteTwice` by hand.
 - `testing/test-waits` — the test-waits lint rules, their 5s floor, and the escapes for negative assertions, workloads and latency-bound tests.
 - `testing/cache` — declared test inputs, `testkit.Uncached`, the cache-unsound lint, `ci.test.uncached`.
 - `testing/fixture-paths` — find testdata and the module root from the package directory, never from `runtime.Caller`.

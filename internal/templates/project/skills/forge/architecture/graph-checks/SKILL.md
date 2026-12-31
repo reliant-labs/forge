@@ -37,7 +37,7 @@ A component that is absent in some deployments (a control-plane client when self
 
 - the graph memoizes the nil as the node's value; a nil error is no construction failure;
 - supervision skips a nil node's Run, Drain, Close and Ready;
-- an observed (`// forge:constructor`) component's compose.go constructor returns the nil instead of wrapping it;
+- an observed (`// forge:constructor`) component's compose.go constructor returns the nil instead of wrapping it; when you mark a package later, `forge generate` changes the constructor if its body is still the one forge wrote, and leaves any other body to you;
 - every consumer Deps field it fills must be `// forge:optional-dep`, and the consumer checks the nil: `forge lint --graph` reports `forge-graph-optional-component` otherwise (a warning in v1.11.0, an error from v1.12.0).
 
 A struct-valued optional component is a generate error: a struct cannot be nil.

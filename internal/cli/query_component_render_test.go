@@ -308,11 +308,6 @@ func TestQueryComponentRefusals(t *testing.T) {
 			old: `username = "ledger_ro", `, new: `username = "ledger_ro", password_secret = "x", `,
 			want: "exactly one of password_secret",
 		},
-		"no image pinned": {
-			old:  "            image = \"registry.example/forge-query@sha256:0000000000000000000000000000000000000000000000000000000000000000\"\n",
-			new:  "            image = \"\"\n",
-			want: "pins no forge-query image",
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if !strings.Contains(queryComponentMain, tc.old) {
@@ -321,6 +316,88 @@ func TestQueryComponentRefusals(t *testing.T) {
 			_, err := renderQueryComponent(t, strings.Replace(queryComponentMain, tc.old, tc.new, 1))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("want a refusal naming %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+// What decides is whether the env names an image, never which. Without a
+// control plane an unnamed one is the release's pin. Beside a control plane,
+// which does not call the component yet, an unnamed one is refused and any
+// named one keeps rendering, the pin included: a release's pin refuses no env
+// that rendered before it.
+func TestQueryComponentImage(t *testing.T) {
+	const (
+		ownImage = `"registry.example/forge-query@sha256:0000000000000000000000000000000000000000000000000000000000000000"`
+		pinImage = "forge.FORGE_QUERY_IMAGE"
+		members  = "            members = {\n                ana = forge.KubeSubject {kind = \"User\", name = \"ana@acme.test\"}\n                triage = forge.KubeSubject {kind = \"ServiceAccount\", name = \"triage\", namespace = \"bots\"}\n            }\n"
+		bao      = "    openbao = forge.OpenBao {}\n"
+	)
+	for _, s := range []string{"            image = " + ownImage + "\n", members, bao} {
+		if !strings.Contains(queryComponentMain, s) {
+			t.Fatalf("fixture lost %q", s)
+		}
+	}
+	const besideControlPlane = "asks the control plane, which does not call the component yet"
+	for _, tc := range []struct {
+		name, image  string
+		controlPlane bool
+		refused      []string
+		warns        bool
+	}{
+		{name: "none named, control plane", controlPlane: true, refused: []string{besideControlPlane, "naming its image: image = "}},
+		{name: "the pin named, control plane", image: pinImage, controlPlane: true, warns: true},
+		{name: "another named, control plane", image: ownImage, controlPlane: true, warns: true},
+		{name: "none named"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			line := ""
+			if tc.image != "" {
+				line = "            image = " + tc.image + "\n"
+			}
+			main := strings.Replace(queryComponentMain, "            image = "+ownImage+"\n", line, 1)
+			if tc.controlPlane {
+				main = strings.Replace(main, bao, bao+"    control_plane = forge.ControlPlane {}\n", 1)
+				main = strings.Replace(main, members, "            delegates = [forge.KubeSubject {kind = \"User\", name = \"cp\"}]\n", 1)
+			}
+			want := tc.image
+			if want == "" {
+				want = pinImage
+			}
+			out, err := renderQueryComponent(t, main+"\nwant_image = "+want+"\n")
+			if len(tc.refused) > 0 {
+				for _, w := range tc.refused {
+					if err == nil || !strings.Contains(err.Error(), w) {
+						t.Errorf("want a refusal saying %q, got %v", w, err)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("render: %v", err)
+			}
+			var doc struct {
+				WantImage string `json:"want_image"`
+			}
+			if err := json.Unmarshal([]byte(out), &doc); err != nil {
+				t.Fatal(err)
+			}
+			var d struct {
+				Spec struct{ Template corev1.PodTemplateSpec } `json:"spec"`
+			}
+			if err := json.Unmarshal([]byte(queryObjects(t, out)["Deployment/forge-query"].raw), &d); err != nil || len(d.Spec.Template.Spec.Containers) != 1 {
+				t.Fatalf("no forge-query Deployment: %v", err)
+			}
+			if got := d.Spec.Template.Spec.Containers[0].Image; doc.WantImage == "" || got != doc.WantImage {
+				t.Errorf("runs %q, want %q", got, doc.WantImage)
+			}
+			e, err := parseKCLEntities([]byte(out))
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := strings.Join(componentImageWarnings(e), "\n")
+			if strings.Contains(w, besideControlPlane) != tc.warns || !tc.warns && w != "" {
+				t.Errorf("warned %q, want a warning: %v", w, tc.warns)
 			}
 		})
 	}

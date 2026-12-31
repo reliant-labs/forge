@@ -52,6 +52,8 @@ func TestMain(m *testing.M) {
 	}
 	// No test hands its command to another forge: see pinDelegationDisabled.
 	pinDelegationDisabled = true
+	// Two evaluations the cache holds to be equal must be, in every test.
+	kclEvalDifferenceFails = true
 	// Nor does a pin notice stamp the developer's cache, or stay silent
 	// because an earlier run printed it today: no stamp store, so every
 	// notice prints. forge_pin_notice_test.go gives the throttle its own.

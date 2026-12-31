@@ -9284,13 +9284,15 @@ schema QueryComponent:
       * `delegates`: identities that query on others' behalf and name the
         person in the audit line (a control plane's ServiceAccount).
 
-    With a control_plane, its db:query grant decides for people, and the
-    control plane is a delegate.
+    With a control_plane, `forge db query` asks the control plane, whose
+    db:query grant decides for people, and which does not call the component
+    yet. The component would run beside it, asked by `delegates` alone, so the
+    render refuses it unless `image` is named, and then warns.
 
-    `image` defaults to the one this forge release pins."""
+    `image` unset runs the one this forge release pins (FORGE_QUERY_IMAGE)."""
     members: {str:KubeSubject} = {}
     delegates: [KubeSubject] = []
-    image: str = FORGE_QUERY_IMAGE
+    image: str = ""
     replicas: int = 1
     resources: {str:any} = {
         requests = {cpu = "25m", memory = "64Mi"}
@@ -13489,8 +13491,12 @@ schema Bundle:
             "ExternalDatabase ${[x.name for x in external_databases if x.host]} declares host: only the forge query component dials an address. Declare data_access.component = forge.QueryComponent {...}, or name the Service in front of it with `service`"
         not (data_access and data_access.component) or all x in external_databases { x.query_via != "port_forward" }, \
             "ExternalDatabase ${[x.name for x in external_databases if x.query_via == 'port_forward']}.query_via = \"port_forward\" beside data_access.component: the component holds the credential, so nobody port-forwards with their own. Drop query_via"
+        # Read from whether an image is named, never from which: an env that
+        # already names one renders as before, whatever a release pins.
+        not (data_access and data_access.component and control_plane and not data_access.component.image), \
+            "data_access.component beside control_plane: `forge db query` asks the control plane, which does not call the component yet, so it would hold the database credentials and answer nobody but its delegates. Drop component, or run it for the delegates by naming its image: image = ${'forge.FORGE_QUERY_IMAGE' if FORGE_QUERY_IMAGE else '\"<registry>/forge-query@sha256:...\"'}"
         not (data_access and data_access.component and control_plane and data_access.component.members), \
-            "data_access.component.members is for an env with no control_plane: here the control plane's db:query grant decides who may query. Drop members, and name the control plane's identity in `delegates`"
+            "data_access.component.members is for an env with no control_plane: here `forge db query` asks the control plane, whose db:query grant decides who may query. Drop members"
         not (data_access and data_access.component) or control_plane or data_access.component.members or data_access.component.delegates, \
             "data_access.component lets nobody query: declare members (who may run `forge db query`)"
         control_plane or all x in external_databases { x.query_via != "control_plane" }, \

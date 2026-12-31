@@ -87,6 +87,38 @@ func InstallArgv(dir, declared string, frozen bool) []string {
 	return append([]string{runner}, installArgs(runner, dir, frozen)...)
 }
 
+// DeployInstallArgv is the install a deploy runs in dir before it builds:
+// InstallArgv's unfrozen one, which still installs when package.json and the
+// lockfile disagree, except that npm leaves the lockfile as it is. A plain
+// `npm install` rewrites even a matching lockfile that another npm version
+// wrote, so the deploy left the checkout with a change nobody made.
+func DeployInstallArgv(dir, declared string) []string {
+	argv := InstallArgv(dir, declared, false)
+	if argv[0] == "npm" && hasNpmLockfile(NpmInstallRoot(dir)) {
+		argv = append(argv, "--no-save")
+	}
+	return argv
+}
+
+// DeployLockDrift is the drift DeployInstallArgv installs past: the ranges
+// dir's package.json declares that the lockfile its install reads does not
+// record. nil when they agree or forge can't tell (LockDrift).
+func DeployLockDrift(dir, declared string) (*Drift, error) {
+	runner := PackageManager(dir, declared)
+	root, bridged := installDir(runner, dir)
+	if bridged {
+		return nil, nil // the overlay has its own lockfile, which nobody commits
+	}
+	if runner == "npm" {
+		root = NpmInstallRoot(dir)
+	}
+	lock := Lock{Dir: root, File: LockfileName(runner), Runner: runner}
+	if !fileExists(lock.Path()) {
+		return nil, nil
+	}
+	return LockDrift(lock, dir)
+}
+
 // InstallCommand renders InstallArgv for a person to type.
 func InstallCommand(dir, declared string, frozen bool) string {
 	return strings.Join(InstallArgv(dir, declared, frozen), " ")

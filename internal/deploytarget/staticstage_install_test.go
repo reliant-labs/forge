@@ -2,7 +2,10 @@ package deploytarget
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -60,4 +63,113 @@ func containsArg(argv []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// A deploy reads the lockfile and leaves the checkout as it was: npm gets
+// --no-save where a lockfile governs its install, and nowhere else, so a
+// project without one still gets its first.
+func TestDeployInstallLeavesNpmsLockfileAlone(t *testing.T) {
+	const manifest = `{"name":"site"}`
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  bool
+	}{
+		{"its own lockfile", map[string]string{"web/package.json": manifest, "web/package-lock.json": "{}"}, true},
+		{"a shrinkwrap", map[string]string{"web/package.json": manifest, "web/npm-shrinkwrap.json": "{}"}, true},
+		{"the workspace root's lockfile", map[string]string{"package.json": `{"workspaces":["web"]}`, "package-lock.json": "{}", "web/package.json": manifest}, true},
+		{"a member's lockfile npm does not read", map[string]string{"package.json": `{"workspaces":["web"]}`, "web/package.json": manifest, "web/package-lock.json": "{}"}, false},
+		{"no lockfile", map[string]string{"web/package.json": manifest}, false},
+		{"pnpm has no such flag", map[string]string{"web/package.json": manifest, "web/pnpm-lock.yaml": "lockfileVersion: '9.0'\n"}, false},
+		{"yarn has no such flag", map[string]string{"web/package.json": manifest, "web/yarn.lock": ""}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for name, body := range tc.files {
+				writeFile(t, filepath.Join(root, filepath.FromSlash(name)), body)
+			}
+			if argv := frontendInstallCmd(filepath.Join(root, "web"), ""); slices.Contains(argv, "--no-save") != tc.want {
+				t.Fatalf("install = %q, want --no-save %v", argv, tc.want)
+			}
+		})
+	}
+}
+
+// The real npm: a lockfile another npm version wrote matches package.json and
+// is still rewritten by a plain install, but not by the deploy's.
+func TestDeployInstallKeepsALockfileAnotherNpmWrote(t *testing.T) {
+	if _, err := exec.LookPath("npm"); err != nil {
+		t.Skip("npm is not installed")
+	}
+	const lock = `{"name":"site","lockfileVersion":2,"requires":true,"packages":{"":{"name":"site"}}}`
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "package.json"), `{"name":"site","version":"1.0.0"}`)
+	installed := func(argv []string) string {
+		t.Helper()
+		writeFile(t, filepath.Join(dir, "package-lock.json"), lock)
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "npm_config_offline=true", "npm_config_audit=false", "npm_config_update_notifier=false")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%q: %v\n%s", argv, err, out)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, "package-lock.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(got)
+	}
+	if got := installed([]string{"npm", "install"}); got == lock {
+		t.Skip("this npm leaves the lockfile alone by itself")
+	}
+	if got := installed(frontendInstallCmd(dir, "")); got != lock {
+		t.Errorf("the deploy's install rewrote the lockfile:\n%s", got)
+	}
+}
+
+// A deploy past a lockfile that doesn't match goes on as before and says what
+// it installs instead, in the dry run too.
+func TestDeployWarnsOfALockfileThatDoesNotMatch(t *testing.T) {
+	root := t.TempDir()
+	web := filepath.Join(root, "web")
+	lock := func(spec string) string {
+		return `{"lockfileVersion":3,"packages":{"":{"name":"site","dependencies":{"dep":"` + spec + `"}}}}`
+	}
+	writeFile(t, filepath.Join(web, "package.json"), `{"name":"site","dependencies":{"dep":"^2.0.0"}}`)
+	stage := func(body string, in StageInput) StagePlan {
+		t.Helper()
+		writeFile(t, filepath.Join(web, "package-lock.json"), body)
+		in.Name, in.Path, in.PublicDir, in.ProjectDir, in.StagingRoot = "web", web, "dist", root, filepath.Join(root, "out")
+		plan, err := buildStagePlan(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plan
+	}
+	if plan := stage(lock("^2.0.0"), StageInput{}); plan.LockWarning != "" {
+		t.Errorf("a matching lockfile warns: %s", plan.LockWarning)
+	}
+	if plan := stage("not json", StageInput{}); plan.LockWarning != "" {
+		t.Errorf("a lockfile that can't be read here is the install's to refuse, got: %s", plan.LockWarning)
+	}
+
+	plan := stage(lock("^1.0.0"), StageInput{})
+	if !slices.Contains(plan.InstallCmd, "install") {
+		t.Errorf("install = %q, want an install that goes on", plan.InstallCmd)
+	}
+	var out strings.Builder
+	printStagePlanBuild(&out, plan)
+	for _, want := range []string{"package.json and package-lock.json disagree", `dep: package.json declares "^2.0.0", the lockfile records "^1.0.0"`, "--package-lock-only"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the dry run does not say %q:\n%s", want, out.String())
+		}
+	}
+	only, err := FirebaseProvider{ProjectDir: root}.buildOnlyPlanFor(BuildOnlyFrontend{Name: "web", Path: "web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if only.LockWarning != plan.LockWarning {
+		t.Errorf("a build-only frontend says %q, want %q", only.LockWarning, plan.LockWarning)
+	}
 }

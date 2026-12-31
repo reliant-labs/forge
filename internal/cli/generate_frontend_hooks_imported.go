@@ -71,6 +71,29 @@ func generateImportedFrontendHooks(cfg *config.ProjectConfig, projectDir string,
 		return nil
 	}
 	if cfg.IsFrontendWorkspacesEnabled() {
+		// Do not scaffold a project-origin fallback for an imported service.
+		// Existence is only a prerequisite, not proof of a compatible export
+		// or correct routing: the workspace guard remains in force below.
+		for _, fe := range cfg.Frontends {
+			if !fe.Adopted || len(fe.ImportedHooks) == 0 || !isHookFrontendType(fe.Type) {
+				continue
+			}
+			feDir, ok := fe.Dir(projectDir)
+			if !ok || skipExcludedDir(projectDir, filepath.Join(feDir, "src", "hooks")) {
+				continue
+			}
+			seam := filepath.Join(projectDir, feDir, "src", "lib", "connect.ts")
+			info, err := os.Stat(seam)
+			if err != nil {
+				if !os.IsNotExist(err) {
+					return fmt.Errorf("frontend %s: inspect owned connect seam %s: %w", fe.Name, seam, err)
+				}
+				return fmt.Errorf("frontend %s: imported_hooks requires an existing owned %s exporting connectClient and routing each imported service to its own origin; forge will not invent an origin (workspace support is not yet enabled)", fe.Name, filepath.ToSlash(filepath.Join(feDir, "src", "lib", "connect.ts")))
+			}
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("frontend %s: owned connect seam %s must be a regular file exporting connectClient; forge will not invent an origin", fe.Name, seam)
+			}
+		}
 		return fmt.Errorf("package.json forge.imported_hooks is not supported with frontend workspaces " +
 			"(the shared packages/hooks package): remove imported_hooks, or turn the workspaces layout off")
 	}

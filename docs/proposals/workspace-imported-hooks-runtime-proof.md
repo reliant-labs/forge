@@ -24,15 +24,29 @@ protobuf compiler plugin used to build the fixture. The fixture deliberately
 invokes the lower-level imported emitter, not the guarded public generation
 pipeline.
 
-This is a prerequisite, not approval to lift the refusal. Remaining work:
+This is a prerequisite, not approval to lift the refusal. The public hooks
+pipeline now diagnoses a missing adopted workspace `src/lib/connect.ts` and
+explains that the app must provide `connectClient` and route imported services;
+it never creates a fallback. A file's existence does **not** establish that its
+exports typecheck or that it routes correctly, so the workspace refusal remains
+in place even when the file exists. Strict pipeline tests cover both cases;
+they are not a successful end-to-end `forge generate` test.
 
-- Drive public generation for adopted workspace frontends, requiring an existing
-  production connect seam with an actionable missing-seam diagnostic and no
-  inferred origin. Verify Next, Vite, and native support separately.
-- Decide and test an explicit starter-test policy for missing or partial test
-  seams and dependencies; preserve existing owned files and non-workspace
-  behavior. The seeded starter and test seam here are ownership sentinels, not
-  evidence that generated starter tests compile.
+Proposed narrow starter policy for future workspace support: never create an
+imported starter test in an adopted workspace automatically; report that it was
+withheld and name the `setTransport`, `mockTransport` and test-dependency
+requirements for an app-owned test. Preserve any existing starter unchanged.
+Leave non-workspace behavior untouched. This is a proposal, not implemented
+while workspace generation is blocked.
+
+Remaining work:
+
+- Drive actual public generation for adopted workspace frontends with existing
+  compatible production seams and no inferred origin. Typecheck the seam and
+  verify Next, Vite, and native support separately.
+- Implement and test the explicit starter policy, including missing or partial
+  test seams and dependencies. The seeded starter and test seam here are
+  ownership sentinels, not evidence that generated starter tests compile.
 - Exercise same-FQN imports in separate frontends and QueryClients, exclusions,
   repeated public generation, and cache invalidation for changed imported
   modules and frontend manifests. A shared QueryClient with the same FQN and

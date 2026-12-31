@@ -13,7 +13,8 @@ import (
 
 // TestImportedWorkspaceRuntime exercises the real Buf descriptor and TS
 // generators and generated hooks against the checkout's runtime. The workspace
-// guard remains in force: this first tests the existing lower-level emitter.
+// guard remains in force, so the positive case tests the lower-level emitter;
+// separate tests exercise the hooks pipeline's rejection.
 // Run npm ci in web-runtime before running this integration test; its pinned
 // protoc-gen-es and Vitest make the fixture independent of another checkout.
 func TestImportedWorkspaceRuntime(t *testing.T) {

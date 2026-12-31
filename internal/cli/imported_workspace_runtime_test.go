@@ -16,8 +16,8 @@ import (
 // Run npm ci in web-runtime before running this integration test; its pinned
 // protoc-gen-es and Vitest make the fixture independent of another checkout.
 func TestImportedWorkspaceRuntime(t *testing.T) {
-	if testing.Short() || os.Getenv("FORGE_TEST_IMPORTED_WORKSPACE_RUNTIME") != "1" {
-		t.Skip("opt in with FORGE_TEST_IMPORTED_WORKSPACE_RUNTIME=1 after provisioning web-runtime dependencies and buf")
+	if testing.Short() {
+		t.Skip("executes Buf, TypeScript and Vitest; runs in task test after npm ci in web-runtime")
 	}
 	runtimeDir, err := filepath.Abs("../../web-runtime")
 	if err != nil {

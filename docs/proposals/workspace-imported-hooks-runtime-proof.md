@@ -34,7 +34,7 @@ From the Forge checkout, install Buf, then run:
 
 ```sh
 (cd web-runtime && npm ci)
-FORGE_TEST_IMPORTED_WORKSPACE_RUNTIME=1 go test ./internal/cli -run '^TestImportedWorkspaceRuntime$' -v
+go test ./internal/cli -run '^TestImportedWorkspaceRuntime$' -v
 ```
 
 The fixture invokes the hooks pipeline, including real descriptor extraction,
@@ -50,6 +50,7 @@ runs strict TypeScript against a consumer of the actual shared and imported
 hooks and the app-owned Connect seam. The nightly shard installs the same
 lockfile before running this fixture. This is a compile-time check; the
 separate runtime test verifies transport and cache behavior.
-The runtime test skips in short mode and unless opted in; when opted in it
-fails if dependencies are missing. No package installs or remote endpoints are
-used during the runtime test.
+The runtime test skips only in short mode and runs in the main gate's CLI
+lane; gate provisioning installs its lockfile-pinned web-runtime dependencies.
+It fails if dependencies are missing. No package installs or remote endpoints
+are used during the runtime test.

@@ -56,6 +56,10 @@ type Facts struct {
 	// an rpc from one that could not. Empty for an env declared without
 	// workloads.
 	RPCHosts []RPCHost
+	// RPCUnread names what else the env runs ("Deployment/temporal",
+	// "HelmChart/redis") that the declaration does not tie to the project's
+	// code either way.
+	RPCUnread []string
 	// RunWorkloads names the env's crons and jobs when they are all it runs
 	// (no service, worker, operator or frontend): such an env serves no
 	// requests, so `forge obs check` judges it by their runs
@@ -84,7 +88,7 @@ type Facts struct {
 }
 
 // RPCHost is a service of an env and what its declaration says about the code
-// it runs. With none of Foreign, Repo, Image and Context set, it may run
+// it runs. With none of Foreign, Repo and Context set, it may run
 // anything of the project.
 type RPCHost struct {
 	// Service is the service.name its telemetry carries.
@@ -99,12 +103,12 @@ type RPCHost struct {
 	Main string `json:"main,omitempty"`
 	// Repo is the repository it is built from, "github.com/acme/api".
 	Repo string `json:"repo,omitempty"`
-	// Image is the image it runs, when forge does not build it and it is
-	// outside the registry namespaces forge pushes the env's images to.
-	Image string `json:"image,omitempty"`
 	// Context is the project subdirectory its image is built from: the docker
 	// context, or the frontend whose Dockerfile it is.
 	Context string `json:"context,omitempty"`
+	// Object is the raw object it is a container of, "Deployment/admin", when
+	// it is not a forge.Workload.
+	Object string `json:"object,omitempty"`
 }
 
 // Destination is Observability.destination.

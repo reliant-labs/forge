@@ -16,3 +16,4 @@ codemod native-telemetry-opt-in v1.57.0
 codemod otel-collector-air-watch v1.57.0
 codemod dockerignore-nested v1.58.0
 lint-rule fixtures-live-origin v1.64.0
+lint-rule forge-graph-adopted-roots v1.65.0

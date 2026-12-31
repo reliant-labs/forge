@@ -25,6 +25,25 @@ func rrHostsProject(t *testing.T) string {
 		"frontends/web/Dockerfile":   "FROM node\n",
 		"frontends/ssr/package.json": "{}\n",
 		"services/node/package.json": "{}\n",
+		"tools/otel/manifest.yaml":   "dist:\n  module: github.com/acme/shop/tools/otel/dist\nprocessors:\n  - gomod: github.com/acme/shop/tools/otel/quota v0.0.0\n",
+		"tools/otel/Dockerfile":      "FROM golang\n",
+		"tools/otel/.dockerignore":   "_build\n",
+		"tools/otel/README.md":       "# github.com/acme/shop\n",
+		"tools/otel/quota/go.mod":    "module github.com/acme/shop/tools/otel/quota\n",
+		"tools/plugins/quota/go.mod": "module github.com/acme/shop/tools/plugins/quota\n",
+		"tools/bindir/quota/go.mod":  "module github.com/acme/shop/tools/bindir/quota\n",
+		"tools/bindir/bin/server":    "",
+		"tools/output/quota/go.mod":  "module github.com/acme/shop/tools/output/quota\n",
+		"tools/output/_build/server": "",
+		"tools/hidden/quota/go.mod":  "module github.com/acme/shop/tools/hidden/quota\n",
+		"tools/hidden/.bin/server":   "",
+		"tools/binary/quota/go.mod":  "module github.com/acme/shop/tools/binary/quota\n",
+		"tools/binary/server":        "",
+		"tools/loose/quota/go.mod":   "module github.com/acme/shop/tools/loose/quota\n",
+		"tools/loose/main.go":        "package main\n",
+		"tools/pulls/quota/go.mod":   "module github.com/acme/shop/tools/pulls/quota\n",
+		"tools/pulls/builder.yml":    "extensions:\n  - gomod: github.com/acme/shop v1.2.0\n",
+		"tools/files/manifest.yaml":  "dist: {}\n",
 		"deploy/image/Dockerfile":    "FROM scratch\n",
 	} {
 		p := filepath.Join(root, filepath.FromSlash(rel))
@@ -59,6 +78,15 @@ func TestRPCHostsMayServe(t *testing.T) {
 		"an image of the module's owner":             {image("ghcr.io/acme/tools:v1"), true},
 		"an image named after the project":           {image("quay.io/x/shop-server:v1"), true},
 		"a context that is its own Go module":        {pgoDocker(DockerBuild{Dockerfile: "tools/registry/Dockerfile", Context: "tools/registry"}), false},
+		"a context of separate modules":              {pgoDocker(DockerBuild{Context: "tools/plugins"}), false},
+		"separate modules beside a Dockerfile":       {pgoDocker(DockerBuild{Context: "tools/otel"}), true},
+		"separate modules and a directory of others": {pgoDocker(DockerBuild{Context: "tools/bindir"}), true},
+		"separate modules and build output":          {pgoDocker(DockerBuild{Context: "tools/output"}), true},
+		"separate modules and a hidden directory":    {pgoDocker(DockerBuild{Context: "tools/hidden"}), true},
+		"separate modules and a loose binary":        {pgoDocker(DockerBuild{Context: "tools/binary"}), true},
+		"separate modules and a loose Go file":       {pgoDocker(DockerBuild{Context: "tools/loose"}), true},
+		"a manifest that names the project's module": {pgoDocker(DockerBuild{Context: "tools/pulls"}), true},
+		"a context with only a manifest":             {pgoDocker(DockerBuild{Context: "tools/files"}), true},
 		"a module that requires this one":            {pgoDocker(DockerBuild{Context: "tools/gateway"}), true},
 		"a frontend built from its own directory":    {pgoDocker(DockerBuild{Dockerfile: "frontends/web/Dockerfile", Context: "frontends/web"}), false},
 		"a frontend's Dockerfile, root context":      {pgoDocker(DockerBuild{Dockerfile: "frontends/ssr/Dockerfile"}), false},
@@ -140,5 +168,53 @@ func TestRPCHostsServers(t *testing.T) {
 		if got := names(pkg); got != want {
 			t.Errorf("servers(%q) = %q, want %q", pkg, got, want)
 		}
+	}
+}
+
+// A raw object that runs an image the env builds may serve the project's rpcs,
+// whichever kind it is and whichever of its containers runs it. Any other image
+// proves nothing, so the object is named instead.
+func TestRPCHostsOfRawManifests(t *testing.T) {
+	const render = `{
+	"workloads": [
+		{"name": "api", "kind": "service", "image": "reg/shop", "build": {"type": "go", "cmd": "./cmd/shop"}, "runtime": {"type": "host", "runner": "process"}, "spec": {"kind": "service", "image": "reg/shop:v2"}},
+		{"name": "collector", "kind": "tool", "image": "reg/otel", "build": {"type": "docker", "dockerfile": "tools/otel/Dockerfile", "context": "tools/otel"}, "runtime": {"type": "build-only"}, "spec": {"kind": "tool"}},
+		{"name": "base", "kind": "tool", "image": "acme/base", "build": {"type": "docker", "context": "deploy/image"}, "runtime": {"type": "build-only"}, "spec": {"kind": "tool"}}
+	],
+	"helm_charts": [{"name": "redis", "version": "1", "namespace": "x"}],
+	"generated": [{"name": "crds"}],
+	"manifests": [
+		{"kind": "Deployment", "metadata": {"name": "admin"}, "spec": {"template": {"spec": {"containers": [{"image": "reg/shop:v1"}], "initContainers": [{"image": "reg/shop@sha256:1"}]}}}},
+		{"kind": "StatefulSet", "metadata": {"name": "named"}, "spec": {"template": {"spec": {"containers": [{"image": "reg/shop", "env": [{"name": "OTEL_SERVICE_NAME", "value": "backoffice"}]}]}}}},
+		{"kind": "DaemonSet", "metadata": {"name": "sidecar"}, "spec": {"template": {"spec": {"containers": [{"image": "envoy"}, {"image": "reg/shop"}]}}}},
+		{"kind": "Job", "metadata": {"name": "init"}, "spec": {"template": {"spec": {"initContainers": [{"image": "reg/shop"}], "containers": [{"image": "busybox"}]}}}},
+		{"kind": "CronJob", "metadata": {"name": "nightly"}, "spec": {"jobTemplate": {"spec": {"template": {"spec": {"containers": [{"image": "docker.io/acme/base:1"}]}}}}}},
+		{"kind": "Pod", "metadata": {"name": "api"}, "spec": {"containers": [{"image": "reg/shop"}]}},
+		{"kind": "List", "items": [{"kind": "Deployment", "metadata": {"name": "listed"}, "spec": {"template": {"spec": {"containers": [{"image": "reg/shop"}]}}}}]},
+		{"kind": "StatefulSet", "metadata": {"name": "gateway"}, "spec": {"template": {"spec": {"containers": [{"image": "reg/otel"}]}}}},
+		{"kind": "DaemonSet", "metadata": {"name": "prepull"}, "spec": {"template": {"spec": {"containers": [{"image": "acme/base", "command": ["sleep", "infinity"]}]}}}},
+		{"kind": "Deployment", "metadata": {"name": "delayed"}, "spec": {"template": {"spec": {"containers": [{"image": "reg/shop", "command": ["sh", "-c", "sleep 5 && server"]}]}}}},
+		{"kind": "Deployment", "metadata": {"name": "temporal"}, "spec": {"template": {"spec": {"containers": [{"image": "temporalio/server:1"}]}}}},
+		{"kind": "Deployment", "metadata": {"name": "other"}, "spec": {"template": {"spec": {"containers": [{"image": "quay.io/other/shop"}]}}}},
+		{"kind": "ConfigMap", "metadata": {"name": "conf"}, "data": {"containers": "image"}}
+	]}`
+	e, err := parseKCLEntities([]byte(render))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := newRPCHostRules(rrHostsProject(t))
+	var got []string
+	for _, h := range rpcHostsOf(e) {
+		if rules.mayServe(h, "internal/handlers/item") {
+			got = append(got, h.Service+"="+h.Object+":"+h.Main)
+		}
+	}
+	want := []string{"api=:cmd/shop", "admin=Deployment/admin:cmd/shop", "backoffice=StatefulSet/named:cmd/shop", "sidecar=DaemonSet/sidecar:cmd/shop",
+		"init=Job/init:cmd/shop", "nightly=CronJob/nightly:", "Pod/api=Pod/api:cmd/shop", "listed=Deployment/listed:cmd/shop", "gateway=StatefulSet/gateway:", "delayed=Deployment/delayed:cmd/shop"}
+	if !slices.Equal(got, want) {
+		t.Errorf("hosts = %q\nwant    %q", got, want)
+	}
+	if got := strings.Join(rpcHostsUnread(e), " "); got != "Deployment/other Deployment/temporal Generated/crds HelmChart/redis" {
+		t.Errorf("unread = %s", got)
 	}
 }

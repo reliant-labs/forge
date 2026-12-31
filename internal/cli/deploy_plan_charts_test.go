@@ -21,6 +21,7 @@ func planThroughPlanForDeploy(t *testing.T, charts release.ChartPlan) *release.P
 		[]release.Promotion{appliedPromotion("p-1", "v1", applied)},
 		map[string]bool{"db-credentials": true, "cloudflare-api-token": true})
 
+	isolateRecordedBundles(t)
 	noteRecordedBundles("v2", []bundleWriteOutcome{{Env: "prod", Digest: candidate.Digest, Recorded: true}})
 	prev := observeDeployCharts
 	observeDeployCharts = func(context.Context, string, string, []string) release.ChartPlan { return charts }

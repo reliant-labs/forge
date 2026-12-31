@@ -710,6 +710,21 @@ func lintPipeline() []linterStep {
 			collect: collectIdentityShareJSON,
 		},
 
+		// 13d-quinquies. A delivery_policy block with only default values,
+		// which forge does not record (see lint_policy_block.go). ADVISORY:
+		// warnings; lint.rules can raise it.
+		{
+			name:  "delivery-policy-block lint",
+			gates: false,
+			scope: scopeByFile,
+			shouldRun: func(rc *lintRunCtx) (bool, string) {
+				return rc.cwd != "" && dirExists(filepath.Join(rc.cwd, deployKCLDirFor(rc.cfg))), ""
+			},
+			collect: func(rc *lintRunCtx) ([]lintJSONFinding, bool, error) {
+				return collectPolicyBlockJSON(rc.ctx, rc.cwd, rc.cfg), false, nil
+			},
+		},
+
 		// 13d-bis. Column-markers — flags a COMMENT ON TABLE/VIEW/COLUMN/
 		// CONSTRAINT carrying a forge: marker that object does not read
 		// (see lint_column_markers.go). Gates: `forge generate` refuses the

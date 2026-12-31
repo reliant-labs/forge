@@ -51,6 +51,10 @@ type Facts struct {
 	// image): their traces, logs and metrics exist only if the app exports
 	// them. `forge obs check` names them when it saw no request telemetry.
 	SelfInstrumented []string
+	// ServingWorkloads names all declared long-running workloads that could
+	// serve an RPC, including Forge-built binaries. RPC ownership cannot be
+	// inferred from another workload's telemetry.
+	ServingWorkloads []string
 	// RunWorkloads names the env's crons and jobs when they are all it runs
 	// (no service, worker, operator or frontend): such an env serves no
 	// requests, so `forge obs check` judges it by their runs

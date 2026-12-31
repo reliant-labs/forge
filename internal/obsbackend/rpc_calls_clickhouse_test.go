@@ -41,12 +41,14 @@ SELECT %s, 't', 's', '%s', '%s', '%s', map('deployment.environment.name','prod',
 	write(t, strings.Join([]string{
 		// The api runs through the whole window.
 		points("prod", "api", "i1", "go.goroutine.count", "", from, now, old, "10"),
-		// Called before the window and never in it.
+		// Called before the window and never in it, with a pre-window baseline.
+		points("prod", "api", "i1", "rpc.server.calls", "/todo.v1.TodoService/Old", from.Add(-time.Minute), from.Add(time.Hour), old, "500"),
 		points("prod", "api", "i1", "rpc.server.calls", "/todo.v1.TodoService/Old", from, now, old, "500"),
 		// Called once, on day 7: the series is born with that call, and its
 		// start time is the process's, before the window.
 		points("prod", "api", "i1", "rpc.server.calls", "/todo.v1.TodoService/Weekly", from.Add(7*24*time.Hour), now, old, "1"),
-		// Ten more an hour.
+		// Ten more an hour, starting from a known baseline.
+		points("prod", "api", "i1", "rpc.server.calls", "/todo.v1.TodoService/Busy", from.Add(-time.Minute), from.Add(time.Hour), old, "1000"),
 		points("prod", "api", "i1", "rpc.server.calls", "/todo.v1.TodoService/Busy", from, now, old, "1000 + n*10"),
 		// Another env's calls, and another proto service's.
 		points("staging", "api", "i2", "rpc.server.calls", "/todo.v1.TodoService/Old", from, now, old, "n"),
@@ -85,6 +87,20 @@ SELECT %s, 't', 's', '%s', '%s', '%s', map('deployment.environment.name','prod',
 	}
 	if w := "map[api:336 true 2026-01-06 12:00:00 worker:48 false 2026-01-18 12:00:00]"; fmt.Sprint(cov) != w {
 		t.Errorf("coverage = %v\nwant       %s", cov, w)
+	}
+
+	// An old process's first call one minute into the window must never
+	// disappear as a zero. No baseline means it cannot be disambiguated from
+	// a pre-existing counter whose first export was delayed.
+	write(t, points("prod", "api", "i1", "rpc.server.calls", "/early.v1.Service/Once", from.Add(time.Minute), now, old, "1")+";")
+	if _, err := obsbackend.RPCCalls(context.Background(), l, n, []string{"early.v1.Service"}); err == nil || !strings.Contains(err.Error(), "pre-window baseline") {
+		t.Fatalf("early call without baseline: %v", err)
+	}
+	// With a zero baseline, that same first call is counted exactly once.
+	write(t, points("prod", "api", "i1", "rpc.server.calls", "/early.v1.Service/Once", from.Add(-time.Minute), from.Add(time.Hour), old, "0")+";")
+	early, err := obsbackend.RPCCalls(context.Background(), l, n, []string{"early.v1.Service"})
+	if err != nil || len(early.Calls) != 1 || early.Calls[0].Calls != 1 {
+		t.Fatalf("early call with baseline: %+v, %v", early.Calls, err)
 	}
 
 	callers, _, err := obsbackend.RPCCallers(context.Background(), l, n, []string{"todo.v1.TodoService/Weekly"})

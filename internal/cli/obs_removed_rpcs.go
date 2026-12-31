@@ -394,7 +394,7 @@ func (doc *obsRemovedRPCsDoc) readCalls(ctx context.Context, d obsDeps, o *obsRe
 	if err != nil {
 		return rrReasonQueryFailed, err
 	}
-	ev := newRPCEvidence(res, n.Range, o.facts.SelfInstrumented)
+	ev := newRPCEvidence(res, n.Range, append(slices.Clone(o.facts.ServingWorkloads), o.facts.SelfInstrumented...))
 	doc.Coverage = ev.docs()
 
 	var callers []obsquery.RPCCaller
@@ -585,13 +585,14 @@ type rpcEvidence struct {
 	// servers are the services that served each proto service in the window.
 	servers  map[string]map[string]bool
 	coverage []obsquery.RPCCoverage
-	// silent are the env's workloads forge did not build that exported no
-	// metrics.
+	// candidates may serve RPCs; telemetry alone cannot exclude ownership.
+	candidates []string
+	// silent are declared candidates that exported no metrics.
 	silent []string
 }
 
-func newRPCEvidence(res obsbackend.RPCCallsResult, rng obsbackend.Range, selfInstrumented []string) rpcEvidence {
-	ev := rpcEvidence{rng: rng, calls: map[string][]obsquery.RPCCalls{}, servers: map[string]map[string]bool{}, coverage: res.Coverage}
+func newRPCEvidence(res obsbackend.RPCCallsResult, rng obsbackend.Range, candidates []string) rpcEvidence {
+	ev := rpcEvidence{rng: rng, calls: map[string][]obsquery.RPCCalls{}, servers: map[string]map[string]bool{}, coverage: res.Coverage, candidates: candidates}
 	for _, c := range res.Calls {
 		name := obsquery.RPCOfProcedure(c.Procedure)
 		ev.calls[name] = append(ev.calls[name], c)
@@ -601,7 +602,7 @@ func newRPCEvidence(res obsbackend.RPCCallsResult, rng obsbackend.Range, selfIns
 		}
 		ev.servers[svc][c.Service] = true
 	}
-	for _, w := range selfInstrumented {
+	for _, w := range candidates {
 		if !slices.ContainsFunc(res.Coverage, func(c obsquery.RPCCoverage) bool { return c.Service == w }) {
 			ev.silent = append(ev.silent, w)
 		}
@@ -632,22 +633,21 @@ func (ev rpcEvidence) callsOf(name string) (float64, *time.Time, []rrServiceDoc)
 // covers reports whether no recorded call to an rpc of the proto service means
 // none was made: "" when it does, else the reason code and why not.
 //
-// The services that must cover the window are the ones that served any rpc of
-// the proto service in it. When none did, any of the env's rpc servers may be
-// the one that would have.
+// Observed ownership is not exclusive: any declared candidate may also serve
+// the RPC. Require their telemetry too, even when a reporting server is known.
 func (ev rpcEvidence) covers(rpcService string) (code, why string) {
 	var servers []obsquery.RPCCoverage
 	known := ev.servers[rpcService]
 	for _, c := range ev.coverage {
-		if known[c.Service] || (len(known) == 0 && c.RPCSamples > 0) {
+		if known[c.Service] || slices.Contains(ev.candidates, c.Service) || (len(known) == 0 && c.RPCSamples > 0) {
 			servers = append(servers, c)
 		}
 	}
 	if len(servers) == 0 {
 		return rrReasonNoRPCMetrics, "no service of the env recorded rpc.server.calls in the window, so no call would have been seen"
 	}
-	if len(known) == 0 && len(ev.silent) > 0 {
-		return rrReasonServerUnknown, fmt.Sprintf("nothing called %s, and %s may serve it and exports no metrics", rpcService, strings.Join(ev.silent, ", "))
+	if len(ev.silent) > 0 {
+		return rrReasonServerUnknown, fmt.Sprintf("%s may serve %s and exports no metrics", strings.Join(ev.silent, ", "), rpcService)
 	}
 	full := false
 	for _, c := range servers {
@@ -657,7 +657,7 @@ func (ev rpcEvidence) covers(rpcService string) (code, why string) {
 		}
 		// One that started during the window is fine beside one that covers
 		// it; one that went quiet may have served the call unseen.
-		if !rrGapless(c.FirstSeen, ev.rng.To, c.Hours) {
+		if slices.Contains(ev.candidates, c.Service) || !rrGapless(c.FirstSeen, ev.rng.To, c.Hours) {
 			return rrReasonWindowNotCovered, fmt.Sprintf("%s exported metrics for %.0f of the window's %.0f hours (%s to %s)",
 				c.Service, c.Hours, ev.windowHours(), c.FirstSeen.Format(time.RFC3339), c.LastSeen.Format(time.RFC3339))
 		}

@@ -102,6 +102,23 @@ func (s *GateStatus) UnmarshalJSON(data []byte) error {
 
 // ─── Gate ────────────────────────────────────────────────────────────────────
 
+// RollbackWouldRefusePrefix starts the summary of the gate a control plane
+// records when it lets a release that already ran in an env go back in,
+// although the check would refuse it as a new release. The gate's details say
+// outcome "rollback", and its status is what the check FOUND, never passed:
+// failed, or skipped when nothing could be determined. The prefix is what a
+// reader without the details has to go on: a [Stage] carries none.
+const RollbackWouldRefusePrefix = "ROLLBACK (would refuse): "
+
+// UndeterminedRollback reports whether g records a rollback admitted over a
+// check that determined nothing. Such a gate is skipped, but the check did
+// apply, so a summary must name it beside "passed". A rollback a control admits
+// and records as passed (a deploy freeze, a spent error budget) is not one.
+func (g Gate) UndeterminedRollback() bool {
+	return g.Status == GateStatusSkipped &&
+		(g.Details["outcome"] == "rollback" || strings.HasPrefix(g.Summary, RollbackWouldRefusePrefix))
+}
+
 // ClusterRolloutGateName is the gate `forge env deploy` records on a MIXED
 // env's promotion — forge applies its cluster parts, a control plane converges
 // its hosted part — the moment its local stage finishes and before its hosted

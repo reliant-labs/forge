@@ -217,7 +217,7 @@ func TestObsTargetCachePreservesClusterLocation(t *testing.T) {
 	dir := obsTargetProject(t, "https://cp.example.com")
 	fp := obsTargetFingerprint(dir, "prod")
 	facts := obsbackend.Facts{Env: "prod", Declared: true, Enabled: true, HasCluster: true, ControlPlane: "https://cp.example.com",
-		SelfInstrumented: []string{"app"}}
+		SelfInstrumented: []string{"app"}, ServingWorkloads: []string{"app", "api"}}
 	writeObsTarget(dir, "prod", fp, obsTarget{Facts: facts})
 	got, ok := readObsTarget(dir, "prod", fp)
 	if !ok || !reflect.DeepEqual(got.Facts, facts) {
@@ -231,6 +231,20 @@ func TestObsTargetCachePreservesClusterLocation(t *testing.T) {
 
 // The env's declared client apps (forge.ClientApp) are part of its target:
 // read from the render, and kept by the cache.
+func TestObsTargetCarriesServingWorkloads(t *testing.T) {
+	e := &KCLEntities{Workloads: []WorkloadEntity{
+		{Name: "api", Kind: "service"},
+		{Name: "worker", Kind: "worker"},
+		{Name: "tick", Kind: "cron"},
+		{Name: "seed", Kind: "job"},
+		{Name: "cli", Kind: "tool"},
+	}}
+	got := obsTargetFromEntities("prod", e).Facts.ServingWorkloads
+	if want := []string{"api", "worker"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("serving candidates = %v, want %v", got, want)
+	}
+}
+
 func TestObsTargetCarriesTheClientApps(t *testing.T) {
 	e := &KCLEntities{Observability: &ObservabilityEntity{Enabled: true, ClientApps: []ClientAppEntity{{Name: "corewake-ios", Platform: "ios", AppID: "com.corewake.app"}}}}
 	want := []obsbackend.ClientApp{{Name: "corewake-ios", Platform: "ios", AppID: "com.corewake.app"}}

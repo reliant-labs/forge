@@ -17,6 +17,7 @@ package obsquery
 // The statements are sql panels with only the scope parameters, as slo.go's.
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -27,11 +28,11 @@ import (
 // them. Rows: service, procedure ("/todo.v1.TodoService/Get"), calls, last_call
 // (Unix seconds, 0 when calls is 0).
 //
-// It differences a cumulative series as slo.go does, except for a series'
-// first point: one that appears more than ten export intervals into the range
-// did not exist when the range opened, whatever its StartTimeUnix says (the
-// SDK stamps the process's start), so its value is counted. A counter resuming
-// after a gap that long is over-counted, which errs on the side of a caller.
+// Read ten export intervals before the window for a cumulative baseline.
+// Without one, an old process's first positive snapshot near the boundary is
+// ambiguous, not zero. Later appearances are conservatively counted (including
+// counters resuming after a gap). A negative result marks an ambiguous baseline;
+// ParseRPCCalls rejects it so consumers cannot mistake it for no calls.
 func RPCCallsSQL(rpcServices []string) (string, error) {
 	if len(rpcServices) == 0 {
 		return "", invalid("an rpc call count needs at least one proto service")
@@ -43,20 +44,23 @@ func RPCCallsSQL(rpcServices []string) (string, error) {
     FROM otel_metrics_sum
     WHERE MetricName = 'rpc.server.calls'
       AND splitByChar('/', Attributes['procedure'])[2] IN ` + sqlStrings(rpcServices) + `
-      AND TimeUnix >= {from:DateTime64(9)} AND TimeUnix <= {to:DateTime64(9)}
+      AND TimeUnix >= subtractMinutes({from:DateTime64(9)}, 10) AND TimeUnix <= {to:DateTime64(9)}
       AND ` + sloEnvScope + `
     GROUP BY ServiceName, ResourceAttributes, Attributes
 ), steps AS (
     SELECT service, procedure,
            arrayMap(p -> toFloat64(toUnixTimestamp(p.1)), pts) AS ts,
            arrayMap(p -> p.2, pts) AS vs,
-           if(temporality = 1, vs, arrayMap((v, d, i) -> multiIf(
+           arrayMap((v, d, i) -> multiIf(
+               pts[i].1 < {from:DateTime64(9)}, 0.,
+               temporality = 1, v,
                i > 1, if(d < 0, v, d),
-               pts[1].1 > addMinutes({from:DateTime64(9)}, 10) OR (pts[1].3 > {from:DateTime64(9)} AND pts[1].3 <= pts[1].1), v,
-               0.), vs, arrayDifference(vs), arrayEnumerate(vs))) AS inc
+               pts[1].1 > addMinutes({from:DateTime64(9)}, 10) OR (pts[1].3 >= {from:DateTime64(9)} AND pts[1].3 <= pts[1].1), v,
+               v > 0, -1.,
+               0.), vs, arrayDifference(vs), arrayEnumerate(vs)) AS inc
     FROM series
 )
-SELECT service, procedure, sum(arraySum(inc)) AS calls,
+SELECT service, procedure, if(min(arrayMin(inc)) < 0, -1., sum(arraySum(inc))) AS calls,
        max(arrayMax(arrayMap((t, n) -> if(n > 0, t, 0.), ts, inc))) AS last_call
 FROM steps
 GROUP BY service, procedure
@@ -80,6 +84,9 @@ func ParseRPCCalls(rows Rows) ([]RPCCalls, error) {
 		var last float64
 		if err := rows.Scan(&c.Service, &c.Procedure, &c.Calls, &last); err != nil {
 			return nil, err
+		}
+		if c.Calls < 0 {
+			return nil, fmt.Errorf("%s %s: first cumulative snapshot has no pre-window baseline; cannot establish calls in the window", c.Service, c.Procedure)
 		}
 		c.LastCall = unixSeconds(last)
 		out = append(out, c)

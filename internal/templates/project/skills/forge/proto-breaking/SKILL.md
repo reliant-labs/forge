@@ -223,7 +223,7 @@ jobs:
 
 The workflow is generated when `forge.yaml` has `ci.lint.buf_breaking: true` (the default) AND the project has at least one service. Pushes to main itself are exempt — main is the baseline against which PRs are compared.
 
-**The `removed-rpcs` job.** From forge v1.64.0 the workflow scaffolded for a
+**The `removed-rpcs` job.** From forge v1.65.0 the workflow scaffolded for a
 project with a hosted env that serves its RPCs has a second job. It runs
 `forge obs removed-rpcs <env> --base origin/<base> --head HEAD` against the last
 such env in promotion order, and fails when a removed rpc is still called and

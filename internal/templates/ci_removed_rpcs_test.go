@@ -11,7 +11,7 @@ import (
 )
 
 func removedRPCsData() CIWorkflowData {
-	return CIWorkflowData{ProjectName: "demo", PermContents: "read", ForgeVersion: "v1.64.0", RPCCallsEnv: "prod"}
+	return CIWorkflowData{ProjectName: "demo", PermContents: "read", ForgeVersion: "v1.65.0", RPCCallsEnv: "prod"}
 }
 
 type removedRPCsJob struct {
@@ -44,10 +44,10 @@ func TestRemovedRPCsJob_OnlyWithAnEnvAndAForgeThatHasIt(t *testing.T) {
 		version, env string
 		want         bool
 	}{
-		"hosted env, new forge":     {"v1.64.0", "prod", true},
-		"hosted env, older forge":   {"v1.63.0", "prod", false},
+		"hosted env, new forge":     {"v1.65.0", "prod", true},
+		"hosted env, older forge":   {"v1.64.0", "prod", false},
 		"hosted env, unknown forge": {"", "prod", false},
-		"no hosted env":             {"v1.64.0", "", false},
+		"no hosted env":             {"v1.65.0", "", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			data := CIWorkflowData{PermContents: "read", ForgeVersion: tc.version, RPCCallsEnv: tc.env}

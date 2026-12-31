@@ -66,7 +66,7 @@ func TestProtoBreaking_AsksTheEnvThatServesRPCs(t *testing.T) {
 	root := t.TempDir()
 	writeEnvMain(t, root, "dev", "staging", "prod")
 	cfg := serviceCfg()
-	cfg.ForgeVersion = "v1.64.0"
+	cfg.ForgeVersion = "v1.65.0"
 	for name, tc := range map[string]struct {
 		in   CIInputs
 		want string

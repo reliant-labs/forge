@@ -2,6 +2,7 @@ package migratekit
 
 import (
 	"bufio"
+	"flag"
 	"log/slog"
 	"maps"
 	"os"
@@ -39,17 +40,17 @@ func assertRunOnce(t *testing.T, dsn string, want State, record map[uint]string)
 	}
 }
 
-// TestKilledMigrator is the process TestAKilledMigratorNeedsNoRepair kills.
+// TestKilledMigrator is the process TestAKilledMigratorNeedsNoRepair kills. Its
+// arguments are killMigrator's dsn and in.
 func TestKilledMigrator(t *testing.T) {
-	dsn := os.Getenv("MIGRATEKIT_KILLED_DSN")
-	if dsn == "" {
+	if flag.NArg() != 2 {
 		t.Skip("run by TestAKilledMigratorNeedsNoRepair")
 	}
 	limits := Limits{LockTimeout: 60 * time.Second}
-	if os.Getenv("MIGRATEKIT_KILLED_IN") == "pause" {
+	if flag.Arg(1) == "pause" {
 		limits = Limits{LockTimeout: 200 * time.Millisecond, RetryBackoff: 60 * time.Second}
 	}
-	_, err := upWith(release(noteFiles), dsn, RunOptions{Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), Limits: limits})
+	_, err := upWith(release(noteFiles), flag.Arg(0), RunOptions{Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), Limits: limits})
 	t.Fatalf("not killed: %v", err)
 }
 
@@ -58,8 +59,7 @@ func TestKilledMigrator(t *testing.T) {
 // before the next attempt.
 func killMigrator(t *testing.T, dsn, in string) {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestKilledMigrator$")
-	cmd.Env = append(os.Environ(), "MIGRATEKIT_KILLED_DSN="+dsn, "MIGRATEKIT_KILLED_IN="+in)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestKilledMigrator$", dsn, in)
 	logs, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)

@@ -228,8 +228,9 @@ project with a hosted env that serves its RPCs has a second job. It runs
 `forge obs removed-rpcs <env> --base origin/<base> --head HEAD` against the last
 such env in promotion order, and fails when a removed rpc is still called and
 when the env cannot tell. It needs the repository secret `FORGE_OBS_TOKEN`
-(`deploy:read,obs:read`, the one `pgo-refresh.yml` uses); without it, and on a
-PR from a fork, it prints a notice that nothing was checked and ends green.
+(`deploy:read,obs:read`, the one `pgo-refresh.yml` uses); without it, on a PR
+from a fork, and with a forge too old to have the command, it prints a notice
+that nothing was checked and ends green.
 
 - **Remove one anyway:** give the reason in a commit trailer on the branch,
   `git commit --allow-empty -m "chore: drop GetUser" --trailer "Override-Removed-RPCs: <reason>"`.

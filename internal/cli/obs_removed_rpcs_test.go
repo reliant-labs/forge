@@ -438,3 +438,15 @@ func TestObsRemovedRPCsGit(t *testing.T) {
 		t.Errorf("no shared history: exit %d", code)
 	}
 }
+
+// proto-breaking.yml's removed-rpcs job looks for this line in `forge obs
+// --help` to tell a forge without the command, so it must stay there.
+func TestObsRemovedRPCsIsListedInTheHelp(t *testing.T) {
+	var out strings.Builder
+	cmd := newTestRootCmd(t)
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"obs", "--help"})
+	if err := cmd.Execute(); err != nil || !strings.Contains(out.String(), "\n  removed-rpcs ") {
+		t.Errorf("forge obs --help lists no removed-rpcs (%v):\n%s", err, out.String())
+	}
+}

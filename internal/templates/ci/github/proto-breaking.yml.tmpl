@@ -132,6 +132,13 @@ jobs:
           BASE_REF: ${{"{{"}} github.base_ref {{"}}"}}
         run: |
           set -euo pipefail
+          # An older forge (a pin moved back) has no such command. A forge that
+          # does not run at all fails here, and is no notice.
+          verbs=$(forge obs --help)
+          if ! grep -q '^  removed-rpcs ' <<<"$verbs"; then
+            echo "::notice::Not checked whether {{.RPCCallsEnv}} still receives calls for the rpcs this PR removes: forge obs removed-rpcs needs forge v1.65.0 or later, and this job installed an older one. Raise forge_version in forge.yaml."
+            exit 0
+          fi
           args=(--base "origin/${BASE_REF}" --head HEAD)
           reason=$(git log --format='%(trailers:key=Override-Removed-RPCs,valueonly)' "origin/${BASE_REF}..HEAD" | sed '/^$/d' | paste -sd ';' -)
           if [ -n "$reason" ]; then

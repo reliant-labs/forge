@@ -84,6 +84,7 @@ func TestRemovedRPCsJob_SaysSoWithoutTheToken(t *testing.T) {
 // The check step run for real against a git history and a stand-in forge: the
 // verdict's exit status is the step's, an override comes from a commit
 // trailer as one argument whatever it holds, and the summary has the output.
+// A forge without the command is a notice; one that does not run is a failure.
 func TestRemovedRPCsJob_Script(t *testing.T) {
 	if testing.Short() {
 		t.Skip("execs git and bash; runs in task test")
@@ -93,22 +94,29 @@ func TestRemovedRPCsJob_Script(t *testing.T) {
 	const hostile = `ACME moved; "$(touch pwned)" '--backend local'`
 	for _, tc := range []struct {
 		name, trailer, exit string
-		wantArgs            []string
+		wantArgs            []string // nil: the command must not run
+		verbs, helpExit     string   // what forge obs --help lists and exits with
 	}{
-		{"pass", "", "0", []string{"obs", "removed-rpcs", "prod", "--base", "origin/main", "--head", "HEAD"}},
-		{"still called", "", "1", []string{"obs", "removed-rpcs", "prod", "--base", "origin/main", "--head", "HEAD"}},
-		{"cannot tell fails too", "", "2", []string{"obs", "removed-rpcs", "prod", "--base", "origin/main", "--head", "HEAD"}},
-		{"override", hostile, "0", []string{"obs", "removed-rpcs", "prod", "--base", "origin/main", "--head", "HEAD", "--override-removed-rpcs=" + hostile}},
+		{"pass", "", "0", []string{"obs", "removed-rpcs", "prod", "--base", "origin/main", "--head", "HEAD"}, "", ""},
+		{"still called", "", "1", []string{"obs", "removed-rpcs", "prod", "--base", "origin/main", "--head", "HEAD"}, "", ""},
+		{"cannot tell fails too", "", "2", []string{"obs", "removed-rpcs", "prod", "--base", "origin/main", "--head", "HEAD"}, "", ""},
+		{"override", hostile, "0", []string{"obs", "removed-rpcs", "prod", "--base", "origin/main", "--head", "HEAD", "--override-removed-rpcs=" + hostile}, "", ""},
+		{"a forge without the command", "", "0", nil, "  profile        Export a profile; see removed-rpcs", "0"},
+		{"a forge that does not run", "", "3", nil, "", "3"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, bin := t.TempDir(), t.TempDir()
-			fake := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >>\"$ARGS_FILE\"; done\necho verdict\nexit \"$FAKE_EXIT\"\n"
+			verbs, helpExit := tc.verbs, tc.helpExit
+			if tc.wantArgs != nil {
+				verbs, helpExit = "  removed-rpcs   May this change remove its rpcs?", "0"
+			}
+			fake := "#!/bin/sh\nif [ \"$*\" = 'obs --help' ]; then echo \"$FAKE_VERBS\"; exit \"$FAKE_HELP_EXIT\"; fi\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >>\"$ARGS_FILE\"; done\necho verdict\nexit \"$FAKE_EXIT\"\n"
 			if err := os.WriteFile(filepath.Join(bin, "forge"), []byte(fake), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			args, summary := filepath.Join(bin, "args"), filepath.Join(bin, "summary")
 			env := append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "BASE_REF=main", "ARGS_FILE="+args,
-				"GITHUB_STEP_SUMMARY="+summary, "FAKE_EXIT="+tc.exit, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull,
+				"GITHUB_STEP_SUMMARY="+summary, "FAKE_EXIT="+tc.exit, "FAKE_VERBS="+verbs, "FAKE_HELP_EXIT="+helpExit, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull,
 				"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
 			run := func(name string, argv ...string) ([]byte, error) {
 				cmd := exec.Command(name, argv...)
@@ -140,6 +148,15 @@ func TestRemovedRPCsJob_Script(t *testing.T) {
 				t.Errorf("exit %s, want %s\n%s", code, tc.exit, out)
 			}
 			got, err := os.ReadFile(args)
+			if tc.wantArgs == nil {
+				if err == nil {
+					t.Errorf("forge ran with:\n%s", got)
+				}
+				if said := strings.Contains(string(out), "::notice::Not checked"); said != (tc.exit == "0") {
+					t.Errorf("notice printed = %v with exit %s:\n%s", said, tc.exit, out)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("forge was not run: %v\n%s", err, out)
 			}

@@ -231,10 +231,11 @@ but built by us:
   built and pushed by forge's release workflow, signed and attested with the
   release, and pinned as `ML_REMEDIATOR_IMAGE` in `kcl/base.k` beside
   `OTEL_COLLECTOR_IMAGE`;
-- overridable per declaration (`forge.RemediationExecutor.image`), for a
-  mirror or a private registry, as `forge.NodeAgent.image` is;
-- the executor and the forge CLI that rendered it share a version, so a forge
-  upgrade moves both, and the control plane accepts every executor version of
+- named per declaration (`forge.RemediationExecutor.image`): that constant, a
+  mirror or a private registry. Nothing falls back to the constant, so a
+  forge upgrade starts no executor by itself;
+- an env that names the constant moves its executor with each forge upgrade,
+  and the control plane accepts every executor version of
   major 1 (its RPCs are additive).
 
 The alternative, scaffolding the executor into the customer's project with
@@ -344,8 +345,8 @@ framework's.
 `recommend` works **without an executor**: the control plane runs the same
 planner on its inventory and findings and writes the same proposals, so a team
 can see what remediation would do before anything is installed in its
-cluster. The executor in `recommend` (rendered by default when the block names
-a cluster; `executor = False` opts out) adds in-cluster detection in seconds
+cluster. The executor in `recommend` (rendered where the block names its
+image; `executor = False` says none is wanted) adds in-cluster detection in seconds
 and a fresher run mapping. It is the shadow run of `act`: the team reads a
 week of "the executor would have cordoned h100-a-17 and moved run llama-8b off
 it" before granting anything.
@@ -678,8 +679,8 @@ ml_stacks = [forge.MLStack {
   then `hang`, `straggler`, `loss_spike` as their slices land), `do` (closed
   set, [section 2.5](#25-the-actions)), `after` (a duration the trigger must
   hold), `approve` (default `False`), `skip_data` (rewind only).
-- **`forge.RemediationExecutor`**: `image` (default `ML_REMEDIATOR_IMAGE`),
-  `namespace` (default `forge-ml-remediation`), `replicas` (default 2),
+- **`forge.RemediationExecutor`**: `image` (required for an executor to run;
+  `forge.ML_REMEDIATOR_IMAGE` is the release's), `namespace` (default `forge-ml-remediation`), `replicas` (default 2),
   `resources`.
 - **`forge.Spares`**: `queue` or `standby_selector`, `nodes`, `prepull`.
 - **Where the block attaches** is [decision R1](#10-owner-decisions-decided-2026-12-09):

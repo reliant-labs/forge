@@ -440,6 +440,7 @@ func TestServerPlanDigest_OnlyAServerPlanTravels(t *testing.T) {
 // next plan treat the skipped objects as applied. Only a whole-env apply is a
 // baseline.
 func TestAppliedBundleDigest_OnlyAWholeEnvApplyNamesItsBundle(t *testing.T) {
+	isolateRecordedBundles(t)
 	noteRecordedBundles("v9", []bundleWriteOutcome{{Env: "prod", Digest: sha("v9-bundle"), Recorded: true}})
 	if got := appliedBundleDigest("prod", "v9", deployOptions{}); got != sha("v9-bundle") {
 		t.Errorf("whole-env apply = %q, want the bundle this deploy recorded", got)

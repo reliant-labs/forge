@@ -992,6 +992,12 @@ func GenerateBootstrapTesting(in BootstrapTestingGenInput) error {
 		return err
 	}
 
+	for i, svc := range services {
+		if err := writeWriteTwiceTests(svc, projectDir, handlerDirs[i], testSvcs[i], data.HasMigrationsFS); err != nil {
+			return err
+		}
+	}
+
 	// Retire the pre-split file. An existing project regenerating against
 	// this forge must LOSE pkg/app/testing.go, not end up with both it and
 	// the new per-component files: leaving it behind would keep the leak

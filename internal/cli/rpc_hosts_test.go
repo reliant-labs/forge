@@ -12,13 +12,13 @@ import (
 )
 
 // rrCollectorDockerfile builds an OpenTelemetry collector from the modules
-// beside it, as control-plane's tools/otelcol-reliant does.
+// beside it and nothing of the project's own.
 const rrCollectorDockerfile = `# Built from this directory alone (https://example.com/docs).
-ARG GOLANG_IMAGE=us-docker.pkg.dev/acme/dockerhub/library/golang@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d
-ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian12@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2
+ARG GOLANG_IMAGE=registry.example.com/dockerhub/library/golang@sha256:1111111111111111111111111111111111111111111111111111111111111111
+ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian12@sha256:2222222222222222222222222222222222222222222222222222222222222222
 
 FROM ${GOLANG_IMAGE} AS builder
-ARG OCB_VERSION=v0.167.0
+ARG OCB_VERSION=v0.100.0
 RUN --mount=type=cache,target=/go/pkg/mod \
     go install go.opentelemetry.io/collector/cmd/builder@${OCB_VERSION}
 COPY quota ./quota

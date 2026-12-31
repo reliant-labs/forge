@@ -1,12 +1,14 @@
 # Internal native Uniwind candidate — not scaffolded
 
-This experiment ports the actual `pkg/components/native` Button and Input prop contracts to Uniwind, and adds a deliberately narrow platform `Alert` confirmation API. It is not in the native registry, no public option selects it, and neither workspace nor standalone output changes. Do not treat this as release-ready.
+This experiment ports the actual `pkg/components/native` Button and Input prop contracts to Uniwind, and adds a deliberately narrow platform `Alert` confirmation API. It is not in the native registry, no public option selects it, and neither workspace nor standalone output changes. Do not treat this as release-ready. The files under `src/` and `styles/` are the single embedded experimental source, exercised by this harness and copied by the private `installNativeCandidate` seam; there is no parallel component copy. Once certified, a rollout must make a deliberate choice about the existing native registry and its already-owned files rather than silently replacing it.
 
 ## Run
 
 `npm ci && npm test && npm run typecheck` checks rendered props with mocked RN hosts and typechecks against RN 0.88.2. `npx expo export --platform all --clear` builds the isolated Expo 58/Uniwind 1.14.1 demo without a device. The render tests do not prove actual native hit handling, styling, focus, or assistive technology behavior. React 19 warns that react-test-renderer is deprecated; replace the mock harness with supported RNTL/native integration before shipping.
 
-CSS is in `styles/`, a source-only directory, with `source(none)` and explicit `@source '../src'`: do not put CSS at project root where Uniwind 1.14.1 recursively scans generated/platform/dependency trees. Metro here is an isolated demonstration, not Forge's real template; any later integration must wrap the existing template without losing its workspace resolution, TS fallback resolver, or devlog middleware.
+CSS is in `styles/`, a source-only directory, with `source(none)` and explicit component source: do not put CSS at project root where Uniwind 1.14.1 recursively scans generated/platform/dependency trees. The generated example uses no utility classes; any consumer with classes must be added as an explicit source too. Metro here is an isolated demonstration, not Forge's real template; any later integration must wrap the existing template without losing its workspace resolution, TS fallback resolver, or devlog middleware. The installer itself is compiled only into generator tests, not production binaries.
+
+The next integration proof is a temporary real generated Expo frontend in each layout: install exact compatible Uniwind and Tailwind dependencies, wrap the stock Metro configuration after its resolver/devlog setup, import the dedicated CSS and example, and run a production Metro export. This slice deliberately does not mutate owned manifests, Metro config, or entrypoints and therefore has not proven that integration.
 
 ## Boundaries and remaining proof
 

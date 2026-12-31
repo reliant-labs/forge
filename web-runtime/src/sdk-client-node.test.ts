@@ -186,6 +186,44 @@ describe("browser telemetry under a Node test runner", () => {
     },
   );
 
+  // recordException starts its span after an await, and the SDK reads the
+  // global `userId` then.
+  it(
+    "puts the crash-report user on error reports with analytics off",
+    { timeout: 30_000 },
+    async () => {
+      const k = built<Track>("track.js");
+      const t = built<Telemetry>("telemetry.js");
+      k.setTelemetryUser("u-analytics");
+      k.optOutOfAnalytics();
+      t.setCrashReportUser("u-crash");
+
+      built<ErrorReporter>("error-reporter.js").reportException(
+        new Error("with analytics off"),
+      );
+
+      const span = await exportedSpan(
+        (s) => s.name === "Error: with analytics off",
+      );
+      expect(attr(span, "userId")).toBe("u-crash");
+
+      // The SDK's own capture, which the runtime does not call, reads the
+      // browser's signals before it starts its span.
+      Object.defineProperty(navigator, "doNotTrack", {
+        value: "1",
+        configurable: true,
+      });
+      console.error(new Error("after do not track"));
+
+      const after = await exportedSpan(
+        (s) =>
+          s.name === "console.error" &&
+          String(attr(s, "error.message")).includes("after do not track"),
+      );
+      expect(attr(after, "userId")).toBe("");
+    },
+  );
+
   it("leaves console calls working with console capture on", () => {
     // Console capture is on by default, so the SDK wraps console.log. Its
     // CommonJS build, the obvious other way to load it under Node, threw

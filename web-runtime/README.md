@@ -310,7 +310,20 @@ on the server, and calls made while the SDK chunk is still loading are held
   Options: `{ state: true }` marks an event the page recorded on its own, and
   `{ org }` names the org this one event is about (below).
 - `setTelemetryUser(id | null)` — the `userId` global attribute. Opaque id only,
-  never an email. `null` clears it.
+  never an email. `null` clears it. Under GPC / DNT no id is sent; a signal
+  switched on while the page runs clears the stamped id before the next error
+  is recorded, held errors included.
+- `setCrashReportUser(id | null)`, from
+  `@reliantlabs/forge-web-runtime/telemetry` — for an app whose crash reporting
+  has its own switch: names the user on errors and spans **while the analytics
+  tier is `off`** (mode `off` or `optOutOfAnalytics()`). No product event is
+  sent then, and it never emits `user_identified`. In every other tier
+  `setTelemetryUser`'s rules decide `userId` alone. Same id bounds, never an
+  `@`-shaped one. Under GPC / DNT error reports carry none; a signal switched
+  on in a running page clears it at the next error. It is separate from
+  `setTelemetryUser`: pass `null` on sign-out, and when crash reporting is
+  switched off (before `disableTelemetry()`, after which it is a no-op). Safe
+  before the SDK starts.
 - `setTelemetryOrg(id | null)` — the `orgId` global attribute, stored in
   `product_events.OrgId`: the org every later span and error is about. For one
   event alone, pass `track(name, props, { org })` instead: it wins over the

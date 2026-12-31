@@ -345,6 +345,7 @@ import {
   type AnalyticsMode,
   analyticsTier,
   browserPrivacyOptOut,
+  crashReportUserStamped,
   currentAnalyticsMode,
   eraseAnalyticsDeviceState,
   grantAnalyticsConsent,
@@ -356,7 +357,11 @@ import {
   setTelemetrySink,
   stampedTelemetryUser,
   type TrackValue,
+  withholdTelemetryUser,
 } from "./track.js";
+
+// Here because it matters only to an app that runs the SDK.
+export { setCrashReportUser } from "./track.js";
 
 export {
   clientResourceAttributes,
@@ -1041,6 +1046,7 @@ async function start(
       if (alreadyRecorded(error) || benign.filtered(error, "reportException")) {
         return;
       }
+      withholdTelemetryUser();
       hdx.recordException(error, attributes);
     });
     setTelemetrySink({
@@ -1058,6 +1064,8 @@ async function start(
           hdx.addAction?.("user_identified", identify);
         }
       },
+      // No identify: a crash-report user is not one analytics knows.
+      setCrashReportUser: (id) => hdx.setGlobalAttributes?.({ userId: id }),
       // The org later events are about (setTelemetryOrg), beside userId.
       setOrg: (id) => hdx.setGlobalAttributes?.({ orgId: id }),
       // The page is being hidden or unloaded: export the batch now. The
@@ -1161,11 +1169,15 @@ async function recordHeldErrors(
   benign: BenignFilter,
 ): Promise<void> {
   for (let i = 0; i < held.length; i++) {
-    if (i > 0 && i % HELD_ERRORS_PER_TASK === 0) {
-      await yieldToMain();
-      if (isTelemetryDisabled()) {
-        return;
+    if (i % HELD_ERRORS_PER_TASK === 0) {
+      if (i > 0) {
+        await yieldToMain();
+        if (isTelemetryDisabled()) {
+          return;
+        }
       }
+      // GPC / DNT may have come on during the yield that led here.
+      withholdTelemetryUser();
     }
     const error = held[i]!;
     try {
@@ -1754,7 +1766,12 @@ function benignFilter(
   const classify = config.classifyBenignError ?? classifyBenignError;
   const counter = new FilteredErrorCounter((name, attributes) => {
     if (!isTelemetryDisabled()) {
-      hdx.addAction?.(name, attributes);
+      // This count is a product event, which never carries the crash-report
+      // user: an action's attributes are set over the global ones.
+      hdx.addAction?.(
+        name,
+        crashReportUserStamped() ? { ...attributes, userId: "" } : attributes,
+      );
     }
   });
   const onPageHide = () => counter.flush();
@@ -1840,6 +1857,8 @@ function filterSdkErrorSpans(benign: BenignFilter): void {
     name: string,
     ...rest: unknown[]
   ): unknown {
+    // Before the span starts, which is when `userId` is stamped on it.
+    withholdTelemetryUser();
     const span = original.call(this, name, ...rest) as RecordingSpan;
     const source = SDK_ERROR_SPANS[name];
     if (!source || typeof span?.end !== "function") {

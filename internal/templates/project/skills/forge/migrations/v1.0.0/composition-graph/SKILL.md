@@ -101,6 +101,9 @@ It is all or nothing. On the composition forge scaffolded and reconciled it:
   method in `compose.go`, keeping every Deps value you set (`c.Tasks` and a
   producer local become `g.Tasks()`); a compose.go holding only the
   conventional Logger/Config values is re-scaffolded instead;
+- returns nil for a decorated `//forge:optional-component` that is absent, where
+  `NewComponents` wrapped the nil: `forge lint --graph` names each consumer
+  field that must become `// forge:optional-dep`;
 - moves the methods of `graph_compose.go`, if you adopted roots one at a time,
   into `compose.go`; a component both files construct with different values is
   listed, and you decide;

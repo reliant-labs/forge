@@ -1008,35 +1008,34 @@ func differs(n *cgNode, f *cgFile, fd *ast.FuncDecl) string {
 // returns anything but the construction NewComponents stores for n, "" when it
 // returns just that. Only the bodies that do are accepted, token by token: a
 // decorator, a guard or a result of the method's own decides something
-// NewComponents did not.
+// NewComponents did not. What generate writes is one of them, the nil it
+// returns for an absent //forge:optional-component package included.
 func returnsOtherwise(n *cgNode, f *cgFile, fd *ast.FuncDecl, lit *ast.CompositeLit) string {
 	off := func(pos token.Pos) int { return f.fset.Position(pos).Offset }
 	// The literal's values are compared by differs.
 	body := string(f.src[off(fd.Body.Pos()):off(lit.Lbrace)+1]) + string(f.src[off(lit.Rbrace):off(fd.Body.End())])
-	ctor := n.alias + "." + n.ctor + "(" + n.alias + ".Deps{})"
-	var forms []string
-	switch {
-	case n.fallible:
-		if n.wrap == "" {
-			forms = append(forms, "{ return "+ctor+" }")
-		}
-		if as, ok := fd.Body.List[0].(*ast.AssignStmt); ok {
-			if local, ok := as.Lhs[0].(*ast.Ident); ok {
-				result := local.Name
-				if n.wrap != "" {
-					result = n.wrap + "(" + result + ")"
-				}
-				for _, err := range []string{"err", "fmt.Errorf(" + anyString + ", err)"} {
-					forms = append(forms, "{ "+local.Name+", err := "+ctor+"; if err != nil { return nil, "+err+" }; return "+result+", nil }")
-				}
+	want := n.constructor(n.alias + ".Deps{}")
+	if isForm(body, "{"+want.Body()+"}") {
+		return ""
+	}
+	// The same construction spelled out, as NewComponents does it.
+	want.Optional = false
+	forms := []string{"{" + want.Body() + "}"}
+	if as, ok := fd.Body.List[0].(*ast.AssignStmt); ok && n.fallible {
+		if local, ok := as.Lhs[0].(*ast.Ident); ok {
+			result := local.Name
+			if n.wrap != "" {
+				result = n.wrap + "(" + result + ")"
+			}
+			for _, err := range []string{"err", "fmt.Errorf(" + anyString + ", err)"} {
+				forms = append(forms, "{ "+local.Name+", err := "+want.Call+"; if err != nil { return nil, "+err+" }; return "+result+", nil }")
 			}
 		}
-	case n.wrap != "":
-		forms = append(forms, "{ return "+n.wrap+"("+ctor+"), nil }")
-	default:
-		forms = append(forms, "{ return "+ctor+", nil }")
 	}
 	if isForm(body, forms...) {
+		if n.optional && n.wrap != "" {
+			return "it wraps the nil of an absent " + n.alias + ", which is //forge:optional-component: return nil for it, as `forge generate` writes the method"
+		}
 		return ""
 	}
 	wrap := ""

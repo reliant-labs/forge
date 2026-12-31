@@ -518,12 +518,23 @@ type cgNode struct {
 	alias, ctor  string
 	fallible     bool
 	wrap         string // "alias.NewWithMiddleware" when wrapped
+	optional     bool   // its package is //forge:optional-component
 	keys         []string
 	values       map[string]string // translated
 	conventional bool
 	nils         []string        // keys whose value is a bare nil the author wrote
 	unset        map[string]bool // keys dropped as forge's placeholders
 	pos          token.Pos
+}
+
+// constructor is n's graph constructor method over the Deps literal deps, as
+// generate writes one.
+func (n *cgNode) constructor(deps string) codegen.GraphConstructor {
+	return codegen.GraphConstructor{
+		Name: n.field, Doc: n.field, Type: n.typ,
+		Call: n.alias + "." + n.ctor + "(" + deps + ")",
+		Wrap: n.wrap, Fallible: n.fallible, Optional: n.optional,
+	}
 }
 
 // trailingComment is the text of the line comment after kv on its line
@@ -823,6 +834,9 @@ func (p *cgPlan) ctorNode(f *cgFile, e ast.Expr, infra, comp string, producer ma
 		return nil
 	}
 	n := &cgNode{alias: alias.Name, ctor: fn.Sel.Name, values: map[string]string{}, conventional: true, unset: map[string]bool{}, pos: e.Pos()}
+	if rel, ok := strings.CutPrefix(importPathOf(f.ast, n.alias), p.module+"/"); ok {
+		n.optional = codegen.OptionalComponentPackage(filepath.Join(p.dir, filepath.FromSlash(rel)))
+	}
 	for _, el := range lit.Elts {
 		kv, ok := el.(*ast.KeyValueExpr)
 		if !ok {
@@ -984,19 +998,7 @@ func renderGraphCompose(from []*cgFile, nodes []*cgNode, carried []string) ([]by
 			fmt.Fprintf(&lit, "\t\t%s: %s,\n", k, n.values[k])
 		}
 		lit.WriteString("\t}")
-		ctor := n.alias + "." + n.ctor + "(" + lit.String() + ")"
-		fmt.Fprintf(&b, "\n// new%s constructs %s.\nfunc (g *Graph) new%s() (%s, error) {\n", n.field, n.field, n.field, n.typ)
-		switch {
-		case n.wrap != "" && n.fallible:
-			fmt.Fprintf(&b, "\tsvc, err := %s\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn %s(svc), nil\n", ctor, n.wrap)
-		case n.wrap != "":
-			fmt.Fprintf(&b, "\treturn %s(%s), nil\n", n.wrap, ctor)
-		case n.fallible:
-			fmt.Fprintf(&b, "\treturn %s\n", ctor)
-		default:
-			fmt.Fprintf(&b, "\treturn %s, nil\n", ctor)
-		}
-		b.WriteString("}\n")
+		b.WriteString(n.constructor(lit.String()).Method())
 	}
 	for _, c := range carried {
 		b.WriteString("\n" + c + "\n")

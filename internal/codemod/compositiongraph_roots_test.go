@@ -2,6 +2,7 @@ package codemod
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -415,34 +416,49 @@ func TestCompositionGraph_AdoptedMethodReturnsTheSameConstruction(t *testing.T) 
 		tasksDeps  = "tasks.New(tasks.Deps{DB: g.ORM(), Logger: g.Log, Config: g.Cfg})"
 		tickerDeps = "ticker.New(ticker.Deps{Logger: g.Log, Config: g.Cfg})"
 		guard      = "\n\tif err != nil {\n\t\treturn nil, err\n\t}\n"
-		storeTasks = "\tc.Tasks = tasksInst\n"
+		// What generate writes for a decorated //forge:optional-component.
+		tasksOrNil  = "svc, err := " + tasksDeps + "\n\tif err != nil || svc == nil {\n\t\treturn nil, err\n\t}\n\treturn tasks.NewMetered(svc), nil"
+		tickerOrNil = "svc := " + tickerDeps + "\n\tif svc == nil {\n\t\treturn nil, nil\n\t}\n\treturn ticker.NewMetered(svc), nil"
+		storeTasks  = "\tc.Tasks = tasksInst\n"
 	)
 	wrapTasks := [2]string{storeTasks, "\tc.Tasks = tasks.NewMetered(tasksInst)\n"}
 	wrapTicker := [2]string{"\tc.Ticker = ticker.New(ticker.Deps{\n\t\tLogger: infra.Log,\n\t\tConfig: infra.Cfg,\n\t})\n", "\tc.Ticker = ticker.NewMetered(ticker.New(ticker.Deps{\n\t\tLogger: infra.Log,\n\t\tConfig: infra.Cfg,\n\t}))\n"}
 	for name, tc := range map[string]struct {
 		legacy     [2]string // an edit of compose.go
 		node, body string
+		optional   bool   // its package is //forge:optional-component
 		want       string // "" when the two agree
 	}{
-		"only the method wraps, one statement":    {node: "Ticker", body: "return ticker.NewMetered(" + tickerDeps + "), nil", want: "only the method wraps it in ticker.NewMetered"},
-		"only the method wraps, three statements": {node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn tasks.NewMetered(svc), nil", want: "only the method wraps it in tasks.NewMetered"},
-		"only NewComponents wraps":                {legacy: wrapTasks, node: "Tasks", body: "return " + tasksDeps, want: "only NewComponents wraps it in tasks.NewMetered"},
-		"different wrappers":                      {legacy: wrapTicker, node: "Ticker", body: "return ticker.NewTraced(" + tickerDeps + "), nil", want: "the method wraps it in ticker.NewTraced, NewComponents in ticker.NewMetered"},
-		"another value returned":                  {node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn tasks.Default(svc, g.Log), nil", want: "or returns something else"},
-		"another local returned":                  {node: "Tasks", body: "_, err := " + tasksDeps + guard + "\treturn fallback, nil", want: "or returns something else"},
-		"the error is swallowed":                  {node: "Tasks", body: "svc, err := " + tasksDeps + "\n\tif err != nil {\n\t\treturn nil, nil\n\t}\n\treturn svc, nil", want: "or returns something else"},
-		"the guard tests something else":          {node: "Tasks", body: "svc, err := " + tasksDeps + "\n\tif g.Cfg == nil {\n\t\treturn nil, err\n\t}\n\treturn svc, nil", want: "or returns something else"},
-		"the guard does more":                     {node: "Tasks", body: "svc, err := " + tasksDeps + "\n\tif err != nil {\n\t\tg.Log.Error(\"tasks\")\n\t\treturn nil, err\n\t}\n\treturn svc, nil", want: "or returns something else"},
-		"spelled out":                             {node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn svc, nil"},
-		"spelled out, error named":                {node: "Tasks", body: "svc, err := " + tasksDeps + "\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"construct Tasks: %w\", err)\n\t}\n\treturn svc, nil"},
-		"one statement":                           {node: "Ticker", body: "return " + tickerDeps + ", nil"},
-		"both wrap, one statement":                {legacy: wrapTicker, node: "Ticker", body: "return ticker.NewMetered(" + tickerDeps + "), nil"},
-		"both wrap, three statements":             {legacy: wrapTasks, node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn tasks.NewMetered(svc), nil"},
+		"only the method wraps, one statement":     {node: "Ticker", body: "return ticker.NewMetered(" + tickerDeps + "), nil", want: "only the method wraps it in ticker.NewMetered"},
+		"only the method wraps, three statements":  {node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn tasks.NewMetered(svc), nil", want: "only the method wraps it in tasks.NewMetered"},
+		"only NewComponents wraps":                 {legacy: wrapTasks, node: "Tasks", body: "return " + tasksDeps, want: "only NewComponents wraps it in tasks.NewMetered"},
+		"different wrappers":                       {legacy: wrapTicker, node: "Ticker", body: "return ticker.NewTraced(" + tickerDeps + "), nil", want: "the method wraps it in ticker.NewTraced, NewComponents in ticker.NewMetered"},
+		"another value returned":                   {node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn tasks.Default(svc, g.Log), nil", want: "or returns something else"},
+		"another local returned":                   {node: "Tasks", body: "_, err := " + tasksDeps + guard + "\treturn fallback, nil", want: "or returns something else"},
+		"the error is swallowed":                   {node: "Tasks", body: "svc, err := " + tasksDeps + "\n\tif err != nil {\n\t\treturn nil, nil\n\t}\n\treturn svc, nil", want: "or returns something else"},
+		"the guard tests something else":           {node: "Tasks", body: "svc, err := " + tasksDeps + "\n\tif g.Cfg == nil {\n\t\treturn nil, err\n\t}\n\treturn svc, nil", want: "or returns something else"},
+		"the guard does more":                      {node: "Tasks", body: "svc, err := " + tasksDeps + "\n\tif err != nil {\n\t\tg.Log.Error(\"tasks\")\n\t\treturn nil, err\n\t}\n\treturn svc, nil", want: "or returns something else"},
+		"spelled out":                              {node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn svc, nil"},
+		"spelled out, error named":                 {node: "Tasks", body: "svc, err := " + tasksDeps + "\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"construct Tasks: %w\", err)\n\t}\n\treturn svc, nil"},
+		"one statement":                            {node: "Ticker", body: "return " + tickerDeps + ", nil"},
+		"both wrap, one statement":                 {legacy: wrapTicker, node: "Ticker", body: "return ticker.NewMetered(" + tickerDeps + "), nil"},
+		"optional, fallible":                       {legacy: wrapTasks, node: "Tasks", body: tasksOrNil, optional: true},
+		"optional, infallible":                     {legacy: wrapTicker, node: "Ticker", body: tickerOrNil, optional: true},
+		"nil check without the marker, fallible":   {legacy: wrapTasks, node: "Tasks", body: tasksOrNil, want: "or returns something else"},
+		"nil check without the marker, infallible": {legacy: wrapTicker, node: "Ticker", body: tickerOrNil, want: "or returns something else"},
+		"optional, different wrappers, fallible":   {legacy: wrapTasks, node: "Tasks", body: strings.Replace(tasksOrNil, "NewMetered", "NewTraced", 1), optional: true, want: "the method wraps it in tasks.NewTraced, NewComponents in tasks.NewMetered"},
+		"optional, different wrappers, infallible": {legacy: wrapTicker, node: "Ticker", body: strings.Replace(tickerOrNil, "NewMetered", "NewTraced", 1), optional: true, want: "the method wraps it in ticker.NewTraced, NewComponents in ticker.NewMetered"},
+		"optional, a nil is wrapped, fallible":     {legacy: wrapTasks, node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn tasks.NewMetered(svc), nil", optional: true, want: "it wraps the nil of an absent tasks"},
+		"optional, a nil is wrapped, infallible":   {legacy: wrapTicker, node: "Ticker", body: "return ticker.NewMetered(" + tickerDeps + "), nil", optional: true, want: "it wraps the nil of an absent ticker"},
+		"both wrap, three statements":              {legacy: wrapTasks, node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn tasks.NewMetered(svc), nil"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := copyLegacy(t)
 			if tc.legacy[0] != "" {
 				editFile(t, dir, "internal/app/compose.go", tc.legacy[0], tc.legacy[1])
+			}
+			if tc.optional {
+				markOptional(t, dir)
 			}
 			writeApp(t, dir, "internal/app/roots.go", adoptedRoots)
 			typ := map[string]string{"Tasks": "*tasks.Service", "Ticker": "*ticker.Worker"}[tc.node]
@@ -455,6 +471,57 @@ func TestCompositionGraph_AdoptedMethodReturnsTheSameConstruction(t *testing.T) 
 			compose := files["internal/app/compose.go"]
 			if strings.Count(compose, ") new"+tc.node+"()") != 1 || !strings.Contains(compose, tc.body) {
 				t.Errorf("compose.go must declare new%s once, as the method did:\n%s", tc.node, compose)
+			}
+		})
+	}
+}
+
+// markOptional makes the fixture's two components //forge:optional-component.
+func markOptional(t *testing.T, dir string) {
+	t.Helper()
+	for pkg, rel := range map[string]string{"tasks": "internal/handlers/tasks", "ticker": "internal/workers/ticker"} {
+		writeApp(t, dir, rel+"/doc.go", "// Package "+pkg+" is not in every deployment.\n//\n//forge:optional-component: nil when it is off\npackage "+pkg+"\n")
+	}
+}
+
+// A decorated //forge:optional-component is nil when it is off, as generate's
+// own method makes it; any other decorated one is wrapped as before.
+func TestCompositionGraph_OptionalComponentIsNilWhenAbsent(t *testing.T) {
+	const (
+		head      = ") (*%s, error) {\n"
+		tasksLit  = "tasks.New(tasks.Deps{\n\t\tDB:     g.ORM(),\n\t\tLogger: g.Log,\n\t\tConfig: g.Cfg,\n\t})"
+		tickerLit = "ticker.New(ticker.Deps{\n\t\tLogger: g.Log,\n\t\tConfig: g.Cfg,\n\t})"
+	)
+	for name, tc := range map[string]struct {
+		optional      bool
+		tasks, ticker string
+	}{
+		"marked": {
+			optional: true,
+			tasks:    "\tsvc, err := " + tasksLit + "\n\tif err != nil || svc == nil {\n\t\treturn nil, err\n\t}\n\treturn tasks.NewMetered(svc), nil\n}\n",
+			ticker:   "\tsvc := " + tickerLit + "\n\tif svc == nil {\n\t\treturn nil, nil\n\t}\n\treturn ticker.NewMetered(svc), nil\n}\n",
+		},
+		"unmarked": {
+			tasks:  "\tsvc, err := " + tasksLit + "\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn tasks.NewMetered(svc), nil\n}\n",
+			ticker: "\treturn ticker.NewMetered(" + tickerLit + "), nil\n}\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := copyLegacy(t)
+			editFile(t, dir, "internal/app/compose.go", "\tc.Tasks = tasksInst\n", "\tc.Tasks = tasks.NewMetered(tasksInst)\n")
+			editFile(t, dir, "internal/app/compose.go", "\tc.Ticker = ticker.New(ticker.Deps{\n\t\tLogger: infra.Log,\n\t\tConfig: infra.Cfg,\n\t})\n", "\tc.Ticker = ticker.NewMetered(ticker.New(ticker.Deps{\n\t\tLogger: infra.Log,\n\t\tConfig: infra.Cfg,\n\t}))\n")
+			if tc.optional {
+				markOptional(t, dir)
+			}
+			_, files := convert(t, dir)
+			compose := files["internal/app/compose.go"]
+			for _, want := range []string{
+				"\n// newTasks constructs Tasks.\nfunc (g *Graph) newTasks(" + fmt.Sprintf(head, "tasks.Service") + tc.tasks,
+				"\n// newTicker constructs Ticker.\nfunc (g *Graph) newTicker(" + fmt.Sprintf(head, "ticker.Worker") + tc.ticker,
+			} {
+				if !strings.Contains(compose, want) {
+					t.Errorf("compose.go lacks:\n%s\nin:\n%s", want, compose)
+				}
 			}
 		})
 	}

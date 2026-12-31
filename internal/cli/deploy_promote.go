@@ -297,6 +297,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	if pgoNote != "" {
 		fmt.Fprintf(progressWriter(opts.JSON), "[deploy] WARNING: %s\n", pgoNote)
 	}
+	recordedNote := warnRecordedOnly(ctx, progressWriter(opts.JSON), env, ledger)
 	gates = append(gates, policy.Gates...)
 	opts.policyGates = policy.Gates
 	opts.freezeCheck = policy.FreezeCheck
@@ -343,6 +344,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	plan.DryRun = opts.DryRun
 	plan.SourceNote = source.Note
 	plan.PGONote = pgoNote
+	plan.DeliveryPolicyNote = recordedNote
 	// The §8.6 plan rides the document, so --json carries the digest a
 	// two-stage pipeline passes to --approve and the codes it passes to
 	// --acknowledge-destructive.

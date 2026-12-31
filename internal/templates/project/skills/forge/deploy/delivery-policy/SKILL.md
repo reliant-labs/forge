@@ -30,11 +30,15 @@ there is one.
 | `vuln_gate`, `provenance_sbom` (the SBOM) | judged where the control plane advertises `enforces-vuln-gate`; `enforce` refuses only from a recorded policy (`deploy/delivery-policy/vuln-gate`) |
 | `license_gate` | judged only where the control plane advertises `enforces-license-gate` (`deploy/delivery-policy/license-gate`) |
 | `approvals` | **not enforced**, head count or rules (`enforces-approvals` is not advertised) |
-| `trusted_builder`, `admission_verify`, `signed_promotions`, `bundle_kinds`, the provenance half of `provenance_sbom` | **not enforced**: recorded only |
+| `trusted_builder`, `admission_verify`, `signed_promotions`, `bundle_kinds` | **not enforced**: recorded only (`enforces-trusted-builder`, `enforces-admission-verify`, `enforces-signed-promotions`, `enforces-bundle-kinds` are not advertised) |
+| the provenance half of `provenance_sbom` | **not enforced**: recorded only |
 | `dora` | recorded, not counted yet; it never blocks |
 
 **Not enforced** means Reliant Cloud refuses no promotion for that setting,
 whatever its mode. For another control plane, what it advertises decides.
+`forge env deploy` warns when a recorded-only setting is `enforce`
+(`delivery_policy_note` in `--json`), reading this checkout's policy;
+`--explain`, `--dry-run` and `--offline-ledger` do not warn.
 
 ## Declaring a policy
 

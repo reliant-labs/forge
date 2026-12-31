@@ -54,8 +54,8 @@ the function it came from are.
 
 It is a skeleton. Telemetry holds no database rows, no text and no answers of
 dependencies, so run it, and add what it lists until it fails the way
-production did. Production records no arguments for an rpc handler (unless a
-forge browser frontend made the call) or for a panic: the test then says so.
+production did. An rpc handler's failure or a panic may have been recorded
+without its arguments: the test then says so.
 
 Go handlers (unary rpcs) and components only. An existing file is never
 overwritten.

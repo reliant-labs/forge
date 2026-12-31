@@ -70,8 +70,8 @@ func locate(module string, issue obsbackend.GetIssueResult, trace obsbackend.Tra
 		out = []call{{procedure: issue.LatestEvent.Attributes[obsquery.LogKeyProcedure]}}
 	}
 	for i, c := range out {
-		// The server records no request; a forge browser frontend that made
-		// the call does.
+		// Without a request on the server's span, a forge browser frontend
+		// that made the call may have recorded it.
 		for _, s := range trace.Spans {
 			if c.procedure != "" && out[i].args == nil && procedureOf(s) == c.procedure && s.Attributes["forge.rpc.client"] == "true" {
 				out[i].args = obsbackend.SpanForensics(s)

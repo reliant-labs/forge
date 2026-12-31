@@ -239,7 +239,11 @@ func InTx(ctx context.Context) bool {
 // It is the statement-sized sibling of BeginDetached: the same "never joins"
 // rule, without a transaction for the caller to end. An explicit handle is
 // not affected — a statement run on a *Tx (tx.Bun(), tx.Exec) is that
-// transaction's whatever ctx it is given.
+// transaction's whatever ctx it is given. RunTx on a *Tx joins it too, and a
+// store bound with WithTx(tx) writes on it, so with either of those the
+// caller's rollback still erases the write. Code that takes an orm.Context and
+// must always commit on its own cannot tell which it was handed: it opens its
+// transaction with db.BeginDetached, which never joins.
 //
 // # When to use it
 //

@@ -291,22 +291,19 @@ func recordJUnitCase(set *caseSet, r *Results, lang Lang, pkgName, name, file st
 	return nil
 }
 
-// vitestDoc is the subset of the Vitest (and Jest) JSON reporter's document
-// this parser reads.
-type vitestDoc struct {
-	NumTotalTests *int `json:"numTotalTests"`
-	TestResults   []struct {
-		Name             string `json:"name"`
-		Status           string `json:"status"`
-		Message          string `json:"message"`
-		AssertionResults []struct {
-			AncestorTitles  []string `json:"ancestorTitles"`
-			Title           string   `json:"title"`
-			Status          string   `json:"status"`
-			Duration        *float64 `json:"duration"`
-			FailureMessages []string `json:"failureMessages"`
-		} `json:"assertionResults"`
-	} `json:"testResults"`
+// vitestFile is the subset of one testResults entry of the Vitest (and Jest)
+// JSON reporter's document this parser reads.
+type vitestFile struct {
+	Name             string `json:"name"`
+	Status           string `json:"status"`
+	Message          string `json:"message"`
+	AssertionResults []struct {
+		AncestorTitles  []string `json:"ancestorTitles"`
+		Title           string   `json:"title"`
+		Status          string   `json:"status"`
+		Duration        *float64 `json:"duration"`
+		FailureMessages []string `json:"failureMessages"`
+	} `json:"assertionResults"`
 }
 
 func vitestStatus(s string) Status {
@@ -324,25 +321,14 @@ func vitestStatus(s string) Status {
 // test file, relative to opts.Root. Two cases with one name in one file are
 // told apart with " #2", " #3": a JSON report lists each case once, so a
 // repeat is a different case, not a retry.
+//
+// It holds one test file's entry at a time, never the document: with coverage
+// on, the reporter appends its whole coverage map (coverageMap), which can be
+// most of the document and is not read here.
 func parseVitest(br *bufio.Reader, opts ResultsOptions, lim Limits) (*Results, error) {
-	var doc vitestDoc
-	dec := json.NewDecoder(br)
-	if err := dec.Decode(&doc); err != nil {
-		var le *LimitError
-		if errors.As(err, &le) {
-			return nil, le
-		}
-		if errors.Is(err, io.EOF) {
-			return nil, ErrNoInput
-		}
-		return nil, fmt.Errorf("testreport: vitest: %w", err)
-	}
-	if doc.NumTotalTests == nil && doc.TestResults == nil {
-		return nil, fmt.Errorf("testreport: vitest: no testResults: not a Vitest JSON report")
-	}
 	set := newCaseSet(lim)
 	r := &Results{}
-	for _, f := range doc.TestResults {
+	addFile := func(f vitestFile) error {
 		file := relativize(f.Name, opts.Root)
 		lang := opts.Lang
 		if lang == "" {
@@ -350,7 +336,7 @@ func parseVitest(br *bufio.Reader, opts ResultsOptions, lim Limits) (*Results, e
 		}
 		p, err := set.pkg(lang, file)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if f.Status == "failed" && len(f.AssertionResults) == 0 {
 			// The file failed before any test ran (an import error).
@@ -370,7 +356,7 @@ func parseVitest(br *bufio.Reader, opts ResultsOptions, lim Limits) (*Results, e
 			}
 			acc, err := set.get(TestID{Lang: lang, Package: file, Name: name})
 			if err != nil {
-				return nil, err
+				return err
 			}
 			out := newBoundedText(lim.MaxOutputBytes)
 			for _, m := range a.FailureMessages {
@@ -382,7 +368,117 @@ func parseVitest(br *bufio.Reader, opts ResultsOptions, lim Limits) (*Results, e
 			}
 			acc.attempt(vitestStatus(a.Status), ms, out.String(), out.truncated())
 		}
+		return nil
+	}
+	if err := decodeVitest(json.NewDecoder(br), addFile); err != nil {
+		var le *LimitError
+		if errors.As(err, &le) {
+			return nil, le
+		}
+		if errors.Is(err, io.EOF) {
+			return nil, ErrNoInput
+		}
+		return nil, fmt.Errorf("testreport: vitest: %w", err)
 	}
 	set.results(r)
 	return r, nil
+}
+
+// decodeVitest reads one Vitest JSON report from dec and hands each entry of
+// its testResults to file, in order. io.EOF is an input that holds nothing;
+// one that ends early is io.ErrUnexpectedEOF.
+func decodeVitest(dec *json.Decoder, file func(vitestFile) error) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if tok != json.Delim('{') {
+		return errors.New("not a JSON object: not a Vitest JSON report")
+	}
+	known := false
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return unexpectedEOF(err)
+		}
+		// Keys match as encoding/json matches field names: in any case.
+		switch name, _ := key.(string); {
+		case strings.EqualFold(name, "numTotalTests"):
+			var n *int
+			if err := dec.Decode(&n); err != nil {
+				return unexpectedEOF(err)
+			}
+			known = known || n != nil
+		case strings.EqualFold(name, "testResults"):
+			tok, err := dec.Token()
+			if err != nil {
+				return unexpectedEOF(err)
+			}
+			if tok == nil {
+				continue // null
+			}
+			if tok != json.Delim('[') {
+				return errors.New("testResults is not a list")
+			}
+			known = true
+			for dec.More() {
+				var f vitestFile
+				if err := dec.Decode(&f); err != nil {
+					return unexpectedEOF(err)
+				}
+				if err := file(f); err != nil {
+					return err
+				}
+			}
+			if _, err := dec.Token(); err != nil {
+				return unexpectedEOF(err)
+			}
+		default:
+			if err := skipJSONValue(dec); err != nil {
+				return unexpectedEOF(err)
+			}
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return unexpectedEOF(err)
+	}
+	if !known {
+		return errors.New("no testResults: not a Vitest JSON report")
+	}
+	return nil
+}
+
+// maxSkipDepth is how deep a skipped value may nest: encoding/json's own bound
+// for a decoded one.
+const maxSkipDepth = 10000
+
+// skipJSONValue reads past the next value token by token, so a large one is
+// never held.
+func skipJSONValue(dec *json.Decoder) error {
+	for depth := 0; ; {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		switch tok {
+		case json.Delim('{'), json.Delim('['):
+			if depth++; depth > maxSkipDepth {
+				return errors.New("exceeded max depth")
+			}
+		case json.Delim('}'), json.Delim(']'):
+			depth--
+		}
+		if depth == 0 {
+			return nil
+		}
+	}
+}
+
+// unexpectedEOF is err, with the end of the input inside a document told apart
+// from an input that holds none.
+func unexpectedEOF(err error) error {
+	if errors.Is(err, io.EOF) {
+		return io.ErrUnexpectedEOF
+	}
+	return err
 }

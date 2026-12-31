@@ -59,6 +59,13 @@ fetches: `migrations/v1.14.0/vuln-gate-default`, `vuln`.
 exempt prod CVE-2026-0001 --reason "..." --expires 2026-12-31`, or for one promotion
 pass `--override-vuln-gate "<why>"` to `forge env deploy`, which records who and why.
 
+**Going back to a release that already ran.** A control plane can let it in over a
+check that would refuse it as a new release, and records what the check found. When
+it found no answer (never scanned, say), its gate is `skipped`: `forge ci run
+<run-id>` still passes with exit 0, and names it (`Verdict: PASSED, 1 check not
+determined`; `undetermined` in `--json`). `forge ci run <run-id> --strict` exits 1
+on such a run.
+
 ## Next
 
 - Every other control: `deploy/delivery-policy`.

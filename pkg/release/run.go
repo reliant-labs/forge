@@ -253,6 +253,9 @@ type RunTimeline struct {
 // stage has failed whatever the rest does. Running outranks passed because
 // a run that has not finished has not passed. A run with no stages at all
 // is [StageRunning]: an id nothing has written under is not a pass.
+//
+// Skipped stages count as passed, those in [RunTimeline.Undetermined] too: show
+// them beside the verdict.
 func (t RunTimeline) Verdict() StageStatus {
 	if len(t.Stages) == 0 {
 		return StageRunning
@@ -268,4 +271,25 @@ func (t RunTimeline) Verdict() StageStatus {
 		return StagePassed
 	}
 	return verdict
+}
+
+// UndeterminedCheck is a check that determined nothing, over which a rollback
+// was let in.
+type UndeterminedCheck struct {
+	Name string `json:"name"`
+	// Reason is why, in the words of whoever recorded it.
+	Reason string `json:"reason,omitempty"`
+}
+
+// Undetermined lists the run's checks that determined nothing and over which a
+// rollback was let in ([RollbackWouldRefusePrefix]), in the order of the
+// stages. Never nil.
+func (t RunTimeline) Undetermined() []UndeterminedCheck {
+	out := []UndeterminedCheck{}
+	for _, s := range t.Stages {
+		if reason, ok := strings.CutPrefix(s.Summary, RollbackWouldRefusePrefix); ok && s.Status == StageSkipped {
+			out = append(out, UndeterminedCheck{Name: s.Name, Reason: reason})
+		}
+	}
+	return out
 }

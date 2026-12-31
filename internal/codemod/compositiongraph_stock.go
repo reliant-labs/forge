@@ -116,23 +116,27 @@ func (p *cgPlan) removeGenerated(rel string) {
 	p.remove(rel, false)
 }
 
-// cobraShell is a command constructor's source with the ServeSpec literal it
-// hands Serve replaced by SPEC, and that literal; nil when it hands Serve none,
-// or more than one.
-func cobraShell(f *cgFile, fd *ast.FuncDecl) (string, *ast.CompositeLit) {
-	var specs []*ast.CompositeLit
+// serveSpecs are the specs fd hands Serve, one per call.
+func serveSpecs(fd *ast.FuncDecl) []ast.Expr {
+	var specs []ast.Expr
 	ast.Inspect(fd, func(n ast.Node) bool {
-		if cl, ok := n.(*ast.CompositeLit); ok && isSelector(cl.Type, "ServeSpec") {
-			specs = append(specs, cl)
-			return false
+		if c, ok := n.(*ast.CallExpr); ok && isSelector(c.Fun, "Serve") && len(c.Args) > 0 {
+			specs = append(specs, c.Args[len(c.Args)-1])
 		}
 		return true
 	})
+	return specs
+}
+
+// cobraShell is a command constructor's source with the spec it hands Serve,
+// which readProc reads, replaced by SPEC; "" when it does not call Serve once.
+func cobraShell(f *cgFile, fd *ast.FuncDecl) string {
+	specs := serveSpecs(fd)
 	if len(specs) != 1 {
-		return "", nil
+		return ""
 	}
 	off := func(pos token.Pos) int { return f.fset.Position(pos).Offset }
-	return string(f.src[off(fd.Pos()):off(specs[0].Pos())]) + "SPEC" + string(f.src[off(specs[0].End()):off(fd.End())]), specs[0]
+	return string(f.src[off(fd.Pos()):off(specs[0].Pos())]) + "SPEC" + string(f.src[off(specs[0].End()):off(fd.End())])
 }
 
 // groupLong is each group's Long text, around the component's name.
@@ -142,31 +146,10 @@ var groupLong = map[string]string{
 	"operators": "Run a supervisor process for only the %s operator. No Connect services are mounted and no workers/other operators run; the DI graph still constructs everything so cross-component reads stay nil-safe.",
 }
 
-// groupSpecs are the ServeSpecs forge gave a group's command, around the
-// component's field name.
-var groupSpecs = map[string][]string{
-	"services": {
-		`cmd.ServeSpec{Mount: mount%s}`,
-		`cmd.ServeSpec{Mount: (*app.Components).Mount%s}`,
-		`cmd.ServeSpec{Mount: (*app.Components).MountSvc%s}`,
-	},
-	"workers": {
-		`cmd.ServeSpec{Mount: cmd.MountNone, Workers: func(c *app.Components) []serverkit.Worker { return []serverkit.Worker{c.Worker%s()} }}`,
-		`cmd.ServeSpec{Mount: cmd.MountNone, Workers: func(c *app.Components) []serverkit.Worker { return []serverkit.Worker{worker%s(c)} }}`,
-	},
-	"operators": {
-		`cmd.ServeSpec{Mount: cmd.MountNone, Operators: func(c *app.Components) []app.OperatorEntry { return []app.OperatorEntry{c.Operator%s()} }}`,
-		`cmd.ServeSpec{Mount: cmd.MountNone, Operators: func(c *app.Components) []app.OperatorEntry { return []app.OperatorEntry{operator%s(c)} }}`,
-	},
-}
-
 // stockGroupCmd reports whether fd is, spec aside, the subcommand forge
-// scaffolds into group, and returns the command's name and its spec.
-func stockGroupCmd(f *cgFile, fd *ast.FuncDecl, group string) (use string, spec *ast.CompositeLit, ok bool) {
-	shell, spec := cobraShell(f, fd)
-	if spec == nil {
-		return "", nil, false
-	}
+// scaffolds into group, and returns the command's name.
+func stockGroupCmd(f *cgFile, fd *ast.FuncDecl, group string) (use string, ok bool) {
+	shell := cobraShell(f, fd)
 	ast.Inspect(fd, func(n ast.Node) bool {
 		if kv, isKV := n.(*ast.KeyValueExpr); isKV && use == "" && isIdent(kv.Key, "Use") {
 			if lit, isLit := kv.Value.(*ast.BasicLit); isLit {
@@ -188,19 +171,7 @@ func stockGroupCmd(f *cgFile, fd *ast.FuncDecl, group string) (use string, spec 
 	config.RegisterFlags(c)
 	return c
 }`, fd.Name.Name, use, "Run only the "+use+" "+strings.TrimSuffix(group, "s"), fmt.Sprintf(groupLong[group], use))
-	return use, spec, use != "" && canon(shell) == canon(form)
-}
-
-// stockGroupSpec reports whether spec is the one forge gave the command fd of
-// group.
-func stockGroupSpec(f *cgFile, fd *ast.FuncDecl, spec *ast.CompositeLit, group string) bool {
-	field := strings.TrimSuffix(strings.TrimPrefix(fd.Name.Name, "New"), "Cmd")
-	for _, form := range groupSpecs[group] {
-		if isForm(code(f, spec), strings.Replace(form, "%s", field, 1)) {
-			return true
-		}
-	}
-	return false
+	return use, use != "" && canon(shell) == canon(form)
 }
 
 // stockServerCmd is newServerCmd as forge scaffolds it, spec aside.

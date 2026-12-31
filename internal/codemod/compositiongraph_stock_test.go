@@ -1,8 +1,6 @@
 package codemod
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -67,13 +65,6 @@ func planned(t *testing.T, dir string) (Report, string) {
 	return rep, strings.Join(rep.Blocked, "\n")
 }
 
-func addFile(t *testing.T, dir, rel, src string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(rel)), []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // A command forge did not scaffold is never retired: it is listed with its
 // file:line, and nothing is written.
 func TestCompositionGraph_RetiresOnlyForgesOwnCommands(t *testing.T) {
@@ -83,10 +74,10 @@ func TestCompositionGraph_RetiresOnlyForgesOwnCommands(t *testing.T) {
 		want   string
 	}{
 		"hidden command, returned directly": {func(t *testing.T, dir string) {
-			addFile(t, dir, dirRel+"workers/scan_sandbox.go", sandboxCmd)
+			writeApp(t, dir, dirRel+"workers/scan_sandbox.go", sandboxCmd)
 		}, dirRel + "workers/scan_sandbox.go:12: NewScanSandboxCmd is not the per-component subcommand forge scaffolded"},
 		"hidden command with a literal name": {func(t *testing.T, dir string) {
-			addFile(t, dir, dirRel+"workers/parse.go", parseCmd)
+			writeApp(t, dir, dirRel+"workers/parse.go", parseCmd)
 		}, dirRel + "workers/parse.go:12: NewParseCmd is not the per-component subcommand forge scaffolded"},
 		"a flag added": {func(t *testing.T, dir string) {
 			editFile(t, dir, dirRel+"workers/ticker.go", "\tconfig.RegisterFlags(c)\n", "\tconfig.RegisterFlags(c)\n\tc.Flags().Bool(\"once\", false, \"tick once\")\n")
@@ -100,9 +91,12 @@ func TestCompositionGraph_RetiresOnlyForgesOwnCommands(t *testing.T) {
 		"a call before the return": {func(t *testing.T, dir string) {
 			editFile(t, dir, dirRel+"workers/ticker.go", "\treturn c\n", "\treturn traced(c)\n")
 		}, "NewTickerCmd is not"},
-		"a second worker in its spec": {func(t *testing.T, dir string) {
-			editFile(t, dir, dirRel+"workers/ticker.go", "{c.WorkerTicker()}", "{c.WorkerTicker(), c.WorkerTicker()}")
-		}, "NewTickerCmd is not"},
+		"a call in its spec's list": {func(t *testing.T, dir string) {
+			editFile(t, dir, dirRel+"workers/ticker.go", "{ return []serverkit.Worker{c.WorkerTicker()} }", "{ _ = warm(c); return []serverkit.Worker{c.WorkerTicker()} }")
+		}, "is not a plain list of (*Components) accessors"},
+		"another bag's worker in its spec": {func(t *testing.T, dir string) {
+			editFile(t, dir, dirRel+"workers/ticker.go", "{c.WorkerTicker()}", "{other.WorkerTicker()}")
+		}, "is not a plain list of (*Components) accessors"},
 		"a helper beside a stock command": {func(t *testing.T, dir string) {
 			editFile(t, dir, dirRel+"workers/ticker.go", "\tconfig.RegisterFlags(c)\n\treturn c\n}\n", "\tconfig.RegisterFlags(c)\n\treturn c\n}\n\nfunc init() { warm() }\n")
 		}, "init: the per-component subcommands are retired"},
@@ -147,6 +141,7 @@ func TestCompositionGraph_RetiresEveryVintageOfAStockCommand(t *testing.T) {
 		"as scaffolded": func(*testing.T, string) {},
 		"the generated accessor": func(t *testing.T, dir string) {
 			editFile(t, dir, "cmd/app/cmd/workers/ticker.go", "c.WorkerTicker()", "workerTicker(c)")
+			writeGenerated(t, dir, "cmd/app/cmd/workers/ticker_accessor_gen.go", "package workers\n\nvar workerTicker = (*app.Components).WorkerTicker\n")
 		},
 		"the mount method": func(t *testing.T, dir string) {
 			editFile(t, dir, "cmd/app/cmd/services/tasks.go", "mountTasks}", "(*app.Components).MountTasks}")

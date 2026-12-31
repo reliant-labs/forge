@@ -24,14 +24,6 @@ import (
 // subcommands, root.go and main.go; then the e2e harness, deploy/kcl and the
 // scan for anything still naming the legacy composition.
 
-// stockServerSpec is server.go's ServeSpec literal, whitespace-normalized.
-var stockServerSpec = map[string]string{
-	"Mount":           "(*app.Components).MountAll",
-	"Workers":         "(*app.Components).AllWorkers",
-	"Operators":       "(*app.Components).AllOperators",
-	"RequireComplete": "true",
-}
-
 func (p *cgPlan) planCmdTree() {
 	if f := p.files[p.tree+"/serve.go"]; f != nil {
 		p.planServe(f)
@@ -56,7 +48,6 @@ func (p *cgPlan) planServe(f *cgFile) {
 		return
 	}
 	ts, _ := lookupType(f.ast, "ServeSpec")
-	p.blockSideEffects(f)
 	if st, ok := ts.Type.(*ast.StructType); ok {
 		for _, fld := range st.Fields.List {
 			if len(fld.Names) == 0 {
@@ -70,6 +61,10 @@ func (p *cgPlan) planServe(f *cgFile) {
 		}
 	}
 	retiring := map[string]bool{"Serve": true, "type ServeSpec": true, "type MountFunc": true, "MountNone": true, "serverkitConfig": true}
+	if p.planOwnRunRoot(f, retiring) {
+		return
+	}
+	p.blockSideEffects(f)
 	for _, d := range f.ast.Decls {
 		if isImports(d) || blankVar(d) || retiring[declName(d)] {
 			continue
@@ -104,30 +99,15 @@ func (p *cgPlan) planServer(f *cgFile) {
 			continue
 		}
 		if fd, ok := d.(*ast.FuncDecl); ok {
-			if shell, spec := cobraShell(f, fd); spec == nil || !isForm(shell, stockServerCmd) {
+			if !isForm(cobraShell(f, fd), stockServerCmd) {
 				p.block(f, d.Pos(), "newServerCmd is not the command forge scaffolded (a flag, setup, other help text), and server.go is retired: move what you added into runRoot or a provider, and restore the rest")
 			}
 		}
 	}
 	p.blockSideEffects(f)
-	ast.Inspect(f.ast, func(n ast.Node) bool {
-		cl, ok := n.(*ast.CompositeLit)
-		if !ok || !isSelector(cl.Type, "ServeSpec") {
-			return true
-		}
-		for _, el := range cl.Elts {
-			kv, ok := el.(*ast.KeyValueExpr)
-			if !ok {
-				p.block(f, el.Pos(), "the `server` command sets a ServeSpec field without naming it")
-				continue
-			}
-			key, val := exprString(f, kv.Key), exprString(f, kv.Value)
-			if want, stock := stockServerSpec[key]; !stock || want != val {
-				p.block(f, kv.Pos(), "the `server` command sets ServeSpec.%s: %s — the default root runs every service, worker and operator; to serve less, declare `//forge:root server` in internal/app with exactly the nodes it should run", key, val)
-			}
-		}
-		return false
-	})
+	if _, fd := p.funcIn(p.tree, "newServerCmd"); fd != nil && fd.Body != nil {
+		p.server = p.readProc(f, fd, "server", nil)
+	}
 	p.remove(f.rel, false)
 }
 
@@ -149,6 +129,7 @@ func (p *cgPlan) planGroup(group string) {
 	if err != nil {
 		return
 	}
+	aliases := p.methodAliases(dir)
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
 			continue
@@ -159,12 +140,12 @@ func (p *cgPlan) planGroup(group string) {
 			p.removeGenerated(rel)
 			continue
 		}
-		p.checkGroupFile(f, group)
+		p.checkGroupFile(f, group, aliases)
 		p.remove(rel, false)
 	}
 }
 
-func (p *cgPlan) checkGroupFile(f *cgFile, group string) {
+func (p *cgPlan) checkGroupFile(f *cgFile, group string, aliases map[string]string) {
 	p.blockSideEffects(f)
 	for _, d := range f.ast.Decls {
 		if isImports(d) || blankVar(d) {
@@ -175,12 +156,12 @@ func (p *cgPlan) checkGroupFile(f *cgFile, group string) {
 			p.block(f, d.Pos(), "%s: the per-component subcommands are retired, so this needs a home outside %s first", declName(d), path.Dir(f.rel))
 			continue
 		}
-		use, spec, ok := stockGroupCmd(f, fd, group)
-		if !ok || !stockGroupSpec(f, fd, spec, group) {
+		use, ok := stockGroupCmd(f, fd, group)
+		if !ok {
 			p.block(f, fd.Pos(), "%s is not the per-component subcommand forge scaffolded, and the graph retires %s: if it runs a process with Serve, declare `//forge:root <name>` and move what this command adds into runRoot or a provider; if it does not, move it out of %s and return it from userCommands", fd.Name.Name, path.Dir(f.rel), path.Dir(f.rel))
 			continue
 		}
-		p.retired = append(p.retired, use)
+		p.procs = append(p.procs, p.readProc(f, fd, use, aliases))
 	}
 }
 
@@ -219,19 +200,25 @@ func (p *cgPlan) planRoot(f *cgFile) {
 		edits = append(edits, splice{start, off(last.End()), ""})
 		return last.Names[0].Name
 	}
-	var sawServer bool
+	// A tree that runs adopted roots adds rootCommands already.
+	sawRoots := p.callsRootCommands()
+	registered := sawRoots
 	for _, d := range f.ast.Decls {
 		fd, ok := d.(*ast.FuncDecl)
 		if !ok || fd.Recv != nil || (fd.Name.Name != "newRootCmd" && fd.Name.Name != "Execute") {
 			continue
 		}
 		group := dropGroupParam(fd)
+		dropped := map[ast.Expr]bool{}
 		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			if e, ok := n.(ast.Expr); ok && dropped[e] {
+				return false
+			}
 			switch x := n.(type) {
 			case *ast.CallExpr:
 				if isIdent(x.Fun, "newServerCmd") {
 					edits = append(edits, splice{off(x.Pos()), off(x.End()), "rootCommands(deps)..."})
-					sawServer = true
+					registered = true
 					return false
 				}
 				if isIdent(x.Fun, "newRootCmd") && x.Ellipsis.IsValid() && len(x.Args) == 2 {
@@ -244,22 +231,33 @@ func (p *cgPlan) planRoot(f *cgFile) {
 						if !isForm(code(f, r), "for _, "+anyIdent+" := range "+group+" { "+anyIdent+".AddCommand("+anyIdent+"(deps)) }") {
 							p.block(f, r.Pos(), "this loop does more than add each group command, and it goes with them: move what it adds to the commands that stay")
 						}
-						start, end := off(r.Pos()), off(r.End())
-						for start > 0 && (f.src[start-1] == '\t' || f.src[start-1] == ' ') {
-							start--
-						}
-						if end < len(f.src) && f.src[end] == '\n' {
-							end++
-						}
-						edits = append(edits, splice{start, end, ""})
+						edits = append(edits, cutLine(f, r))
+					}
+					if sawRoots && addsServer(st) {
+						edits = append(edits, cutLine(f, st))
+						dropped[st.(*ast.ExprStmt).X] = true
 					}
 				}
 			}
 			return true
 		})
+		// No server command to stand in for: the roots' commands go before
+		// the first one the author adds.
+		if fd.Name.Name == "newRootCmd" && !registered {
+			for _, st := range fd.Body.List {
+				if es, ok := st.(*ast.ExprStmt); ok {
+					if c, ok := es.X.(*ast.CallExpr); ok && isSelector(c.Fun, "AddCommand") {
+						recv := exprString(f, c.Fun.(*ast.SelectorExpr).X)
+						edits = append(edits, splice{off(st.Pos()), off(st.Pos()), recv + ".AddCommand(rootCommands(deps)...)\n\t"})
+						registered = true
+						break
+					}
+				}
+			}
+		}
 	}
-	if !sawServer {
-		p.block(f, token.NoPos, "root.go does not add newServerCmd(deps): add `root.AddCommand(rootCommands(deps)...)` where the server command is added, by hand, after converting")
+	if !registered {
+		p.block(f, token.NoPos, "newRootCmd adds no command the roots' commands can stand beside: add `root.AddCommand(rootCommands(deps)...)` to it before converting (roots_gen.go declares rootCommands)")
 		return
 	}
 	out, err := format.Source(applySplices(f.src, edits))
@@ -268,6 +266,50 @@ func (p *cgPlan) planRoot(f *cgFile) {
 		return
 	}
 	p.writes[f.rel] = out
+}
+
+// addsServer reports whether st is `root.AddCommand(newServerCmd(…))`.
+func addsServer(st ast.Stmt) bool {
+	es, ok := st.(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	c, ok := es.X.(*ast.CallExpr)
+	if !ok || !isSelector(c.Fun, "AddCommand") || len(c.Args) != 1 {
+		return false
+	}
+	inner, ok := c.Args[0].(*ast.CallExpr)
+	return ok && isIdent(inner.Fun, "newServerCmd")
+}
+
+// cutLine takes out n with its indentation and line end.
+func cutLine(f *cgFile, n ast.Node) splice {
+	start, end := f.fset.Position(n.Pos()).Offset, f.fset.Position(n.End()).Offset
+	for start > 0 && (f.src[start-1] == '\t' || f.src[start-1] == ' ') {
+		start--
+	}
+	if end < len(f.src) && f.src[end] == '\n' {
+		end++
+	}
+	return splice{start, end, ""}
+}
+
+// callsRootCommands reports whether an owned file of the command tree calls
+// rootCommands.
+func (p *cgPlan) callsRootCommands() bool {
+	found := false
+	for rel, f := range p.files {
+		if path.Dir(rel) != p.tree {
+			continue
+		}
+		ast.Inspect(f.ast, func(n ast.Node) bool {
+			if c, ok := n.(*ast.CallExpr); ok && isIdent(c.Fun, "rootCommands") {
+				found = true
+			}
+			return !found
+		})
+	}
+	return found
 }
 
 // planMain drops the group constructors main.go hands cmd.Execute, and

@@ -51,6 +51,7 @@ var scaffoldNouns = []string{
 	"library",
 	"operator",
 	"package",
+	"regression-test",
 	"rpc",
 	"scenario",
 	"service",

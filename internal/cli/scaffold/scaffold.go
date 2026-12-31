@@ -7,7 +7,7 @@
 //	                                  operator / binary / frontend / webhook /
 //	                                  package / adapter / library /
 //	                                  handler-file / rpc / entity / crd /
-//	                                  scenario)
+//	                                  scenario / regression-test)
 //
 // Both modes run the same primitives: `forge scaffold entity product
 // --from-proto tasks` is the explicit spelling of one birth the sweep would
@@ -127,6 +127,7 @@ func addNounCmds(cmd *cobra.Command, f *factory.Factory) {
 	cmd.AddCommand(newVariantCmd(f))
 	cmd.AddCommand(newRPCCmd(f))
 	cmd.AddCommand(newEntityCmd(f))
+	cmd.AddCommand(newRegressionTestCmd(f))
 }
 
 // requireServiceKind reads forge.yaml at root and returns an error if the

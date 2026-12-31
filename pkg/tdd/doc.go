@@ -32,6 +32,9 @@
 //   - [AssertConnectError] asserts that an error is a Connect error with
 //     the expected code, with a clear message on mismatch.
 //
+//   - [NoServerFault] asserts that a call ends in no server fault and no
+//     panic: the assertion of `forge scaffold regression-test`.
+//
 //   - [WithTimeout] returns a context.Context with the given deadline and
 //     a cleanup func, suitable for table-row Setup hooks.
 //

@@ -25,6 +25,8 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 type Telemetry = typeof import("./telemetry.js");
+type Track = typeof import("./track.js");
+type ErrorReporter = typeof import("./error-reporter.js");
 
 interface OtlpSpan {
   name: string;
@@ -39,6 +41,32 @@ const pkgDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 // (Node 22.12 and later) runs dist/telemetry.js, and every import() in it, in
 // Node, as an externalized package runs.
 const nativeRequire = createRequire(import.meta.url);
+
+function built<T>(module: string): T {
+  return nativeRequire(join(pkgDir, "dist", module)) as T;
+}
+
+async function forceFlush(): Promise<void> {
+  const { trace } = await import("@opentelemetry/api");
+  const provider = trace.getTracerProvider() as unknown as {
+    getDelegate(): { forceFlush(): Promise<void> };
+  };
+  await provider.getDelegate().forceFlush();
+}
+
+// The one exported span `match` picks, once it has been exported.
+async function exportedSpan(
+  match: (span: OtlpSpan) => boolean,
+): Promise<OtlpSpan> {
+  await vi.waitFor(
+    async () => {
+      await forceFlush();
+      expect(exported.filter(match)).toHaveLength(1);
+    },
+    { timeout: 10_000, interval: 100 },
+  );
+  return exported.find(match)!;
+}
 
 const sent: string[] = [];
 const exported: OtlpSpan[] = [];
@@ -87,7 +115,12 @@ describe("browser telemetry under a Node test runner", () => {
         headers: { "content-type": "application/json" },
       });
     }) as typeof fetch;
-    const t = nativeRequire(join(pkgDir, "dist", "telemetry.js")) as Telemetry;
+    const t = built<Telemetry>("telemetry.js");
+    // Held until the SDK runs, then replayed under a global orgId the app
+    // set itself: the one global in place while held events are recorded.
+    built<Track>("track.js").track("held_own_org", {}, { org: "org-held" });
+    built<Track>("track.js").track("held_no_org");
+    t.setTelemetryAttributes({ orgId: "org-app" });
     const running = await t.initBrowserTelemetry({
       serviceName: "web-runtime-node-test",
       endpoint: "/_otel",
@@ -111,25 +144,47 @@ describe("browser telemetry under a Node test runner", () => {
     await fetch(`${API}/ping`, { method: "POST" });
     expect(sent).toEqual([`${API}/ping`]);
 
-    const { trace } = await import("@opentelemetry/api");
-    const provider = trace.getTracerProvider() as unknown as {
-      getDelegate(): { forceFlush(): Promise<void> };
-    };
     // The SDK ends a fetch span once the response's resource timing is in,
     // some 300 ms after the response, so wait for this one.
-    await vi.waitFor(
-      async () => {
-        await provider.getDelegate().forceFlush();
-        expect(
-          exported.filter((s) => attr(s, "http.url") === `${API}/ping`),
-        ).toHaveLength(1);
-      },
-      { timeout: 10_000, interval: 100 },
+    const span = await exportedSpan(
+      (s) => attr(s, "http.url") === `${API}/ping`,
     );
-    const span = exported.find((s) => attr(s, "http.url") === `${API}/ping`)!;
     expect(span.kind).toBe(3); // CLIENT
     expect(attr(span, "http.method")).toBe("POST");
   });
+
+  // The SDK stamps global attributes on every span as it starts. An event's
+  // own org has to beat that stamp, and reach nothing else.
+  it(
+    "lets an event's own org beat the global one, for that event only",
+    { timeout: 30_000 },
+    async () => {
+      const k = built<Track>("track.js");
+      const named = (name: string) => (s: OtlpSpan) => s.name === name;
+      const orgOf = async (match: (s: OtlpSpan) => boolean) =>
+        attr(await exportedSpan(match), "orgId");
+
+      expect(await orgOf(named("held_own_org"))).toBe("org-held");
+      expect(await orgOf(named("held_no_org"))).toBe("org-app");
+
+      k.setTelemetryOrg("org-global");
+      k.track("live_own_org", {}, { org: "org-live" });
+      k.track("live_no_org");
+      built<ErrorReporter>("error-reporter.js").reportException(
+        new Error("after an org event"),
+      );
+      await fetch(`${API}/after`, { method: "POST" });
+
+      expect(await orgOf(named("live_own_org"))).toBe("org-live");
+      expect(await orgOf(named("live_no_org"))).toBe("org-global");
+      expect(await orgOf(named("Error: after an org event"))).toBe(
+        "org-global",
+      );
+      expect(await orgOf((s) => attr(s, "http.url") === `${API}/after`)).toBe(
+        "org-global",
+      );
+    },
+  );
 
   it("leaves console calls working with console capture on", () => {
     // Console capture is on by default, so the SDK wraps console.log. Its

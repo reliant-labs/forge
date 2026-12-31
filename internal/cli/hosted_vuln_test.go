@@ -1352,7 +1352,7 @@ func TestSBOMMissingRefusalNamesTheRefusedUpload(t *testing.T) {
 	}
 
 	kept := sbomMissingAfterCut(withSBOMUploadOutcomes(context.Background()), t, &fakeVulnService{features: []string{hostedVulnFeatureSBOMUpload}})
-	if strings.Contains(kept.Detail, "Note:") {
+	if strings.Contains(kept.Detail, "did not keep them") {
 		t.Errorf("a cut whose SBOMs were kept got the note:\n%s", kept.Detail)
 	}
 	unknown := sbomMissingAfterCut(context.Background(), t, &fakeVulnService{features: []string{hostedVulnFeatureSBOMUpload}, refuseUpload: true})
@@ -1426,5 +1426,31 @@ func TestHostedArtifactScans_EachArtifactCarriesItsOwnLocations(t *testing.T) {
 		if !reflect.DeepEqual(locs, []string{"/usr/local/bin/grype"}) {
 			t.Errorf("%s locations = %v without occurrences, want package.location", name, locs)
 		}
+	}
+}
+
+// A cut that made no SBOM for an artifact is not one whose SBOMs were refused:
+// the refusal names the artifact and why, and does not send an anonymous
+// deploy to claim first, which would change nothing. Not parallel: claimable
+// mode is process-wide.
+func TestSBOMMissingRefusalSaysWhyTheCutMadeNone(t *testing.T) {
+	useClaimableForOutput(t)
+	ctx := withSBOMUploadOutcomes(context.Background())
+	fake := &fakeVulnService{features: []string{hostedVulnFeatureSBOMUpload}}
+	hs, r, _ := hostedSBOMCut(t, fake)
+	fake.next.(*fakeDeployService).sbomMissing = true
+	if _, err := hs.Cut(ctx, r); err != nil {
+		t.Fatalf("cut: %v", err)
+	}
+	_, err := hs.Append(ctx, release.Promotion{Env: "prod", Release: r.Version, Kind: release.KindPromote}, appendGuard{})
+	var refused *promoteRefusedError
+	if !errors.As(err, &refused) || refused.Reason != reasonSBOMMissing || refused.ExitCode() != exitRefused {
+		t.Fatalf("want an sbom_missing refusal, got %v", err)
+	}
+	if want := "Note: release v1.0.0's cut made no SBOM for bare: syft found no packages. A re-cut is refused the same way"; !strings.Contains(refused.Detail, want) {
+		t.Errorf("refusal does not say %q:\n%s", want, refused.Detail)
+	}
+	if strings.Contains(refused.Detail, "claim the deploy first") {
+		t.Errorf("refusal sends the deploy to claim, which makes no SBOM:\n%s", refused.Detail)
 	}
 }

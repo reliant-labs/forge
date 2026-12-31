@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Under -tags=integration the lane constant flips and Slow skips even without
+// Under -tags=integration the lane flag flips and Slow skips even without
 // -short: the untagged tests this lane also compiles already ran in the full
 // tier.
 func TestSlowSkipsInTheIntegrationLane(t *testing.T) {

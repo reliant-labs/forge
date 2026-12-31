@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/gitsource"
 	forgekcl "github.com/reliant-labs/forge/kcl"
 )
 
@@ -73,7 +74,7 @@ api = names.API
 
 func kclProdFingerprint(t *testing.T, app string) (string, error) {
 	t.Helper()
-	return kclEnvFingerprint(t.Context(), app, filepath.Join(app, "deploy", "kcl", "prod"), kclFactsOf)
+	return kclEnvFingerprint(t.Context(), app, filepath.Join(app, "deploy", "kcl", "prod"), kclFactsOf, func(string) {})
 }
 
 func TestKCLEnvFingerprint_EveryInputChangesTheKey(t *testing.T) {
@@ -121,6 +122,34 @@ func TestKCLEnvFingerprint_EveryInputChangesTheKey(t *testing.T) {
 			}
 			if after == before {
 				t.Errorf("a change to %s kept the key", change.file)
+			}
+		})
+	}
+}
+
+// A path known up to the middle of a name can climb back into the same
+// directory.
+func TestKCLEnvFingerprint_ClimbFromTheMiddleOfAName(t *testing.T) {
+	for name, body := range map[string]string{
+		"slash first":          "_n = \"/../x.sql\"\ns = lambda n: str -> str { file.read(\"alerts/pre\" + n) }\n",
+		"name first":           "_n = \"a/../x.sql\"\ns = lambda n: str -> str { file.read(\"alerts/pre\" + n) }\n",
+		"pattern":              "s = file.glob(\"alerts/a*/../x.sql\")\n",
+		"pattern after the ..": "s = file.glob(\"alerts/a*/../x*\")\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := kclInputsProject(t)
+			writeKCLFiles(t, app, map[string]string{"deploy/kcl/prod/main.k": "import file\n" + body})
+			before, err := kclProdFingerprint(t, app)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeKCLFiles(t, app, map[string]string{"alerts/other.sql": "not read"})
+			if again, err := kclProdFingerprint(t, app); err != nil || again != before {
+				t.Fatalf("a file it cannot read gave another key (%v)", err)
+			}
+			writeKCLFiles(t, app, map[string]string{"alerts/x.sql": "select 1"})
+			if after, err := kclProdFingerprint(t, app); err != nil || after == before {
+				t.Errorf("a new alerts/x.sql kept the key (%v)", err)
 			}
 		})
 	}
@@ -269,35 +298,52 @@ func TestKCLEvalCache_Modes(t *testing.T) {
 }
 
 func TestKCLEvalCache_VerifyUsesTheFreshResultAndReportsADifference(t *testing.T) {
+	prev := kclEvalDifferenceFails
+	kclEvalDifferenceFails = false
+	t.Cleanup(func() { kclEvalDifferenceFails = prev })
 	app := kclInputsProject(t)
-	source := filepath.Join(app, "deploy", "kcl", "prod")
-	for _, strict := range []bool{false, true} {
-		t.Run(map[bool]string{false: "deploy", true: "dry run"}[strict], func(t *testing.T) {
-			prev := kclEvalDifferenceFails
-			kclEvalDifferenceFails = false
-			t.Cleanup(func() { kclEvalDifferenceFails = prev })
-			c := kclEvalCacheFrom(withKCLEvalCache(t.Context()))
-			c.failOnDifference(strict)
-			results := []string{"one", "two"}
-			var got []string
-			var last error
-			for _, r := range results {
-				out, err := c.eval(t.Context(), app, source, nil, func() ([]byte, error) { return []byte(r), nil })
-				got, last = append(got, string(out)), err
+	c := kclEvalCacheFrom(withKCLEvalCache(t.Context()))
+	_, stderr := captureStdoutAndStderr(t, func() {
+		for _, want := range []string{"one", "two"} {
+			out, err := c.eval(t.Context(), app, filepath.Join(app, "deploy", "kcl", "prod"), nil, func() ([]byte, error) { return []byte(want), nil })
+			if err != nil || string(out) != want {
+				t.Errorf("result = %q, %v; want the fresh %q", out, err, want)
 			}
-			if strict {
-				if last == nil || !strings.Contains(last.Error(), "differ") {
-					t.Fatalf("a difference in a dry run = %v, want an error", last)
-				}
-				return
+		}
+	})
+	if n := strings.Count(stderr, "two evaluations with the same inputs differ"); n != 1 {
+		t.Errorf("reported the difference %d times, want once:\n%s", n, stderr)
+	}
+	if s := c.summary(); !strings.Contains(s, "1 repeats compared, 1 differ") {
+		t.Errorf("summary = %q", s)
+	}
+}
+
+// What resolving a git-pinned import reports reaches the terminal once, however
+// often the env is evaluated.
+func TestKCLEvalCache_SaysOnceWhatAPinResolvedTo(t *testing.T) {
+	resetDevStackGlobals(t)
+	started := fakeKCLChildren(t, nil)
+	app := kclInputsProject(t)
+	writeKCLFiles(t, app, map[string]string{
+		"deploy/kcl/kcl.mod": "[package]\nname = \"app\"\n\n[forge_projects]\nshared = { repo = \"github.com/acme/shared\", ref = \"v1.0.0\" }\n",
+	})
+	if err := gitsource.WriteOverrides(app, map[string]string{"https://github.com/acme/shared.git": "../shared"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := withKCLEvalCache(t.Context())
+	_, stderr := captureStdoutAndStderr(t, func() {
+		for range 3 {
+			if _, err := evalProd(ctx, app); err != nil {
+				t.Error(err)
 			}
-			if last != nil || got[1] != "two" {
-				t.Fatalf("second result = %q, %v; want the fresh one", got[1], last)
-			}
-			if s := c.summary(); !strings.Contains(s, "1 repeats compared, 1 differ") {
-				t.Errorf("summary = %q", s)
-			}
-		})
+		}
+	})
+	if n := strings.Count(stderr, `forge: KCL import "shared"`); n != 1 {
+		t.Errorf("%d lines about the pin, want 1:\n%s", n, stderr)
+	}
+	if s := kclEvalCacheFrom(ctx).summary(); started.Load() != 3 || !strings.Contains(s, "2 repeats compared, 0 differ") {
+		t.Errorf("summary = %q", s)
 	}
 }
 

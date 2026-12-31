@@ -106,6 +106,9 @@ var kclPureFuncs = map[string][]string{
 // they are given.
 var kclPathFuncs = []string{"exists", "glob", "read", "readbase64", "size"}
 
+// kclGlobMeta starts the part of a file.glob pattern that is not a plain path.
+const kclGlobMeta = `*?[{\`
+
 const kclForgePlugin = "kcl_plugin.forge"
 
 type kclFactsWalker struct {
@@ -346,7 +349,7 @@ func (w *kclFactsWalker) call(n map[string]any) {
 	r := kclPathRead{}
 	r.path, r.exact = w.text(args[0], &r.names, 0)
 	if names[1] == "glob" {
-		if i := strings.IndexAny(r.path, `*?[{\`); i >= 0 {
+		if i := strings.IndexAny(r.path, kclGlobMeta); i >= 0 {
 			r.path = r.path[:i]
 		}
 		r.exact = false
@@ -501,7 +504,7 @@ type kclInputSet struct {
 
 // kclEnvFingerprint is a digest of everything the evaluation of source reads,
 // or the reason forge cannot tell. source is an env's directory in project.
-func kclEnvFingerprint(ctx context.Context, project, source string, facts func(string) (*kclFileFacts, error)) (string, error) {
+func kclEnvFingerprint(ctx context.Context, project, source string, facts func(string) (*kclFileFacts, error), log func(string)) (string, error) {
 	home := kclmod.FindRoot(source)
 	if home == "" || !kclWithin(project, home) || !kclWithin(home, source) {
 		return "", errors.New("the project has no kcl.mod above the env")
@@ -516,7 +519,7 @@ func kclEnvFingerprint(ctx context.Context, project, source string, facts func(s
 	if err := s.manifests(); err != nil {
 		return "", err
 	}
-	imports, err := kclprojects.ResolveWith(ctx, home, kclprojects.Options{Log: func(string) {}})
+	imports, err := kclprojects.ResolveWith(ctx, home, kclprojects.Options{Log: log})
 	if err != nil {
 		return "", errors.New("a [forge_projects] import does not resolve")
 	}
@@ -742,8 +745,9 @@ func (s *kclInputSet) resolvePath(u kclUnit, r kclPathRead) (string, error) {
 
 // partialPaths covers the paths known only in part: everything that begins
 // with the known part, and what each ".." string leads to from there. The
-// unknown piece may itself name directories first, so a string that climbs
-// twice may end one level up as well as two.
+// unknown piece may itself name directories first, or finish the name the known
+// part stops in ("alerts/pre" + "a/../x" is alerts/x), so a string that climbs
+// twice may end in the same directory and one level up as well as two.
 func (s *kclInputSet) partialPaths(partial, climbs []string, assembled bool) error {
 	if len(partial) == 0 {
 		return nil
@@ -770,10 +774,16 @@ func (s *kclInputSet) partialPaths(partial, climbs []string, assembled bool) err
 			if strings.HasSuffix(c, "..") || rest == "" {
 				return errors.New(`a ".." with nothing after it, beside a file path only the evaluation knows`)
 			}
+			// A pattern of file.glob covers what begins like it.
+			if i := strings.IndexAny(rest, kclGlobMeta); i >= 0 {
+				rest = rest[:i]
+			}
 			dir, _ := filepath.Split(p)
 			dir = filepath.Clean(dir)
-			for range kclClimbs(c) {
-				dir = filepath.Dir(dir)
+			for up := range kclClimbs(c) + 1 {
+				if up > 0 {
+					dir = filepath.Dir(dir)
+				}
 				target := filepath.Join(dir, filepath.FromSlash(rest))
 				if !kclWithin(s.project, target) {
 					return errors.New(`a ".." could lead a file path out of the project`)

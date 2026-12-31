@@ -22,8 +22,8 @@ Set `FORGE_KCL_EVAL_CACHE` for the command. It applies to every evaluation of it
 
 ## "two evaluations with the same inputs differ"
 
-The deploy went on with the fresh result, so nothing wrong was applied. A `--dry-run` fails instead. It means forge
-missed something the KCL reads:
+The deploy, or the dry run, went on with the fresh result, so nothing wrong was applied. It means forge missed
+something the KCL reads:
 
 1. Do not set `on` for that project.
 2. Run `forge report-bug` with the line. It has the phase and both hashes, and no content.

@@ -72,8 +72,8 @@ const (
 	kclEvalOn     = "on"
 )
 
-// kclEvalDifferenceFails makes a difference verify finds an error everywhere.
-// Tests set it; a deploy only does for --dry-run.
+// kclEvalDifferenceFails makes a difference verify finds an error. Only tests
+// set it: the fresh result is right, so no command fails over the comparison.
 var kclEvalDifferenceFails = false
 
 type kclEvalCacheKey struct{}
@@ -86,9 +86,9 @@ type kclEvalCache struct {
 	first map[string][]byte
 	// facts are the parsed .k files, by content.
 	facts map[[sha256.Size]byte]*kclFileFacts
-	// strict: a difference verify finds is an error.
-	strict bool
-	stats  kclEvalStats
+	// pinLines are the lines about git-pinned imports already printed.
+	pinLines map[string]bool
+	stats    kclEvalStats
 }
 
 // kclEvalStats is what the summary line reports.
@@ -110,10 +110,11 @@ func withKCLEvalCache(ctx context.Context) context.Context {
 		return ctx
 	}
 	return context.WithValue(ctx, kclEvalCacheKey{}, &kclEvalCache{
-		entries: map[string]*kclEvalCacheEntry{},
-		first:   map[string][]byte{},
-		facts:   map[[sha256.Size]byte]*kclFileFacts{},
-		stats:   kclEvalStats{uncached: map[string]int{}},
+		entries:  map[string]*kclEvalCacheEntry{},
+		first:    map[string][]byte{},
+		facts:    map[[sha256.Size]byte]*kclFileFacts{},
+		pinLines: map[string]bool{},
+		stats:    kclEvalStats{uncached: map[string]int{}},
 	})
 }
 
@@ -148,7 +149,7 @@ func (c *kclEvalCache) fingerprint(ctx context.Context, root, source string) (ke
 	mode = kclEvalOn
 	if err != nil {
 		mode = kclEvalVerify
-		if key, err = kclEnvFingerprint(ctx, root, source, c.factsOf); err != nil {
+		if key, err = kclEnvFingerprint(ctx, root, source, c.factsOf, c.logPin); err != nil {
 			return "", "", err
 		}
 	}
@@ -172,6 +173,18 @@ func (c *kclEvalCache) factsOf(src string) (*kclFileFacts, error) {
 	c.facts[sum] = f
 	c.mu.Unlock()
 	return f, nil
+}
+
+// logPin prints what resolving a git-pinned import reports, each line once per
+// command. The fingerprint is the first to need a pin, so the evaluation finds
+// it cached and says nothing about a fetch.
+func (c *kclEvalCache) logPin(line string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.pinLines[line] {
+		c.pinLines[line] = true
+		fmt.Fprintln(os.Stderr, line)
+	}
 }
 
 func (c *kclEvalCache) count(add func(*kclEvalStats)) {
@@ -269,7 +282,6 @@ func (c *kclEvalCache) verify(ctx context.Context, key string, unchanged func() 
 	default:
 		c.stats.different++
 	}
-	strict := c.strict || kclEvalDifferenceFails
 	c.mu.Unlock()
 	if !repeat || bytes.Equal(first, out) {
 		return out, nil
@@ -280,18 +292,11 @@ func (c *kclEvalCache) verify(ctx context.Context, key string, unchanged func() 
 	}
 	diff := fmt.Sprintf("KCL evaluation cache: two evaluations with the same inputs differ (phase %s, sha256 %x and %x)",
 		phase, sha256.Sum256(first), sha256.Sum256(out))
-	if strict {
+	if kclEvalDifferenceFails {
 		return nil, errors.New(diff)
 	}
 	fmt.Fprintln(os.Stderr, "warning: "+diff+". The new result is used. Please report this: forge report-bug")
 	return out, nil
-}
-
-// failOnDifference makes a difference verify finds an error.
-func (c *kclEvalCache) failOnDifference(strict bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.strict = c.strict || strict
 }
 
 // summary is the command's evaluations in one line, "" when there were none.
@@ -322,8 +327,16 @@ func (c *kclEvalCache) summary() string {
 // Also exclude file helpers in other modules, such as yaml.decode_file.
 // Deliberately accept false positives in comments/strings rather than trying to
 // parse KCL or infer a dependency from a literal file.read example.
+// crypto's file hashes read a file under any name the module is imported as.
 // The clock, crypto.uuid and a DNS lookup are inputs no key can hold.
-var kclFileBuiltin = regexp.MustCompile(`\b(file|[A-Za-z_][A-Za-z_0-9]*_file|file_[A-Za-z_0-9]+)\b|\bimport\s+datetime\b|\b(uuid|fqdn)\s*\(`)
+//
+// kcl_plugin.forge's resolve_port stays shared, although it looks for a free
+// port. A port the store has is in the key (kclHostInputs). For a name without
+// one, a command is meant to use one answer throughout (kclplugin's
+// PortResolver), and only sharing gives it that across children. This rule also
+// reads every env's KCL: a dev env that calls it would end the sharing for prod.
+// kclEnvFingerprint does refuse it, because verify would report two answers.
+var kclFileBuiltin = regexp.MustCompile(`\b(file|[A-Za-z_][A-Za-z_0-9]*_file|file_[A-Za-z_0-9]+|file(md5|sha|blake)[0-9]*)\b|\bimport\s+datetime\b|\.\s*(uuid|fqdn)\b`)
 
 // kclInputsFingerprint covers local KCL imports anywhere in the project.
 // Content hashes also detect rewrites that preserve size and modification time.

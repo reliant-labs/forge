@@ -751,7 +751,6 @@ func dispatchDeployCmd(ctx context.Context, envName string, f deployCmdFlags) (e
 	run.openLog(session)
 	defer func() { run.finish(ctx, err, attempt) }()
 	kclEvals := kclEvalCacheFrom(ctx)
-	kclEvals.failOnDifference(f.dryRun)
 	defer func() {
 		if line := kclEvals.summary(); line != "" && run != nil {
 			run.note("[deploy] " + line + "\n")

@@ -287,13 +287,14 @@ type TickRoot struct {
 				t.Errorf("the graph holds what the adopted root does not reach (or a default root):\n%s\n%s", graph, mixed)
 			}
 			// Typecheck the whole package: legacy and graph side by side.
-			for _, name := range []string{"graph_gen.go", "routes_gen.go"} {
-				clean, err := imports.Process(filepath.Join(dir, "internal/app", name), []byte(read("internal/app/"+name)), nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				write("internal/app/"+name, string(clean))
+			if _, err := os.Stat(filepath.Join(dir, "internal/app/routes_gen.go")); !os.IsNotExist(err) {
+				t.Errorf("routes_gen.go beside a root that serves nothing: %v", err)
 			}
+			clean, err := imports.Process(filepath.Join(dir, "internal/app/graph_gen.go"), []byte(graph), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write("internal/app/graph_gen.go", string(clean))
 			cmd := exec.Command("go", "build", "-mod=mod", "./internal/app/")
 			cmd.Dir = dir
 			if out, err := cmd.CombinedOutput(); err != nil {
@@ -432,7 +433,7 @@ type Tick struct{ Clock *Clock }
 	if err := GenerateGraph(in); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"internal/app/graph_gen.go", "internal/app/routes_gen.go", "cmd/rbc/cmd/roots_gen.go"} {
+	for _, name := range []string{"internal/app/graph_gen.go", "cmd/rbc/cmd/roots_gen.go"} {
 		p := filepath.Join(dir, name)
 		clean, err := imports.Process(p, nil, nil)
 		if err != nil {
@@ -466,6 +467,10 @@ func TestGenerateConfigLoader_LegacyGainsNoReachLoaders(t *testing.T) {
 // routes_gen.go sits beside the legacy mount surface, which declares its own
 // Inventory, MountOptions and Mount<Svc> methods. The legacy file is the one
 // forge generates, never a copy: what it declares is what must not collide.
+//
+// It holds the services and route sets the adopted roots reach: Report and the
+// daemon audience are the legacy surface's alone. When the root stops reaching
+// a route set the file goes, instead of naming services nothing builds.
 func TestGenerateGraph_MixedRoutesCompileBesideTheLegacyMounts(t *testing.T) {
 	if testing.Short() {
 		t.Skip("graph assembly loads Go packages and the test builds the emitted package; runs in task test")
@@ -479,21 +484,30 @@ func TestGenerateGraph_MixedRoutesCompileBesideTheLegacyMounts(t *testing.T) {
 		{"connect v2", "connectrpc.com/connect/v2 v2.2.0", `connect "connectrpc.com/connect/v2"`, "RegisterV2(*connect.Server)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			handler := func(pkg string) string {
+				return "package " + pkg + "\n\nimport (\n\t\"net/http\"\n\n\t" + tc.imports + "\n)\n\ntype Deps struct{}\n\ntype Service struct{}\n\nfunc New(Deps) (*Service, error) { return &Service{}, nil }\n\nfunc (*Service) " + tc.register + " {}\n\nfunc (*Service) RegisterHTTP(*http.ServeMux, func(http.Handler) http.Handler) {}\n"
+			}
 			dir := writeAppFiles(t, map[string]string{
 				"go.mod":                    fmt.Sprintf("module example.com/test\n\ngo 1.27.3\n\nrequire (\n\tgithub.com/reliant-labs/forge v1.7.0\n\t%s\n)\n\nreplace github.com/reliant-labs/forge => %s\n", tc.require, filepath.ToSlash(forgeDir)),
 				"internal/config/config.go": "package config\n\ntype Config struct{}\n",
 				"internal/middleware/mw.go": "package middleware\n\nimport \"github.com/reliant-labs/forge/pkg/authn\"\n\nvar ClaimsFromContext = authn.ClaimsFromContext\n",
-				"gen/services/items/v1/itemsv1connect/items.go": "package itemsv1connect\n\nconst ItemsServiceName = \"items.v1.ItemsService\"\n",
-				"internal/handlers/items/service.go":            "package items\n\nimport (\n\t\"net/http\"\n\n\t" + tc.imports + "\n)\n\ntype Deps struct{}\n\ntype Service struct{}\n\nfunc New(Deps) (*Service, error) { return &Service{}, nil }\n\nfunc (*Service) " + tc.register + " {}\n\nfunc (*Service) RegisterHTTP(*http.ServeMux, func(http.Handler) http.Handler) {}\n",
-				"internal/app/compose.go":                       "package app\n\nimport \"example.com/test/internal/handlers/items\"\n\ntype Infra struct{}\n\ntype Components struct{ Items *items.Service }\n\nfunc NewComponents(*Infra) (*Components, error) { return &Components{}, nil }\n",
-				"internal/app/roots.go":                         "package app\n\nimport \"context\"\n\ntype ClockDeps struct{ Routes *UserRoutes }\n\ntype Clock struct{}\n\nfunc NewClock(ClockDeps) (*Clock, error) { return &Clock{}, nil }\n\nfunc (*Clock) Run(context.Context) error { return nil }\n\n// Tick runs the clock on the graph.\n//\n//forge:root tick command=tick adopt\ntype Tick struct{ Clock *Clock }\n",
+				"gen/services/items/v1/itemsv1connect/items.go":    "package itemsv1connect\n\nconst ItemsServiceName = \"items.v1.ItemsService\"\n",
+				"gen/services/report/v1/reportv1connect/report.go": "package reportv1connect\n\nconst ReportServiceName = \"report.v1.ReportService\"\n",
+				"internal/handlers/report/service.go":              handler("report"),
+				"internal/handlers/items/service.go":               handler("items"),
+				"internal/app/compose.go":                          "package app\n\nimport (\n\t\"example.com/test/internal/handlers/items\"\n\t\"example.com/test/internal/handlers/report\"\n)\n\ntype Infra struct{}\n\ntype Components struct {\n\tItems  *items.Service\n\tReport *report.Service\n}\n\nfunc NewComponents(*Infra) (*Components, error) { return &Components{}, nil }\n",
+				"internal/app/roots.go":                            "package app\n\nimport \"context\"\n\ntype ClockDeps struct{ Routes *UserRoutes }\n\ntype Clock struct{}\n\nfunc NewClock(ClockDeps) (*Clock, error) { return &Clock{}, nil }\n\nfunc (*Clock) Run(context.Context) error { return nil }\n\n// Tick runs the clock on the graph.\n//\n//forge:root tick command=tick adopt\ntype Tick struct{ Clock *Clock }\n",
 			})
 			gen := GenContext{ProjectDir: dir, ModulePath: "example.com/test", Checksums: &checksums.FileChecksums{}}
-			services := []ServiceDef{{Name: "ItemsService", Package: "items.v1", ModulePath: "example.com/test"}}
+			services := []ServiceDef{
+				{Name: "ItemsService", Package: "items.v1", ModulePath: "example.com/test"},
+				{Name: "ReportService", Package: "report.v1", ModulePath: "example.com/test", Audience: "daemon"},
+			}
 			if err := GenerateInventory(InventoryGenInput{GenContext: gen, Services: services}); err != nil {
 				t.Fatal(err)
 			}
-			if err := GenerateGraph(GraphGenInput{GenContext: gen, Services: services, Warnings: &strings.Builder{}, Mixed: true}); err != nil {
+			in := GraphGenInput{GenContext: gen, Services: services, Warnings: &strings.Builder{}, Mixed: true}
+			if err := GenerateGraph(in); err != nil {
 				t.Fatal(err)
 			}
 			mixed, err := os.ReadFile(filepath.Join(dir, "internal/app", MixedComposeFile))
@@ -502,6 +516,19 @@ func TestGenerateGraph_MixedRoutesCompileBesideTheLegacyMounts(t *testing.T) {
 			}
 			if !strings.Contains(string(mixed), "RouteOptions{}") {
 				t.Errorf("the root does not reach the route set, so its options type is untested:\n%s", mixed)
+			}
+			routesPath := filepath.Join(dir, "internal/app/routes_gen.go")
+			routes, err := os.ReadFile(routesPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(routes), "type UserRoutes struct") || !strings.Contains(string(routes), "itemsv1connect.") {
+				t.Errorf("routes_gen.go lacks the route set the root reaches:\n%s", routes)
+			}
+			for _, unreached := range []string{"type DaemonRoutes struct", "reportv1connect", "handlers/report"} {
+				if strings.Contains(string(routes), unreached) {
+					t.Errorf("routes_gen.go holds %q, which no adopted root reaches:\n%s", unreached, routes)
+				}
 			}
 			for _, name := range []string{"mounts_services_gen.go", "graph_gen.go", "routes_gen.go"} {
 				p := filepath.Join(dir, "internal/app", name)
@@ -517,6 +544,112 @@ func TestGenerateGraph_MixedRoutesCompileBesideTheLegacyMounts(t *testing.T) {
 			cmd.Dir = dir
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("build the mixed package: %v\n%s", err, out)
+			}
+
+			// A root declared but not adopted yet names the daemon route set:
+			// it is no part of the graph, and its code still compiles. The
+			// file is put back as generate wrote it: the imports pass above
+			// is this test's.
+			if err := os.WriteFile(routesPath, routes, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			laterPath := filepath.Join(dir, "internal/app/later.go")
+			if err := os.WriteFile(laterPath, []byte("package app\n\nimport \"context\"\n\ntype LaterDeps struct{ Routes *DaemonRoutes }\n\ntype Later struct{}\n\nfunc NewLater(LaterDeps) (*Later, error) { return &Later{}, nil }\n\nfunc (*Later) Run(context.Context) error { return nil }\n\n//forge:root later command=later\ntype LaterRoot struct{ Later *Later }\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := GenerateGraph(in); err != nil {
+				t.Fatal(err)
+			}
+			routes, err = os.ReadFile(routesPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"graph_gen.go", "routes_gen.go"} {
+				p := filepath.Join(dir, "internal/app", name)
+				clean, err := imports.Process(p, nil, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, clean, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd = exec.Command("go", "build", "-mod=mod", "./internal/app/")
+			cmd.Dir = dir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("a root not adopted yet names a route set routes_gen.go left out: %v\n%s", err, out)
+			}
+			if err := os.Remove(laterPath); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(routesPath, routes, 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			// The root stops reaching the route set: the methods left in
+			// graph_compose.go are named, and once they are deleted the file
+			// goes.
+			rootsPath := filepath.Join(dir, "internal/app/roots.go")
+			roots, err := os.ReadFile(rootsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(rootsPath, []byte(strings.Replace(string(roots), "struct{ Routes *UserRoutes }", "struct{}", 1)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			warnings := &strings.Builder{}
+			in.Warnings = warnings
+			if err := GenerateGraph(in); err != nil {
+				t.Fatal(err)
+			}
+			for _, stale := range []string{"newItems", "newUserRoutes"} {
+				if !strings.Contains(warnings.String(), stale+" constructs a node no adopted root reaches") {
+					t.Errorf("generate does not name the left-over %s:\n%s", stale, warnings)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, "internal/app", MixedComposeFile), []byte("package app\n\nfunc (g *Graph) newClock() (*Clock, error) { return NewClock(ClockDeps{}) }\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := GenerateGraph(in); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(routesPath); !os.IsNotExist(err) {
+				t.Errorf("routes_gen.go outlived the last root that serves: %v", err)
+			}
+
+			// A non-serving adopted root must not retire options used by owned
+			// code. Compile the raw template too: an options-only view has no
+			// methods to use slog or http imports.
+			writeAppFile(t, dir, "options.go", "package app\n\nvar routeOptions RouteOptions\n")
+			for _, use := range []string{"options only", "cross-file mount", "cross-file field"} {
+				if use == "cross-file mount" {
+					writeAppFile(t, dir, "mount.go", "package app\n\nvar mountReport = routeOptions.MountReport\n")
+				} else if use == "cross-file field" {
+					writeAppFile(t, dir, "mount.go", "package app\n\nvar reportOptions = routeOptions.Report\n")
+				}
+				for range 2 {
+					if err := GenerateGraph(in); err != nil {
+						t.Fatal(err)
+					}
+					routes, err := os.ReadFile(routesPath)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !strings.Contains(string(routes), "type RouteOptions struct") {
+						t.Fatalf("%s: missing options declaration:\n%s", use, routes)
+					}
+					if strings.Contains(string(routes), "type DaemonRoutes struct") || strings.Contains(string(routes), "type UserRoutes struct") {
+						t.Fatalf("%s retained an unused route set:\n%s", use, routes)
+					}
+					if use == "options only" && strings.Contains(string(routes), "MountReport") {
+						t.Fatalf("options-only reference retained an unused service:\n%s", routes)
+					}
+					cmd := exec.Command("go", "build", "-mod=mod", "./internal/app/")
+					cmd.Dir = dir
+					if out, err := cmd.CombinedOutput(); err != nil {
+						t.Fatalf("%s: build the mixed package: %v\n%s", use, err, out)
+					}
+				}
 			}
 		})
 	}

@@ -18,6 +18,7 @@
 #   protoc-gen-go protoc-gen-connect-go goimports
 #                    that forge's `tools install --force`, at the versions
 #                    go.mod resolves (GOBIN=BIN)
+#   web-runtime      npm ci at its lockfile pins, for the CLI runtime fixture
 # THE HOST'S (not pinned by forge): host_tools below, and for the test stage
 # a docker daemon that answers. A Reliant gate (RELIANT_GATE=1) has no docker
 # engine and counts those tests' skips itself, so docker, k3d, kubectl and
@@ -90,6 +91,9 @@ fi
 
 scripts/ci-tools.sh --only kcl,pre-commit,golangci-lint,buf,task,dlv,migrate "$bin" ||
   unproven "could not provision the pinned tools (scripts/ci-tools.sh above says why)"
+
+npm ci --prefix web-runtime --no-audit --no-fund ||
+  unproven "could not provision the pinned web-runtime dependencies (npm ci above says why)"
 
 tmp=$bin/.forge.$$
 if ! go build -ldflags "-X github.com/reliant-labs/forge/internal/buildinfo.DevForgeRoot=$PWD" -o "$tmp" ./cmd/forge; then

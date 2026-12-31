@@ -487,7 +487,11 @@ services:
             # exit ("failed to start supervisor"), leaving a healthy UI and
             # nothing listening on 4317/4318. Start it again, with the
             # environment the image gave the rest of the stack.
-            if ! pgrep -x opampsupervisor >/dev/null; then
+            # Matched by full path from the start of the command line, the
+            # entrypoint that seeds the schema first included: busybox's
+            # `pgrep -x` compares the whole path, so the bare name never
+            # matches and every pass starts a second supervisor.
+            if ! pgrep -f '^(/bin/sh )?(/otel-entrypoint.sh )?/usr/local/bin/opampsupervisor' >/dev/null; then
               echo "[forge] the ClickStack collector is not running; starting it again"
               xargs -0 -a /proc/$$(pgrep -f '^node ./node_modules/.bin/concurrently' | head -1)/environ \
                 sh -c 'exec env "$$@" /otel-entrypoint.sh /usr/local/bin/opampsupervisor' sh >/proc/1/fd/1 2>&1 &

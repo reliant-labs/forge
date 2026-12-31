@@ -191,7 +191,8 @@ unit × phase: `deploy/delivery-units`.
 
 After every deploy confirm the env runs what it claims: `forge env status
 <env>` — bound release, running digests, rollout, health, gates, ledger.
-Exit 2 + `ledger BEHIND` = pull first.
+Exit 2 + `ledger BEHIND` = pull first. A deploy or `--wait` that exits 2 naming
+a stopped app shipped to all the others: `deploy/lifecycle`.
 
 Two recoveries, both ordinary deploys through the same plan, confirmation and
 ledger:

@@ -56,8 +56,15 @@ func looksLikePII(v string) bool {
 	if strings.Contains(v, ":") && net.ParseIP(strings.Trim(v, "[]")) != nil {
 		return true
 	}
+	var in urlToken
 	for _, match := range piiEmailPattern.FindAllStringIndex(v, -1) {
-		if !isURLPathHandle(v, match[0]) {
+		if !strings.HasPrefix(v[match[0]:], "/@") {
+			return true
+		}
+		if match[0] >= in.end {
+			in = urlTokenAt(v, match[0])
+		}
+		if match[0] < in.pathStart || match[0] >= in.pathEnd {
 			return true
 		}
 	}
@@ -69,35 +76,39 @@ func looksLikePII(v string) bool {
 	return false
 }
 
-// Only a slash immediately before @ in an actual HTTP URL path denotes a
-// handle. A slash in an email local part, URL query or userinfo is not exempt.
-func isURLPathHandle(v string, start int) bool {
-	if !strings.HasPrefix(v[start:], "/@") {
-		return false
+// urlToken is a run of text without spaces: where it ends in the value, and
+// where the path of the HTTP URL it is lies. The path is empty for anything else.
+type urlToken struct{ end, pathStart, pathEnd int }
+
+// urlTokenAt reads the token around at. Only a slash immediately before @ in
+// an actual HTTP URL path denotes a handle; a slash in an email local part, URL
+// query or userinfo is not exempt. A token is parsed once however many handles it
+// has: once per handle took seconds on a long value.
+func urlTokenAt(v string, at int) urlToken {
+	start := strings.LastIndexFunc(v[:at], unicode.IsSpace) + 1
+	t := urlToken{end: len(v)}
+	if n := strings.IndexFunc(v[at:], unicode.IsSpace); n >= 0 {
+		t.end = at + n
 	}
-	tokenStart := strings.LastIndexFunc(v[:start], unicode.IsSpace) + 1
-	token := v[tokenStart:]
-	if end := strings.IndexFunc(token, unicode.IsSpace); end >= 0 {
-		token = token[:end]
-	}
+	token := v[start:t.end]
 	u, err := url.Parse(token)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
-		return false
+		return t
 	}
 	// Keep boundaries in the original token's byte coordinates: parsing and
 	// escaping can change the lengths of Unicode paths and escaped hosts.
 	authorityStart := len(u.Scheme) + len("://")
 	pathOffset := strings.IndexAny(token[authorityStart:], "/?#")
 	if pathOffset < 0 || token[authorityStart+pathOffset] != '/' {
-		return false
+		return t
 	}
 	pathStart := authorityStart + pathOffset
 	pathEnd := len(token)
 	if end := strings.IndexAny(token[pathStart:], "?#"); end >= 0 {
 		pathEnd = pathStart + end
 	}
-	offset := start - tokenStart
-	return offset >= pathStart && offset < pathEnd
+	t.pathStart, t.pathEnd = start+pathStart, start+pathEnd
+	return t
 }
 
 // piiWarned holds the property keys already warned about, so a caller that

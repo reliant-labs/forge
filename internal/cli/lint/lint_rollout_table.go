@@ -490,6 +490,9 @@ var newRules = []rolloutGroup{
 	// forge lint: a frontend that serves fixtures and can still reach a live
 	// service (fixtures_origins.go, forge#2725).
 	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "A fixture env that renders today may carry a live origin; warn for a release so each can blank it or allow it with a reason before it fails forge lint"}, Rules: []string{ruleFixturesLiveOrigin}},
+	// forge lint --graph judged nothing beside a legacy composition; it now
+	// judges the roots such a project adopted, under the rules above.
+	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "A project adopting roots one at a time was never judged by forge lint --graph; warn for a release so each can fix an audience or an unguarded optional component on the roots it already runs"}, Rules: []string{ruleGraphAdoptedRoots}},
 }
 
 // rolloutLinkFixture is a grace row linked into a test build of the forge

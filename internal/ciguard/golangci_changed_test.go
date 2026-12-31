@@ -273,9 +273,9 @@ func TestGolangciChangedPlan(t *testing.T) {
 // not: a set that does not type-check alone (an e2e file using what only an
 // integration file declares), two that do not together, a file the joined
 // build lacks, or a dependency the joined build compiles from other files (an
-// ignored error of the e2e build is no error in the joined one), unless they
-// differ in an unexported true/false constant alone. --quick keeps the
-// separate passes.
+// ignored error of the e2e build is no error in the joined one, or a private
+// constant changes an exported constant's value). --quick keeps the separate
+// passes.
 func TestGolangciChangedJoinsTaggedPasses(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs scripts/ci-golangci-changed.sh with real git, go list and go vet over throwaway modules; runs in task test")
@@ -340,9 +340,17 @@ func TestGolangciChangedJoinsTaggedPasses(t *testing.T) {
 		"a dependency differs in an unexported flag": {map[string]string{
 			"e_test.go": callsDep,
 			"i_test.go": "//go:build integration\n\npackage t\n",
-		}, false, []string{joined}, map[string]string{
+		}, false, []string{e2e, integration}, map[string]string{
 			"dep.go":         "package dep\n\nfunc Do() { _ = lane }\n",
 			"default.go":     "//go:build !integration\n\npackage dep\n\n// lane says which.\nconst lane = false\n",
+			"integration.go": "//go:build integration\n\npackage dep\n\nconst lane = true\n",
+		}},
+		"a dependency re-exports a private flag": {map[string]string{
+			"e_test.go": "//go:build e2e\n\npackage t\n\nimport \"example.com/m/dep\"\n\nfunc f() int { return 1 }\nfunc init() { v := f(); if !dep.Enabled { v = f() }; println(v) }\n",
+			"i_test.go": "//go:build integration\n\npackage t\n",
+		}, false, []string{e2e, integration}, map[string]string{
+			"dep.go":         "package dep\n\nconst Enabled = lane\n",
+			"default.go":     "//go:build !integration\n\npackage dep\n\nconst lane = false\n",
 			"integration.go": "//go:build integration\n\npackage dep\n\nconst lane = true\n",
 		}},
 	} {

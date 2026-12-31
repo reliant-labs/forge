@@ -80,6 +80,15 @@ func NewStoppedApp(name string, code StopReason, reason, lastError string) Stopp
 	return app
 }
 
+// StartCommand starts an app of env its owner stopped; "" for any other stop,
+// which that command does not undo.
+func (a StoppedApp) StartCommand(env string) string {
+	if a.Code != StopReasonOwner {
+		return ""
+	}
+	return "forge env start " + env + " --target " + a.Name
+}
+
 // AppsStoppedError ends a wait whose every app is either done or stopped, with
 // at least one stopped.
 type AppsStoppedError struct {
@@ -104,6 +113,9 @@ func (e *AppsStoppedError) Error() string {
 		fmt.Fprintf(&b, "\n  %s: %s", app.Name, app.Reason)
 		if app.Hint != "" {
 			fmt.Fprintf(&b, "\n    %s", app.Hint)
+		}
+		if start := app.StartCommand(e.Env); start != "" {
+			fmt.Fprintf(&b, "\n    start it with: %s", start)
 		}
 	}
 	return b.String()

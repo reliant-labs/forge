@@ -43,8 +43,13 @@ connect seam, and runs the hooks under Vitest with distinct observable local
 transports and a scoped override. It checks ownership and cache keys. It is
 not an invocation of the top-level `forge generate` command. That path is
 covered separately by `go test -tags=e2e ./internal/cli -run
-'^TestE2ENightlyImportedWorkspaceAdoptedVite$' -v` after provisioning the same
-local dependencies; it invokes the real `forge generate --no-cache` twice.
+'^TestE2ENightlyImportedWorkspaceAdoptedVite$' -v` after `npm ci --prefix
+web-runtime`. That fixture builds the app-owned imported descriptors with the
+lockfile-pinned Buf plugin, invokes `forge generate --no-cache` twice, and
+runs strict TypeScript against a consumer of the actual shared and imported
+hooks and the app-owned Connect seam. The nightly shard installs the same
+lockfile before running this fixture. This is a compile-time check; the
+separate runtime test verifies transport and cache behavior.
 The runtime test skips in short mode and unless opted in; when opted in it
 fails if dependencies are missing. No package installs or remote endpoints are
 used during the runtime test.

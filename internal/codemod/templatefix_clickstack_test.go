@@ -58,3 +58,24 @@ func TestRewriteClickStackBootstrapTimeoutIgnoresOtherServices(t *testing.T) {
 		t.Fatalf("no ClickStack needs no fix: out %q, next %q", out, next)
 	}
 }
+
+func TestTemplateFix_ClickStackSupervisorCheck(t *testing.T) {
+	t.Parallel()
+	const name = "clickstack-supervisor-check"
+	src, err := templates.ProjectTemplates().Get("docker-compose.yml.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	render := strings.Replace(string(src), "  clickstack:\n    image:", "  clickstack:\n    cpus: 2\n    image:", 1) + "\n# project customization\n"
+	old := oldify(t, render, clickStackSupervisorCheck, clickStackSupervisorCheckOld)
+	assertConverges(t, name, "docker-compose.yml", old, render)
+
+	// A check the project changed is named, never guessed at.
+	dir := t.TempDir()
+	edited := "services:\n  clickstack:\n    entrypoint: [sh, -c, \"pgrep -x opampsupervisor || restart\"]\n"
+	tfWrite(t, dir, "docker-compose.yml", edited)
+	rep := runFix(t, dir, name, true)
+	if rep.Changed() || len(rep.Next) != 1 || !strings.Contains(rep.Next[0], "/usr/local/bin/opampsupervisor") || tfRead(t, dir, "docker-compose.yml") != edited {
+		t.Fatalf("want the line to change by hand and no rewrite, got %+v", rep)
+	}
+}

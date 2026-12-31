@@ -340,6 +340,46 @@ func TestEnvReleasesShow_UnknownRefIsExit1(t *testing.T) {
 	}
 }
 
+// A check that determined nothing, over which a rollback was let in, is named
+// beside the gate verdict; the verdict itself stays as it was.
+func TestEnvReleases_AnUndeterminedRollbackIsNotJustPassed(t *testing.T) {
+	deps, promos := localDeps(t)
+	backend, err := deps.open(context.Background(), "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := backend.Source.(releasetimeline.Local).Ledger.(interface {
+		AppendGates(env, promotionID string, gates []release.Gate) error
+	})
+	if err := store.AppendGates("prod", promos[3].ID, []release.Gate{
+		{Name: "smoke", Status: release.GateStatusPassed},
+		{Name: "vuln_gate", Status: release.GateStatusSkipped, Summary: release.RollbackWouldRefusePrefix + "not scanned"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := runReleases(t, deps, "list", "prod", "--since", "30d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "passed (2), 1 check not determined"; !strings.Contains(list, want) {
+		t.Errorf("list lacks %q:\n%s", want, list)
+	}
+	show, err := runReleases(t, deps, "show", "prod", promos[3].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "gates (passed, 1 check not determined)"; !strings.Contains(show, want) {
+		t.Errorf("show lacks %q:\n%s", want, show)
+	}
+	raw, err := runReleases(t, deps, "list", "prod", "--since", "30d", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := decodeDoc(t, raw)["entries"].([]any)[0].(map[string]any)["gate_verdict"]; got != "passed" {
+		t.Errorf("gate_verdict = %v; --json keeps \"passed\"", got)
+	}
+}
+
 func TestEnvReleasesShow_HumanFormShowsGatesCommitsAndPRs(t *testing.T) {
 	deps, promos := localDeps(t)
 	out, err := runReleases(t, deps, "show", "prod", promos[1].ID)

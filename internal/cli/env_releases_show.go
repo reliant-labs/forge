@@ -455,7 +455,7 @@ func renderReleasesShow(w io.Writer, doc releasesShowDoc) {
 	}
 
 	if len(e.Gates) > 0 {
-		fmt.Fprintf(w, "\ngates (%s)\n", e.GateVerdict)
+		fmt.Fprintf(w, "\ngates (%s%s)\n", e.GateVerdict, undeterminedGates(e))
 		rows := make([][]string, 0, len(e.Gates))
 		for _, g := range e.Gates {
 			rows = append(rows, []string{g.Phase, g.Name, g.Status, g.Summary})

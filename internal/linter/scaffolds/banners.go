@@ -438,6 +438,7 @@ func isKnownTier2(rel, noTmpl string) bool {
 	// it's a method-body fragment, skip-listed above.
 	switch noTmpl {
 	case "unit_test.go",
+		"write_twice_test.go",
 		"handlers_crud_test.go",
 		"handlers_crud.go":
 		return true

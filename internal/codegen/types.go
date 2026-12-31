@@ -172,6 +172,10 @@ type Method struct {
 	NoSideEffects bool `json:",omitempty"`
 	// Idempotency retains protobuf's complete declaration for browse metadata.
 	Idempotency string `json:",omitempty"`
+	// Idempotent reports that the rpc declares a repeat is safe:
+	// `(forge.v1.method).idempotent`, or idempotency_level = IDEMPOTENT.
+	// False on descriptors written before forge recorded it.
+	Idempotent bool `json:",omitempty"`
 	// InputTypeFQ / OutputTypeFQ are the fully-qualified names of the
 	// request/response messages (e.g. "shop.v1.CreateOrderRequest",
 	// "google.protobuf.Empty"). They key into ServiceDef.Schemas for

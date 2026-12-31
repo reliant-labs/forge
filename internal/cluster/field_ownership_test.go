@@ -330,6 +330,31 @@ func TestPathPresentAndDeletePath(t *testing.T) {
 	}
 }
 
+// Removing a field takes along the maps it leaves empty, up to one that holds
+// something else, is a list element, or has an owner.
+func TestDeleteEmptiedParents(t *testing.T) {
+	for _, c := range []struct {
+		name, obj, owned, want string
+		path                   fieldpath.Path
+	}{
+		{"every empty map", `{"spec":{"a":1,"logging":{"level":{"default":"warn"}}}}`, `{}`, `{"spec":{"a":1}}`, mustPath(t, "spec", "logging", "level", "default")},
+		{"one that holds more", `{"spec":{"logging":{"b":1,"level":{"default":"warn"}}}}`, `{}`, `{"spec":{"logging":{"b":1}}}`, mustPath(t, "spec", "logging", "level", "default")},
+		{"an owned one", `{"spec":{"tmp":{"emptyDir":{"medium":""}}}}`, `{"f:spec":{"f:tmp":{"f:emptyDir":{}}}}`, `{"spec":{"tmp":{"emptyDir":{}}}}`, mustPath(t, "spec", "tmp", "emptyDir", "medium")},
+		{"a list element", `{"spec":{"volumes":[{"name":"tmp"}]}}`, `{}`, `{"spec":{"volumes":[{}]}}`, mustPath(t, "spec", "volumes", 0, "name")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var obj any
+			if err := json.Unmarshal([]byte(c.obj), &obj); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := json.Marshal(deleteEmptiedParents(deletePath(obj, c.path), c.path, setOf(t, c.owned)))
+			if string(got) != c.want {
+				t.Errorf("got %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
 func strPtr(s string) *string { return &s }
 
 // keyBy is an associative-list key element from plain name/value pairs, in

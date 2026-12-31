@@ -7,6 +7,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/pluginpb"
+
+	forgev1 "github.com/reliant-labs/forge/pkg/forgepb"
 )
 
 // `option idempotency_level = …;` reaches codegen.Method.NoSideEffects
@@ -41,6 +43,9 @@ func TestExtractService_RecordsNoSideEffects(t *testing.T) {
 			},
 		}},
 	}
+	declared := &descriptorpb.MethodOptions{}
+	proto.SetExtension(declared, forgev1.E_Method, &forgev1.MethodOptions{Idempotent: true})
+	file.Service[0].Method = append(file.Service[0].Method, method("Close", declared))
 	p, err := protogen.Options{}.New(&pluginpb.CodeGeneratorRequest{
 		FileToGenerate: []string{file.GetName()},
 		ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
@@ -51,10 +56,14 @@ func TestExtractService_RecordsNoSideEffects(t *testing.T) {
 	f := p.FilesByPath[file.GetName()]
 
 	want := map[string]bool{"Version": true, "SetFlag": false, "Explicit": false, "Ready": false}
-	levels := map[string]string{"Version": "NO_SIDE_EFFECTS", "SetFlag": "IDEMPOTENT", "Explicit": "IDEMPOTENCY_UNKNOWN", "Ready": "IDEMPOTENCY_UNKNOWN"}
+	levels := map[string]string{"Version": "NO_SIDE_EFFECTS", "SetFlag": "IDEMPOTENT", "Explicit": "IDEMPOTENCY_UNKNOWN", "Ready": "IDEMPOTENCY_UNKNOWN", "Close": "IDEMPOTENCY_UNKNOWN"}
+	idempotent := map[string]bool{"SetFlag": true, "Close": true}
 	for _, m := range extractService(f, f.Services[0]).Methods {
 		if m.Idempotency != levels[m.Name] {
 			t.Errorf("%s.Idempotency = %q, want %q", m.Name, m.Idempotency, levels[m.Name])
+		}
+		if m.Idempotent != idempotent[m.Name] {
+			t.Errorf("%s.Idempotent = %v, want %v", m.Name, m.Idempotent, idempotent[m.Name])
 		}
 		if m.NoSideEffects != want[m.Name] {
 			t.Errorf("%s.NoSideEffects = %v, want %v", m.Name, m.NoSideEffects, want[m.Name])

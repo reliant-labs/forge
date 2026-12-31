@@ -894,6 +894,29 @@ func keepChartOwnCRDs(rendered string) string {
 	return strings.Join(kept, docDelimiter)
 }
 
+// dropCRDsIn returns the documents of crds whose CRD, by name, is not in
+// manifests. The copy in manifests is the one that stays: applyCRDsThenRest
+// takes the CRDs out of that stream and applies them first all the same.
+func dropCRDsIn(crds, manifests string) string {
+	have := map[string]bool{}
+	for _, doc := range splitDocs(manifests) {
+		if m, ok := parseDoc(doc); ok && m.Kind == "CustomResourceDefinition" {
+			have[m.Metadata.Name] = true
+		}
+	}
+	if len(have) == 0 {
+		return crds
+	}
+	var kept []string
+	for _, doc := range splitDocs(crds) {
+		if m, ok := parseDoc(doc); ok && have[m.Metadata.Name] {
+			continue
+		}
+		kept = append(kept, doc)
+	}
+	return strings.Join(kept, docDelimiter)
+}
+
 // crdGroup extracts spec.group from a CustomResourceDefinition document
 // (e.g. `gateway.envoyproxy.io`, `gateway.networking.k8s.io`). Empty when
 // the doc has no readable group.

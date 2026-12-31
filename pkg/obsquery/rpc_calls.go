@@ -22,42 +22,73 @@ import (
 	"time"
 )
 
+// rpcCallsLookback is how far before the range RPCCallsSQL looks for what a
+// counter read when the range opened. Metrics are exported every minute.
+const rpcCallsLookback = "1 HOUR"
+
 // RPCCallsSQL counts the calls to every rpc of the proto services (fully
 // qualified, "todo.v1.TodoService") in the range, per service.name that served
 // them. Rows: service, procedure ("/todo.v1.TodoService/Get"), calls, last_call
-// (Unix seconds, 0 when calls is 0).
+// (Unix seconds, 0 when calls is 0), unsettled.
 //
-// It differences a cumulative series as slo.go does, except for a series'
-// first point: one that appears more than ten export intervals into the range
-// did not exist when the range opened, whatever its StartTimeUnix says (the
-// SDK stamps the process's start), so its value is counted. A counter resuming
-// after a gap that long is over-counted, which errs on the side of a caller.
+// It differences a cumulative series as slo.go does, from the last point
+// before the range. A series without one either did not exist when the range
+// opened, and its first value is calls in the range, or was not exported then,
+// and its first value may be older calls. It did not exist when its start time
+// is inside the range, when it appears more than ten export intervals into it,
+// or when its process was exporting before the range and not this series: the
+// SDK stamps every series with the process's start, so an old start time says
+// nothing. Otherwise the first value is not counted, and unsettled counts the
+// series it was left out of: calls 0 with unsettled above 0 is not "no calls".
+//
+// A process that started after the previous point is a reset even when its
+// counter is back at the same value. Whatever is over-counted (a counter
+// resuming after a gap, a call seconds before the range) errs on the side of a
+// caller.
 func RPCCallsSQL(rpcServices []string) (string, error) {
 	if len(rpcServices) == 0 {
 		return "", invalid("an rpc call count needs at least one proto service")
 	}
-	return `WITH series AS (
+	return `WITH exporting AS (
+    SELECT DISTINCT cityHash64(ServiceName, toString(ResourceAttributes)) AS process
+    FROM otel_metrics_sum
+    WHERE MetricName IN ('rpc.server.calls', 'go.goroutine.count')
+      AND TimeUnix >= {from:DateTime64(9)} - INTERVAL ` + rpcCallsLookback + ` AND TimeUnix < {from:DateTime64(9)}
+      AND ` + sloEnvScope + `
+), series AS (
     SELECT ServiceName AS service, Attributes['procedure'] AS procedure,
+           cityHash64(ServiceName, toString(ResourceAttributes)) AS process,
            arraySort(x -> x.1, groupArray((TimeUnix, Value, StartTimeUnix))) AS pts,
            any(AggregationTemporality) AS temporality
     FROM otel_metrics_sum
     WHERE MetricName = 'rpc.server.calls'
       AND splitByChar('/', Attributes['procedure'])[2] IN ` + sqlStrings(rpcServices) + `
-      AND TimeUnix >= {from:DateTime64(9)} AND TimeUnix <= {to:DateTime64(9)}
+      AND TimeUnix >= {from:DateTime64(9)} - INTERVAL ` + rpcCallsLookback + ` AND TimeUnix <= {to:DateTime64(9)}
       AND ` + sloEnvScope + `
     GROUP BY ServiceName, ResourceAttributes, Attributes
+    HAVING max(TimeUnix) >= {from:DateTime64(9)}
+), judged AS (
+    SELECT service, procedure, pts, temporality,
+           pts[1].1 > addMinutes({from:DateTime64(9)}, 10)
+               OR (pts[1].3 > {from:DateTime64(9)} AND pts[1].3 <= pts[1].1)
+               OR process IN (SELECT process FROM exporting) AS born,
+           arrayMap(p -> p.2, pts) AS vs
+    FROM series
 ), steps AS (
     SELECT service, procedure,
            arrayMap(p -> toFloat64(toUnixTimestamp(p.1)), pts) AS ts,
-           arrayMap(p -> p.2, pts) AS vs,
-           if(temporality = 1, vs, arrayMap((v, d, i) -> multiIf(
-               i > 1, if(d < 0, v, d),
-               pts[1].1 > addMinutes({from:DateTime64(9)}, 10) OR (pts[1].3 > {from:DateTime64(9)} AND pts[1].3 <= pts[1].1), v,
-               0.), vs, arrayDifference(vs), arrayEnumerate(vs))) AS inc
-    FROM series
+           arrayMap((p, v, d, i) -> multiIf(
+               p.1 < {from:DateTime64(9)}, 0.,
+               temporality = 1, v,
+               i > 1, if(d < 0 OR p.3 > pts[i - 1].1, v, d),
+               born, v,
+               0.), pts, vs, arrayDifference(vs), arrayEnumerate(vs)) AS inc,
+           temporality != 1 AND pts[1].1 >= {from:DateTime64(9)} AND NOT born AND vs[1] > 0 AS left_out
+    FROM judged
 )
 SELECT service, procedure, sum(arraySum(inc)) AS calls,
-       max(arrayMax(arrayMap((t, n) -> if(n > 0, t, 0.), ts, inc))) AS last_call
+       max(arrayMax(arrayMap((t, n) -> if(n > 0, t, 0.), ts, inc))) AS last_call,
+       toFloat64(sum(left_out)) AS unsettled
 FROM steps
 GROUP BY service, procedure
 ORDER BY calls DESC, service, procedure`, nil
@@ -69,6 +100,10 @@ type RPCCalls struct {
 	Calls              float64
 	// LastCall is when the count last grew; zero when Calls is 0.
 	LastCall time.Time
+	// Unsettled is how many counters already stood above zero when they were
+	// first seen, minutes into the range, with nothing to say whether those
+	// calls were made in it. They are not in Calls.
+	Unsettled float64
 }
 
 // ParseRPCCalls reads RPCCallsSQL's rows.
@@ -78,7 +113,7 @@ func ParseRPCCalls(rows Rows) ([]RPCCalls, error) {
 	for rows.Next() {
 		var c RPCCalls
 		var last float64
-		if err := rows.Scan(&c.Service, &c.Procedure, &c.Calls, &last); err != nil {
+		if err := rows.Scan(&c.Service, &c.Procedure, &c.Calls, &last, &c.Unsettled); err != nil {
 			return nil, err
 		}
 		c.LastCall = unixSeconds(last)

@@ -720,3 +720,52 @@ func TestReleaseHealth(t *testing.T) {
 		t.Error("an Unimplemented control plane must surface as an error the caller can soften")
 	}
 }
+
+// The date is the env's first deploy only when the ledger holds its whole
+// history and that began with a deploy.
+func TestCloud_FirstDeploy(t *testing.T) {
+	first := time.Date(2026, 10, 1, 12, 30, 0, 0, time.UTC)
+	page := func(rows ...map[string]any) func(map[string]any) (any, error) {
+		return func(map[string]any) (any, error) { return map[string]any{"promotions": rows}, nil }
+	}
+	row := func(at string, kv ...any) map[string]any {
+		m := map[string]any{"id": "p1", "createdAt": at}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i].(string)] = kv[i+1]
+		}
+		return m
+	}
+	for name, c := range map[string]struct {
+		promotions func(map[string]any) (any, error) // nil: cloudFake's two pages
+		env        string
+		after      time.Time
+		want       time.Time
+		fails      bool
+	}{
+		"the oldest row, a page back":          {after: first.Add(-time.Hour), want: first},
+		"deployed before":                      {after: first},
+		"an env with no deploy":                {promotions: page(), after: first},
+		"an env the control plane has not got": {env: "nope", after: first},
+		"the oldest was only recorded":         {promotions: page(row("2026-10-01T12:30:00Z", "recordOnly", true)), after: first.Add(-time.Hour)},
+		"the oldest was imported":              {promotions: page(row("2026-10-01T12:30:00Z", "importedFrom", "git")), after: first.Add(-time.Hour)},
+		"more rows than are read": {promotions: func(map[string]any) (any, error) {
+			return map[string]any{"promotions": []map[string]any{}, "nextBeforePromotionId": "p0"}, nil
+		}, after: first},
+		"unreadable": {promotions: func(map[string]any) (any, error) { return nil, errors.New("denied") }, after: first, fails: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cp := cloudFake()
+			if c.promotions != nil {
+				cp.respond[procListPromotions] = c.promotions
+			}
+			env := c.env
+			if env == "" {
+				env = "prod"
+			}
+			got, err := NewCloud(cp, "app").FirstDeploy(context.Background(), env, c.after)
+			if !got.Equal(c.want) || (err != nil) != c.fails {
+				t.Errorf("first deploy = %v (%v), want %v", got, err, c.want)
+			}
+		})
+	}
+}

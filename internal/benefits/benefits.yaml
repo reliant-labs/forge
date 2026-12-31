@@ -2007,7 +2007,7 @@ benefits:
     use: >-
       Mark the RPC `option deprecated = true;`, move its callers, watch its
       calls reach zero, then remove it. A new project with a hosted env that
-      runs a Go binary gets the check in `proto-breaking.yml`; set the
+      serves its RPCs gets the check in `proto-breaking.yml`; set the
       `FORGE_OBS_TOKEN` secret to turn it on.
     evidence:
       - command: obs removed-rpcs

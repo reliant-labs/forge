@@ -1839,7 +1839,7 @@ _Enforced · Forge, on any infrastructure_
 
 _Enforced · Forge, on any infrastructure_
 
-**Use:** Mark the RPC `option deprecated = true;`, move its callers, watch its calls reach zero, then remove it. A new project with a hosted env that runs a Go binary gets the check in `proto-breaking.yml`; set the `FORGE_OBS_TOKEN` secret to turn it on.
+**Use:** Mark the RPC `option deprecated = true;`, move its callers, watch its calls reach zero, then remove it. A new project with a hosted env that serves its RPCs gets the check in `proto-breaking.yml`; set the `FORGE_OBS_TOKEN` secret to turn it on.
 
 **Evidence:**
 

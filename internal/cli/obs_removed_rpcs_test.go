@@ -25,7 +25,7 @@ const (
 
 func rrOp(name string) opindex.Op {
 	svc, method, _ := strings.Cut(name, "/")
-	return opindex.Op{Name: name, Kind: opindex.KindRPC, RPCService: svc, RPCMethod: method, ProtoFile: "proto/todo/v1/todo.proto", ProtoLine: 9,
+	return opindex.Op{Name: name, Kind: opindex.KindRPC, Package: "internal/handlers/todo", RPCService: svc, RPCMethod: method, ProtoFile: "proto/todo/v1/todo.proto", ProtoLine: 9,
 		File: "internal/handlers/todo/rpc.go", Line: 3}
 }
 
@@ -39,7 +39,7 @@ func rrDiff() opindex.RPCDiff {
 func rrUnix(t time.Time) any { return jn(fmt.Sprint(t.Unix())) }
 
 // rrTelemetry answers the three statements: calls per procedure (0 is a
-// series that did not grow), the api's metrics for the last covered, and the
+// series that did not grow, "?" one whose calls are unsettled), the api's metrics for the last covered, and the
 // callers.
 func rrTelemetry(calls map[string]string, covered time.Duration, callers ...[]any) *scriptedRunner {
 	var rows [][]any
@@ -49,7 +49,11 @@ func rrTelemetry(calls map[string]string, covered time.Duration, callers ...[]an
 			if n == "0" {
 				last = jn("0")
 			}
-			rows = append(rows, []any{"api", "/" + name, jn(n), last})
+			unsettled := jn("0")
+			if n == "?" {
+				n, last, unsettled = "0", jn("0"), jn("1")
+			}
+			rows = append(rows, []any{"api", "/" + name, jn(n), last, unsettled})
 		}
 	}
 	return &scriptedRunner{answers: []scriptedAnswer{
@@ -114,6 +118,16 @@ func TestObsRemovedRPCsVerdicts(t *testing.T) {
 		[]any{"worker", jn("3"), jn("0"), rrUnix(obsNow.Add(-full)), rrUnix(obsNow)}) // serves no rpc
 	noMetrics := &scriptedRunner{}
 	nobodyCalledTheService := rrTelemetry(nil, full)
+	hosts := func(hs ...obsbackend.RPCHost) func(*obsbackend.Facts) {
+		return func(f *obsbackend.Facts) { f.RPCHosts = hs }
+	}
+	api, reporting := obsbackend.RPCHost{Service: "api", Main: "cmd/api"}, obsbackend.RPCHost{Service: "reporting", Main: "cmd/reporting"}
+	// beside adds reporting's metrics for the last covered to tel.
+	beside := func(tel *scriptedRunner, covered time.Duration, samples string) *scriptedRunner {
+		tel.answers[1].res.Rows = append(tel.answers[1].res.Rows,
+			[]any{"reporting", jn(fmt.Sprint(covered.Hours())), jn(samples), rrUnix(obsNow.Add(-covered)), rrUnix(obsNow)})
+		return tel
+	}
 
 	for _, c := range []struct {
 		name            string
@@ -130,7 +144,21 @@ func TestObsRemovedRPCsVerdicts(t *testing.T) {
 		{"no calls, a service without rpcs has gaps", diff, brLocal(quietSibling), nil, 0, "pass", "no_calls"},
 		{"no calls to the whole service", diff, brLocal(nobodyCalledTheService), nil, 0, "pass", "no_calls"},
 		{"no calls to the service, an uninstrumented workload", diff,
-			rrFacts(func(f *obsbackend.Facts) { f.SelfInstrumented = []string{"legacy"} }, nobodyCalledTheService), nil, 2, "cannot_tell", "server_unknown"},
+			rrFacts(func(f *obsbackend.Facts) { f.RPCHosts = []obsbackend.RPCHost{{Service: "api"}, {Service: "legacy"}} }, nobodyCalledTheService), nil, 2, "cannot_tell", "server_unknown"},
+		{"no calls to the service, silent workloads that cannot serve it", diff,
+			rrFacts(func(f *obsbackend.Facts) {
+				f.RPCHosts = []obsbackend.RPCHost{{Service: "api"}, {Service: "registry", Image: "docker.io/library/registry"}, {Service: "console", Foreign: true}}
+			}, nobodyCalledTheService), nil, 0, "pass", "no_calls"},
+		// The api serves the proto service and covers the window; another
+		// binary that could serve it says nothing.
+		{"a silent server beside a known one", diff, rrFacts(hosts(api, reporting), rrTelemetry(none, full)), nil, 2, "cannot_tell", "server_unknown"},
+		{"a silent server, nobody called the service", diff, rrFacts(hosts(api, reporting), nobodyCalledTheService), nil, 2, "cannot_tell", "server_unknown"},
+		{"a second server that covers it, never called", diff, rrFacts(hosts(api, reporting), beside(rrTelemetry(none, full), full, "0")), nil, 0, "pass", "no_calls"},
+		{"a second server heard of for two days", diff, rrFacts(hosts(api, reporting), beside(rrTelemetry(none, full), 48*time.Hour, "3")), nil, 2, "cannot_tell", "window_not_covered"},
+		{"only another repository's server records calls", diff, rrFacts(hosts(obsbackend.RPCHost{Service: "api", Repo: "github.com/other/thing"}, reporting),
+			beside(rrTelemetry(nil, full), full, "0")), nil, 2, "cannot_tell", "no_rpc_metrics"},
+		{"a counter that may have grown before the window", diff, brLocal(rrTelemetry(map[string]string{rrDelete: "?"}, full)), nil, 2, "cannot_tell", "calls_unsettled"},
+		{"unsettled, and one call since", diff, brLocal(rrTelemetry(map[string]string{rrDelete: "1", rrOld: "?"}, full)), nil, 1, "fail", "still_called"},
 		{"window not covered", diff, brLocal(rrTelemetry(none, 5*24*time.Hour)), nil, 2, "cannot_tell", "window_not_covered"},
 		{"a gap in the window", diff, brLocal(gap), nil, 2, "cannot_tell", "window_not_covered"},
 		{"a shorter window that is covered", diff, brLocal(rrTelemetry(none, 5*24*time.Hour)), []string{"--since", "5d"}, 0, "pass", "no_calls"},
@@ -259,6 +287,94 @@ func TestObsRemovedRPCsDocument(t *testing.T) {
 		rrOld, "ready to remove", "option deprecated = true;", "--override-removed-rpcs", "FAIL (still_called)", "the last 14d"} {
 		if !strings.Contains(text, w) {
 			t.Errorf("text lacks %q:\n%s", w, text)
+		}
+	}
+}
+
+// The reason names every silent service, in a sentence that agrees with them.
+func TestObsRemovedRPCsSilentServices(t *testing.T) {
+	for want, silent := range map[string][]string{
+		": legacy could serve todo.v1.TodoService but exports no metrics":           {"legacy"},
+		": legacy and old could serve todo.v1.TodoService but export no metrics":    {"legacy", "old"},
+		": a, legacy and old could serve todo.v1.TodoService but export no metrics": {"a", "legacy", "old"},
+	} {
+		facts := func(f *obsbackend.Facts) {
+			for _, s := range silent {
+				f.RPCHosts = append(f.RPCHosts, obsbackend.RPCHost{Service: s})
+			}
+		}
+		out, _ := rrRun(t, func() (opindex.RPCDiff, error) { return rrDiff(), nil }, rrFacts(facts, rrTelemetry(nil, 14*24*time.Hour)), "dev")
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// An env the control plane first deployed inside the window is judged from
+// that deploy. Metrics that merely start late prove nothing: without the
+// ledger's date, or when they start after it, it stays "cannot tell".
+func TestObsRemovedRPCsYoungEnv(t *testing.T) {
+	const day = 24 * time.Hour
+	none := map[string]string{rrDelete: "0", rrOld: "0"}
+	hosted := []obsbackend.RPCHost{{Service: "api", Hosted: true}, {Service: "registry", Image: "docker.io/library/registry"}}
+	for _, c := range []struct {
+		name     string
+		hosts    []obsbackend.RPCHost
+		covered  time.Duration
+		deployed time.Duration // before now; 0: the ledger does not say
+		err      error
+		calls    map[string]string
+		exit     int
+		reason   string
+		want     string // in the text
+	}{
+		{"covered since the first deploy", hosted, 5 * day, 5*day + time.Hour, nil, none, 0, "no_calls", "calls over the last 5d, since the env was first deployed (2026-10-17T11:00:00Z)"},
+		{"covered since the first deploy, one call", hosted, 5 * day, 5*day + time.Hour, nil, map[string]string{rrDelete: "1"}, 1, "still_called", "FAIL (still_called)"},
+		{"metrics start two days after it", hosted, 5 * day, 7 * day, nil, none, 2, "window_not_covered", "2d into the time since the env was first deployed"},
+		{"the ledger does not say", hosted, 5 * day, 0, nil, none, 2, "window_not_covered", "9d into the window"},
+		{"the ledger cannot be read", hosted, 5 * day, 0, errors.New("permission_denied"), none, 2, "window_not_covered", "warning: when the env was first deployed is unknown: permission_denied"},
+		{"a server something else runs", []obsbackend.RPCHost{{Service: "api"}}, 5 * day, 5 * day, nil, none, 2, "window_not_covered", "9d into the window"},
+		{"an hour old, no metrics yet", hosted, 0, time.Hour, nil, none, 2, "window_not_covered", "since the env was first deployed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			deps := rrFacts(func(f *obsbackend.Facts) { f.RPCHosts = c.hosts }, rrTelemetry(c.calls, c.covered))
+			deps.FirstDeploy = func(_ context.Context, env string, after time.Time) (time.Time, error) {
+				if env != "dev" || !after.Equal(obsNow.Add(-14*day)) {
+					t.Errorf("asked for %s after %s", env, after)
+				}
+				if c.deployed == 0 {
+					return time.Time{}, c.err
+				}
+				return obsNow.Add(-c.deployed), c.err
+			}
+			diff := func() (opindex.RPCDiff, error) { return rrDiff(), nil }
+			out, err := rrRun(t, diff, deps, "dev", "--json")
+			doc := decode(t, out)
+			if exitcode.Of(err) != c.exit || doc["reason_code"] != c.reason {
+				t.Errorf("exit %d reason_code %v, want %d %s\n%s", exitcode.Of(err), doc["reason_code"], c.exit, c.reason, out)
+			}
+			if text, _ := rrRun(t, diff, deps, "dev"); !strings.Contains(text, c.want) {
+				t.Errorf("text lacks %q:\n%s", c.want, text)
+			}
+		})
+	}
+}
+
+// A deprecated rpc is ready to remove by the same evidence.
+func TestObsRemovedRPCsDeprecated(t *testing.T) {
+	const full = 14 * 24 * time.Hour
+	silent := func(f *obsbackend.Facts) { f.RPCHosts = []obsbackend.RPCHost{{Service: "api"}, {Service: "reporting"}} }
+	diff := func() (opindex.RPCDiff, error) {
+		return opindex.RPCDiff{Deprecated: []opindex.Op{rrOp(rrOld)}}, nil
+	}
+	for want, deps := range map[string]obsDeps{
+		"ready to remove": brLocal(rrTelemetry(map[string]string{rrOld: "0"}, full)),
+		"still called":    rrFacts(silent, rrTelemetry(map[string]string{rrOld: "1"}, full)),
+		"cannot tell":     rrFacts(silent, rrTelemetry(map[string]string{rrOld: "0"}, full)),
+		"cannot tell ":    brLocal(rrTelemetry(map[string]string{rrOld: "?"}, full)),
+	} {
+		if out, err := rrRun(t, diff, deps, "dev"); err != nil || !strings.Contains(out, strings.TrimSpace(want)) {
+			t.Errorf("want %q (%v):\n%s", want, err, out)
 		}
 	}
 }

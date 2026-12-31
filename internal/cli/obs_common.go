@@ -53,6 +53,9 @@ type obsDeps struct {
 	InstanceRecords instanceRecords
 	// Release looks up the release live in env at a moment.
 	Release func(ctx context.Context, env string, at time.Time) (*liveRelease, error)
+	// FirstDeploy is when the control plane first deployed env, zero when that
+	// was by after or is not known. nil never knows.
+	FirstDeploy func(ctx context.Context, env string, after time.Time) (time.Time, error)
 	// ReleaseModels reads the models a release of env records (forge.Model).
 	// nil skips them (the hosted MCP tools have no ledger to read).
 	ReleaseModels func(ctx context.Context, env, version string) ([]release.ModelRecord, error)
@@ -134,6 +137,7 @@ func defaultObsDeps(cmd *cobra.Command) obsDeps {
 		HostedDev:       openObsHostedDev,
 		InstanceRecords: machineInstanceRecords,
 		Release:         liveReleaseAt,
+		FirstDeploy:     firstDeployOf,
 		ReleaseModels:   releaseModelsOf,
 		Serving:         checkServing,
 		Now:             time.Now,
@@ -169,6 +173,8 @@ func overrideObsDeps(d *obsDeps, o *obsDeps) {
 	// nil: it reads this checkout's ledger and the network, so a test that
 	// does not state one runs none.
 	d.Serving = o.Serving
+	// As Serving: it asks the env's control plane.
+	d.FirstDeploy = o.FirstDeploy
 	if o.HostedDev != nil {
 		d.HostedDev = o.HostedDev
 	}

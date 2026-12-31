@@ -73,8 +73,10 @@ forge obs removed-rpcs prod   # 0 nothing calls it, 1 still called (by whom), 2 
 
 Run it with the removal in your working tree or on your branch. It also lists
 every rpc marked `option deprecated = true;` with its remaining calls, so while
-one is deprecated you can watch them reach zero. Exit 2 is not a pass: the env's
-metrics do not reach back over the window (default 14d) or could not be read.
+one is deprecated you can watch them reach zero. Exit 2 is not a pass: some
+workload that could serve the rpc has no metrics for all of the window (default
+14d), or they could not be read.
+A hosted env first deployed inside the window is judged from that deploy.
 A caller that runs less often than the window (a quarterly job) is not seen.
 Verdicts, reasons and limits: `observability/query/ops`.
 
@@ -222,7 +224,7 @@ jobs:
 The workflow is generated when `forge.yaml` has `ci.lint.buf_breaking: true` (the default) AND the project has at least one service. Pushes to main itself are exempt — main is the baseline against which PRs are compared.
 
 **The `removed-rpcs` job.** From forge v1.64.0 the workflow scaffolded for a
-project with a hosted env that runs a Go binary has a second job. It runs
+project with a hosted env that serves its RPCs has a second job. It runs
 `forge obs removed-rpcs <env> --base origin/<base> --head HEAD` against the last
 such env in promotion order, and fails when a removed rpc is still called and
 when the env cannot tell. It needs the repository secret `FORGE_OBS_TOKEN`

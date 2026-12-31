@@ -110,10 +110,10 @@ missing ones over `--since` (default 14d, at most 30d).
 
 | Exit | `verdict` | Means |
 |---|---|---|
-| 0 | `pass` | no rpc removed (`nothing_removed`), or none called and the metrics cover the window (`no_calls`) |
+| 0 | `pass` | no rpc removed (`nothing_removed`), or none called and the metrics of every workload that could serve it cover the window (`no_calls`) |
 | 0 | `overridden` | `--override-removed-rpcs "<reason>"` admitted a 1 or a 2; `override` records the reason and who gave it |
 | 1 | `fail` | `still_called`: one call in the window is enough |
-| 2 | `cannot_tell` | `window_not_covered`, `no_rpc_metrics`, `server_unknown`, `query_failed`, `backend_unavailable`. Never read it as a pass |
+| 2 | `cannot_tell` | `window_not_covered`, `server_unknown`, `calls_unsettled`, `no_rpc_metrics`, `query_failed`, `backend_unavailable`. Never read it as a pass |
 
 `change` says how it went: `rpc_removed`, `rpc_renamed` (`renamed_to` is a
 guess from the types and position; the old name's callers break all the same),
@@ -126,6 +126,18 @@ that nothing calls an rpc. `callers` and `client_releases` do come from spans of
 the last 7 days: estimates, and an empty list does not mean nobody. `deprecated`
 lists every rpc marked `option deprecated = true;` with its calls, so you can
 watch one reach zero before removing it.
+
+"No calls" passes only when every workload that could serve the rpc exported
+metrics through the whole window. That is every service, worker and operator the
+env declares, except an image that cannot hold this module's handlers (a
+third-party image, a frontend, another Go module, language or repository) and a
+`GoBuild` whose code does not import the handler when another one's does. A
+silent one gives `server_unknown`; one that started inside the window gives
+`window_not_covered`, so a workload added last week holds the answer back until
+`--since` fits it. `calls_unsettled`: the rpc's counter was already above zero
+when first seen, minutes into the window, and nothing dates those calls. An env
+the control plane runs, first deployed inside the window, is judged from that
+deploy (`first_deploy`).
 
 Not checked: fields, messages and enum values (`buf breaking`), HTTP routes that
 are not rpcs, protos outside `proto/`. A handler is a `*Service` method in

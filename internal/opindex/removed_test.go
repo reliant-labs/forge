@@ -192,3 +192,35 @@ func TestDiffRPCsInASubdirectory(t *testing.T) {
 		t.Errorf("removed = %q", got)
 	}
 }
+
+// A binary's reach is every package it is built from, tests aside; one that
+// cannot be followed is left out, never answered in part.
+func TestImportReachGit(t *testing.T) {
+	testkit.Slow(t, "execs git")
+	r := newDiffRepo(t)
+	r.write(map[string]string{
+		"cmd/api/main.go":                 "package main\n\nimport _ \"example.com/shop/internal/app\"\n",
+		"cmd/api/main_test.go":            "package main\n\nimport _ \"example.com/shop/internal/handlers/bill\"\n",
+		"cmd/tool/main.go":                "package main\n\nimport _ \"fmt\"\n",
+		"cmd/broken/main.go":              "package main\n\nimport _ \"example.com/shop/internal/broken\"\n",
+		"cmd/dangling/main.go":            "package main\n\nimport _ \"example.com/shop/gen/none\"\n",
+		"internal/app/app.go":             "package app\n",
+		"internal/app/app_linux.go":       "//go:build linux\n\npackage app\n\nimport _ \"example.com/shop/internal/handlers/item\"\n",
+		"internal/broken/broken.go":       "package\n",
+		"internal/handlers/item/item.go":  "package item\n",
+		"internal/handlers/bill/other.go": "package bill\n",
+	})
+	base := r.commit("base")
+	r.write(map[string]string{"internal/app/app_linux.go": "package app\n"}) // the change unmounts it
+	got, err := ImportReach(context.Background(), r.dir, base, "example.com/shop", []string{"cmd/api", "cmd/tool", "cmd/broken", "cmd/dangling", "cmd/none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[string]bool{
+		"cmd/api":  {"cmd/api": true, "internal/app": true, "internal/handlers/item": true},
+		"cmd/tool": {"cmd/tool": true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("reach = %v\nwant    %v", got, want)
+	}
+}

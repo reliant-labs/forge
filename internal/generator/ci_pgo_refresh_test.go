@@ -59,9 +59,9 @@ func TestPGORefresh_OnlyWhereAHostedEnvBuildsAGoBinary(t *testing.T) {
 	}
 }
 
-// proto-breaking.yml asks the same env whether a removed rpc is still called:
-// a hosted env with no Go binary (a static site) serves no rpc, so asking it
-// would answer "cannot tell" for every removal.
+// proto-breaking.yml asks the last hosted env that serves the project's rpcs
+// whether a removed one is still called. PGO has no say in it: turning it off
+// takes pgo-refresh.yml away and leaves the check.
 func TestProtoBreaking_AsksTheEnvThatServesRPCs(t *testing.T) {
 	root := t.TempDir()
 	writeEnvMain(t, root, "dev", "staging", "prod")
@@ -72,8 +72,10 @@ func TestProtoBreaking_AsksTheEnvThatServesRPCs(t *testing.T) {
 		want string
 	}{
 		"no hosted env":                        {CIInputs{}, ""},
-		"hosted, no Go binary":                 {CIInputs{HostedEnvs: []string{"prod"}}, ""},
-		"both build one: the last in the path": {CIInputs{HostedEnvs: []string{"prod", "staging"}, PGOEnvs: []string{"prod", "staging"}}, "prod"},
+		"hosted, serves no rpc":            {CIInputs{HostedEnvs: []string{"prod"}}, ""},
+		"both serve: the last in the path": {CIInputs{HostedEnvs: []string{"prod", "staging"}, RPCEnvs: []string{"prod", "staging"}}, "prod"},
+		"PGO only in staging":              {CIInputs{HostedEnvs: []string{"prod", "staging"}, RPCEnvs: []string{"prod", "staging"}, PGOEnvs: []string{"staging"}}, "prod"},
+		"PGO off everywhere":               {CIInputs{HostedEnvs: []string{"prod"}, RPCEnvs: []string{"prod"}}, "prod"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			data, ok := ciFile(CIWorkflowsFor(root, cfg, tc.in), ".github/workflows/proto-breaking.yml").(templates.CIWorkflowData)

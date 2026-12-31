@@ -476,7 +476,8 @@ type CIWorkflowData struct {
 
 	// RPCCallsEnv is the env whose traffic says whether a removed rpc is
 	// still called (proto-breaking.yml's removed-rpcs job): the last hosted
-	// env in promotion order that runs a Go binary. "" renders no such job.
+	// env in promotion order that runs a service which could serve the
+	// project's rpcs. "" renders no such job.
 	RPCCallsEnv string
 
 	// GolangciLintVersion is the golangci-lint release the lint job pins.

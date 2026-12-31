@@ -43,7 +43,7 @@ const removedRPCsNotChecked = "removed or renumbered fields, messages and enum v
 var obsRemovedRPCsSchema = obsout.Schema{
 	Name: schemaObsRemovedRPCs,
 	Fields: []string{
-		"base", "base_ref", "head", "head_ref",
+		"base", "base_ref", "head", "head_ref", "first_deploy",
 		"verdict", "reason_code",
 		"override", "override.reason", "override.by",
 		"removed", "removed.name", "removed.change", "removed.renamed_to", "removed.proto_file", "removed.proto_line",
@@ -81,12 +81,16 @@ const (
 	rrReasonQueryFailed        = brReasonQueryFailed
 	// rrReasonNoRPCMetrics: no service of the env recorded rpc.server.calls.
 	rrReasonNoRPCMetrics = "no_rpc_metrics"
-	// rrReasonWindowNotCovered: the metrics of the service that serves the rpc
-	// start after the window does, or have a gap in it.
+	// rrReasonWindowNotCovered: the metrics of a workload that could serve the
+	// rpc start after the window does, or have a gap in it.
 	rrReasonWindowNotCovered = "window_not_covered"
-	// rrReasonServerUnknown: nothing called the rpc's service, and the env
-	// runs a workload that could serve it and exports no metrics.
+	// rrReasonServerUnknown: a workload that could serve the rpc
+	// (rpcHostRules) exports no metrics.
 	rrReasonServerUnknown = "server_unknown"
+	// rrReasonCallsUnsettled: the rpc's counter stood above zero when it was
+	// first seen, too early in the window to say when those calls were made
+	// (obsquery.RPCCalls.Unsettled).
+	rrReasonCallsUnsettled = "calls_unsettled"
 )
 
 type rrServiceDoc struct {
@@ -126,7 +130,9 @@ type rrRemovedDoc struct {
 	Callers     []rrCallerDoc  `json:"callers"`
 	Releases    []rrReleaseDoc `json:"client_releases"`
 
-	rpcService string
+	rpcService, handlerPkg string
+	// coveredDays is rpcEvidence.coveredDays, for a window not covered.
+	coveredDays int
 }
 
 type rrDeprecatedDoc struct {
@@ -137,7 +143,7 @@ type rrDeprecatedDoc struct {
 	Calls     *float64   `json:"calls,omitempty"`
 	LastCall  *time.Time `json:"last_call,omitempty"`
 
-	rpcService string
+	rpcService, handlerPkg string
 }
 
 type rrCoverageDoc struct {
@@ -159,17 +165,20 @@ type obsRemovedRPCsDoc struct {
 	Base    string `json:"base"`
 	BaseRef string `json:"base_ref"`
 	// HeadSHA is the document's "head"; the name is taken by obsout.Head.
-	HeadSHA    string            `json:"head"`
-	HeadRef    string            `json:"head_ref"`
-	Verdict    string            `json:"verdict"`
-	ReasonCode string            `json:"reason_code"`
-	Override   *rrOverrideDoc    `json:"override,omitempty"`
-	Removed    []rrRemovedDoc    `json:"removed"`
-	Deprecated []rrDeprecatedDoc `json:"deprecated"`
-	Coverage   []rrCoverageDoc   `json:"coverage"`
-	Scope      obsout.Scope      `json:"scope"`
-	Warnings   []string          `json:"warnings,omitempty"`
-	Suggested  []string          `json:"suggested,omitempty"`
+	HeadSHA string `json:"head"`
+	HeadRef string `json:"head_ref"`
+	// FirstDeploy is when the env was first deployed, set when that was
+	// inside the window: calls are then judged from it.
+	FirstDeploy *time.Time        `json:"first_deploy,omitempty"`
+	Verdict     string            `json:"verdict"`
+	ReasonCode  string            `json:"reason_code"`
+	Override    *rrOverrideDoc    `json:"override,omitempty"`
+	Removed     []rrRemovedDoc    `json:"removed"`
+	Deprecated  []rrDeprecatedDoc `json:"deprecated"`
+	Coverage    []rrCoverageDoc   `json:"coverage"`
+	Scope       obsout.Scope      `json:"scope"`
+	Warnings    []string          `json:"warnings,omitempty"`
+	Suggested   []string          `json:"suggested,omitempty"`
 }
 
 type obsRemovedRPCsOpts struct {
@@ -207,14 +216,21 @@ Exit status (as obs slo check):
      the env's metrics cover the window. Also an overridden verdict
   1  fail: a removed rpc is still called (or the request is wrong: a bad flag,
      a rev that names no commit)
-  2  cannot tell: no telemetry, a query failed, or the metrics do not cover
-     the window (reason_code). It is never reported as a pass
+  2  cannot tell: no telemetry, a query failed, or the metrics of a workload
+     that could serve the rpc do not cover the window (reason_code). It is
+     never reported as a pass
 
 Calls are the rpc.server.calls metric every forge server records, which is not
 sampled, so one call in the window is enough to fail. "No calls" passes only
-when the service that serves the rpc exported metrics through the whole window,
-give or take 1% of it (at least two hours). When the env keeps less history, it
-says so and exits 2; --since names a shorter window, which the output states.
+when every workload that could serve the rpc exported metrics through the whole
+window, give or take 1% of it (at least two hours). That is every long-running
+workload the env declares, except one whose image cannot hold the handler (a
+third-party image, a web frontend, another repository or Go module) and a Go
+binary that does not import it when another one does. One that is silent, or
+that started inside the window, makes the answer "cannot tell"; --since names a
+shorter window, which the output states. An env the control plane runs and first
+deployed inside the window is judged from that deploy (first_deploy), since
+nothing could call it earlier.
 
 Who calls: callers are the services whose own client spans name the rpc, and
 client_releases the releases browser tabs sent with the call (the release
@@ -362,11 +378,11 @@ func removedRPCsDoc(diff opindex.RPCDiff, baseRef, headRef string) obsRemovedRPC
 	for _, r := range diff.Removed {
 		doc.Removed = append(doc.Removed, rrRemovedDoc{
 			Name: r.Name, Change: r.Change, RenamedTo: r.RenamedTo, ProtoFile: r.ProtoFile, ProtoLine: r.ProtoLine, File: r.File, Line: r.Line,
-			Services: []rrServiceDoc{}, Callers: []rrCallerDoc{}, Releases: []rrReleaseDoc{}, rpcService: r.RPCService,
+			Services: []rrServiceDoc{}, Callers: []rrCallerDoc{}, Releases: []rrReleaseDoc{}, rpcService: r.RPCService, handlerPkg: r.Package,
 		})
 	}
 	for _, op := range diff.Deprecated {
-		doc.Deprecated = append(doc.Deprecated, rrDeprecatedDoc{Name: op.Name, ProtoFile: op.ProtoFile, ProtoLine: op.ProtoLine, rpcService: op.RPCService})
+		doc.Deprecated = append(doc.Deprecated, rrDeprecatedDoc{Name: op.Name, ProtoFile: op.ProtoFile, ProtoLine: op.ProtoLine, rpcService: op.RPCService, handlerPkg: op.Package})
 	}
 	return doc
 }
@@ -394,7 +410,18 @@ func (doc *obsRemovedRPCsDoc) readCalls(ctx context.Context, d obsDeps, o *obsRe
 	if err != nil {
 		return rrReasonQueryFailed, err
 	}
-	ev := newRPCEvidence(res, n.Range, o.facts.SelfInstrumented)
+	rules := newRPCHostRules(o.dir)
+	rules.readReach(ctx, doc.Base, o.facts.RPCHosts)
+	ev := newRPCEvidence(res, n.Range, o.facts.RPCHosts, rules)
+	if d.FirstDeploy != nil && doc.windowNotCovered(ev) && ev.controlPlaneRunsThem() {
+		first, err := d.FirstDeploy(ctx, env, n.Range.From)
+		switch {
+		case err != nil:
+			doc.Warnings = append(doc.Warnings, "when the env was first deployed is unknown: "+err.Error())
+		case !first.IsZero():
+			ev.rng.From, ev.young, doc.FirstDeploy = first, true, &first
+		}
+	}
 	doc.Coverage = ev.docs()
 
 	var callers []obsquery.RPCCaller
@@ -417,7 +444,7 @@ func (doc *obsRemovedRPCsDoc) readCalls(ctx context.Context, d obsDeps, o *obsRe
 		r.Verdict = rrNotCalled
 		calls, last, _ := ev.callsOf(r.Name)
 		if calls == 0 {
-			if code, _ := ev.covers(r.rpcService); code != "" {
+			if code, _ := ev.noneMade(r.Name, r.rpcService, r.handlerPkg); code != "" {
 				r.Verdict = rrVerdictCannotTell
 				continue
 			}
@@ -427,6 +454,17 @@ func (doc *obsRemovedRPCsDoc) readCalls(ctx context.Context, d obsDeps, o *obsRe
 		r.Calls, r.LastCall = &calls, last
 	}
 	return "", nil
+}
+
+// windowNotCovered reports whether the metrics' reach is all that keeps some
+// rpc of the document unjudged.
+func (doc *obsRemovedRPCsDoc) windowNotCovered(ev rpcEvidence) bool {
+	short := func(rpcService, handlerPkg string) bool {
+		code, _ := ev.covers(rpcService, handlerPkg)
+		return code == rrReasonWindowNotCovered
+	}
+	return slices.ContainsFunc(doc.Removed, func(r rrRemovedDoc) bool { return short(r.rpcService, r.handlerPkg) }) ||
+		slices.ContainsFunc(doc.Deprecated, func(r rrDeprecatedDoc) bool { return short(r.rpcService, r.handlerPkg) })
 }
 
 // judge decides one removed rpc: one recorded call is enough to say it is
@@ -474,11 +512,14 @@ func (r *rrRemovedDoc) judge(ev rpcEvidence, callers []obsquery.RPCCaller) {
 		}
 		return
 	}
-	if code, why := ev.covers(r.rpcService); code != "" {
+	if code, why := ev.noneMade(r.Name, r.rpcService, r.handlerPkg); code != "" {
 		r.Verdict, r.ReasonCode, r.Reason = rrVerdictCannotTell, code, why
+		if code == rrReasonWindowNotCovered {
+			r.coveredDays = ev.coveredDays(r.rpcService, r.handlerPkg)
+		}
 		return
 	}
-	r.Verdict, r.ReasonCode, r.Reason = rrNotCalled, rrReasonNoCalls, "no calls, and the metrics cover the window"
+	r.Verdict, r.ReasonCode, r.Reason = rrNotCalled, rrReasonNoCalls, "no calls, and the metrics cover "+ev.period()
 	r.Calls, r.CallsSource = &calls, source
 }
 
@@ -500,11 +541,16 @@ func (doc *obsRemovedRPCsDoc) cannotTell(code string, err error) {
 // conclude sets the document's verdict from its rpcs' and returns the error
 // that carries the exit status.
 func (doc *obsRemovedRPCsDoc) conclude(env string, o *obsRemovedRPCsOpts) error {
-	if len(doc.Removed) > 0 && o.since < 7*24*time.Hour {
+	switch {
+	case len(doc.Removed) == 0:
+	case o.since < 7*24*time.Hour:
 		doc.Warnings = append(doc.Warnings, fmt.Sprintf("the window is %s: a weekly caller may fall outside it", rrDays(o.since)))
+	case doc.FirstDeploy != nil && doc.judgedFor() < 7*24*time.Hour:
+		doc.Warnings = append(doc.Warnings, fmt.Sprintf("the env was first deployed %s ago: a weekly caller may not have called yet", rrAge(doc.judgedFor())))
 	}
 	var called, unknown []string
 	var first *rrRemovedDoc // of the unknown
+	days := math.MaxInt     // the longest window that answers for all of them
 	for i := range doc.Removed {
 		r := &doc.Removed[i]
 		switch r.Verdict {
@@ -514,6 +560,7 @@ func (doc *obsRemovedRPCsDoc) conclude(env string, o *obsRemovedRPCsOpts) error 
 			if first == nil {
 				first = r
 			}
+			days = min(days, r.coveredDays)
 			unknown = append(unknown, r.Name)
 		}
 	}
@@ -533,7 +580,7 @@ func (doc *obsRemovedRPCsDoc) conclude(env string, o *obsRemovedRPCsOpts) error 
 	case len(unknown) > 0:
 		doc.Verdict, doc.ReasonCode = rrVerdictCannotTell, first.ReasonCode
 		verr = exitCodeError{code: exitUndetermined, verdict: true, msg: fmt.Sprintf("%s: cannot tell whether %s is still called — %s", env, strings.Join(unknown, ", "), first.Reason)}
-		if days := doc.coveredDays(); first.ReasonCode == rrReasonWindowNotCovered && days > 0 {
+		if days > 0 {
 			argv := []string{"forge", "obs", "removed-rpcs", env, "--since", strconv.Itoa(days) + "d"}
 			if o.base != "" {
 				argv = append(argv, "--base", o.base)
@@ -554,16 +601,12 @@ func (doc *obsRemovedRPCsDoc) conclude(env string, o *obsRemovedRPCsOpts) error 
 	return verr
 }
 
-// coveredDays is the longest window in whole days, up to now, that some
-// service's metrics cover.
-func (doc *obsRemovedRPCsDoc) coveredDays() int {
-	days := 0
-	for _, c := range doc.Coverage {
-		if rrGapless(c.FirstSeen, doc.Scope.To, c.Hours) {
-			days = max(days, int(doc.Scope.To.Sub(c.FirstSeen).Hours()/24))
-		}
+// judgedFor is how long a period the verdict covers.
+func (doc *obsRemovedRPCsDoc) judgedFor() time.Duration {
+	if doc.FirstDeploy != nil {
+		return doc.Scope.To.Sub(*doc.FirstDeploy)
 	}
-	return days
+	return doc.Scope.To.Sub(doc.Scope.From)
 }
 
 // removedRPCsOverrider is who the override is recorded for: the GitHub user
@@ -580,18 +623,19 @@ func removedRPCsOverrider() string {
 // rpcEvidence is what the env's metrics say over a window, indexed for
 // judging.
 type rpcEvidence struct {
-	rng   obsbackend.Range
+	rng obsbackend.Range
+	// young: rng starts at the env's first deploy, not at the window's start.
+	young bool
 	calls map[string][]obsquery.RPCCalls // op name -> per serving service
 	// servers are the services that served each proto service in the window.
 	servers  map[string]map[string]bool
 	coverage []obsquery.RPCCoverage
-	// silent are the env's workloads forge did not build that exported no
-	// metrics.
-	silent []string
+	hosts    []obsbackend.RPCHost
+	rules    rpcHostRules
 }
 
-func newRPCEvidence(res obsbackend.RPCCallsResult, rng obsbackend.Range, selfInstrumented []string) rpcEvidence {
-	ev := rpcEvidence{rng: rng, calls: map[string][]obsquery.RPCCalls{}, servers: map[string]map[string]bool{}, coverage: res.Coverage}
+func newRPCEvidence(res obsbackend.RPCCallsResult, rng obsbackend.Range, hosts []obsbackend.RPCHost, rules rpcHostRules) rpcEvidence {
+	ev := rpcEvidence{rng: rng, calls: map[string][]obsquery.RPCCalls{}, servers: map[string]map[string]bool{}, coverage: res.Coverage, hosts: hosts, rules: rules}
 	for _, c := range res.Calls {
 		name := obsquery.RPCOfProcedure(c.Procedure)
 		ev.calls[name] = append(ev.calls[name], c)
@@ -601,12 +645,24 @@ func newRPCEvidence(res obsbackend.RPCCallsResult, rng obsbackend.Range, selfIns
 		}
 		ev.servers[svc][c.Service] = true
 	}
-	for _, w := range selfInstrumented {
-		if !slices.ContainsFunc(res.Coverage, func(c obsquery.RPCCoverage) bool { return c.Service == w }) {
-			ev.silent = append(ev.silent, w)
-		}
-	}
 	return ev
+}
+
+// controlPlaneRunsThem reports whether the control plane runs every service
+// that could serve the project's rpcs, so its ledger says since when one could
+// have been called. A service something else runs may be older than the ledger.
+func (ev rpcEvidence) controlPlaneRunsThem() bool {
+	return len(ev.hosts) > 0 && !slices.ContainsFunc(ev.hosts, func(h obsbackend.RPCHost) bool {
+		return !h.Hosted && ev.rules.mayServe(h, "internal/handlers")
+	})
+}
+
+// period names what must be covered, for a reason.
+func (ev rpcEvidence) period() string {
+	if ev.young {
+		return "the time since the env was first deployed"
+	}
+	return "the window"
 }
 
 // callsOf is the calls to an rpc, when the last was, and the services that
@@ -629,50 +685,112 @@ func (ev rpcEvidence) callsOf(name string) (float64, *time.Time, []rrServiceDoc)
 	return total, last, services
 }
 
-// covers reports whether no recorded call to an rpc of the proto service means
-// none was made: "" when it does, else the reason code and why not.
-//
-// The services that must cover the window are the ones that served any rpc of
-// the proto service in it. When none did, any of the env's rpc servers may be
-// the one that would have.
-func (ev rpcEvidence) covers(rpcService string) (code, why string) {
-	var servers []obsquery.RPCCoverage
+// candidates are the services that could have served an rpc of the proto
+// service: every workload the env declares whose image can hold the handler
+// (rpcHostRules.servers), and whatever served the proto service in the window.
+// When nothing did, also the rpc servers no declared workload accounts for.
+func (ev rpcEvidence) candidates(rpcService, handlerPkg string) []string {
+	var out []string
+	declared := map[string]bool{}
+	for _, h := range ev.hosts {
+		declared[h.Service] = true
+	}
+	for _, h := range ev.rules.servers(ev.hosts, handlerPkg) {
+		out = append(out, h.Service)
+	}
 	known := ev.servers[rpcService]
 	for _, c := range ev.coverage {
-		if known[c.Service] || (len(known) == 0 && c.RPCSamples > 0) {
-			servers = append(servers, c)
+		if known[c.Service] || (len(known) == 0 && c.RPCSamples > 0 && !declared[c.Service]) {
+			out = append(out, c.Service)
 		}
 	}
-	if len(servers) == 0 {
-		return rrReasonNoRPCMetrics, "no service of the env recorded rpc.server.calls in the window, so no call would have been seen"
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// recordsCalls reports whether some service that runs the project's code
+// recorded rpc.server.calls: one that never did may not be instrumented.
+func (ev rpcEvidence) recordsCalls() bool {
+	return slices.ContainsFunc(ev.coverage, func(c obsquery.RPCCoverage) bool {
+		return c.RPCSamples > 0 && !slices.ContainsFunc(ev.hosts, func(h obsbackend.RPCHost) bool {
+			return h.Service == c.Service && !ev.rules.mayServe(h, "internal/handlers")
+		})
+	})
+}
+
+func (ev rpcEvidence) coverageOf(service string) (obsquery.RPCCoverage, bool) {
+	i := slices.IndexFunc(ev.coverage, func(c obsquery.RPCCoverage) bool { return c.Service == service })
+	if i < 0 {
+		return obsquery.RPCCoverage{}, false
 	}
-	if len(known) == 0 && len(ev.silent) > 0 {
-		return rrReasonServerUnknown, fmt.Sprintf("nothing called %s, and %s may serve it and exports no metrics", rpcService, strings.Join(ev.silent, ", "))
+	return ev.coverage[i], true
+}
+
+// noneMade reports whether an rpc with no recorded call received none: "" when
+// it did, else the reason code and why that cannot be told.
+func (ev rpcEvidence) noneMade(name, rpcService, handlerPkg string) (code, why string) {
+	if code, why := ev.covers(rpcService, handlerPkg); code != "" {
+		return code, why
 	}
-	full := false
-	for _, c := range servers {
-		if rrGapless(ev.rng.From, ev.rng.To, c.Hours) {
-			full = true
-			continue
+	for _, c := range ev.calls[name] {
+		if c.Unsettled > 0 {
+			return rrReasonCallsUnsettled, fmt.Sprintf("%s had already counted calls when its metrics were first seen, minutes into the window, and nothing says whether they were made in it", c.Service)
 		}
-		// One that started during the window is fine beside one that covers
-		// it; one that went quiet may have served the call unseen.
-		if !rrGapless(c.FirstSeen, ev.rng.To, c.Hours) {
-			return rrReasonWindowNotCovered, fmt.Sprintf("%s exported metrics for %.0f of the window's %.0f hours (%s to %s)",
-				c.Service, c.Hours, ev.windowHours(), c.FirstSeen.Format(time.RFC3339), c.LastSeen.Format(time.RFC3339))
-		}
-	}
-	if !full {
-		first := servers[0]
-		for _, c := range servers {
-			if c.FirstSeen.Before(first.FirstSeen) {
-				first = c
-			}
-		}
-		return rrReasonWindowNotCovered, fmt.Sprintf("the metrics of %s start %s, %s into the window", first.Service,
-			first.FirstSeen.Format(time.RFC3339), rrDays(first.FirstSeen.Sub(ev.rng.From).Round(time.Hour)))
 	}
 	return "", ""
+}
+
+// covers reports whether a call to an rpc of the proto service would have been
+// recorded: "" when it would, else the reason code and why not. Every service
+// that could have served it must have exported metrics through the whole
+// period: one that did not may have answered the call unseen, whichever other
+// service is known to serve it.
+func (ev rpcEvidence) covers(rpcService, handlerPkg string) (code, why string) {
+	candidates := ev.candidates(rpcService, handlerPkg)
+	if !ev.recordsCalls() || len(candidates) == 0 {
+		return rrReasonNoRPCMetrics, "no service of the env that could serve it recorded rpc.server.calls in the window, so no call would have been seen"
+	}
+	var silent []string
+	var least *obsquery.RPCCoverage
+	for _, name := range candidates {
+		c, ok := ev.coverageOf(name)
+		switch {
+		case !ok:
+			silent = append(silent, name)
+		case !rrGapless(ev.rng.From, ev.rng.To, c.Hours) && (least == nil || c.Hours < least.Hours):
+			least = &c
+		}
+	}
+	if len(silent) > 0 {
+		verb := "exports"
+		if len(silent) > 1 {
+			verb = "export"
+		}
+		return rrReasonServerUnknown, fmt.Sprintf("%s could serve %s but %s no metrics, so a call would not have been seen", rrList(silent), rpcService, verb)
+	}
+	switch {
+	case least == nil:
+		return "", ""
+	case rrGapless(least.FirstSeen, ev.rng.To, least.Hours):
+		return rrReasonWindowNotCovered, fmt.Sprintf("the metrics of %s, which could serve it, start %s, %s into %s", least.Service,
+			least.FirstSeen.Format(time.RFC3339), rrAge(least.FirstSeen.Sub(ev.rng.From)), ev.period())
+	}
+	return rrReasonWindowNotCovered, fmt.Sprintf("%s, which could serve it, exported metrics for %.0f of the %.0f hours of %s (%s to %s)",
+		least.Service, least.Hours, ev.windowHours(), ev.period(), least.FirstSeen.Format(time.RFC3339), least.LastSeen.Format(time.RFC3339))
+}
+
+// coveredDays is the longest window in whole days, up to now, that the metrics
+// of every service that could serve the proto service cover; 0 for none.
+func (ev rpcEvidence) coveredDays(rpcService, handlerPkg string) int {
+	days := int(ev.windowHours() / 24)
+	for _, name := range ev.candidates(rpcService, handlerPkg) {
+		c, ok := ev.coverageOf(name)
+		if !ok || !rrGapless(c.FirstSeen, ev.rng.To, c.Hours) {
+			return 0
+		}
+		days = min(days, int(ev.rng.To.Sub(c.FirstSeen).Hours()/24))
+	}
+	return days
 }
 
 func (ev rpcEvidence) windowHours() float64 { return ev.rng.To.Sub(ev.rng.From).Hours() }
@@ -687,10 +805,11 @@ func (ev rpcEvidence) docs() []rrCoverageDoc {
 }
 
 // rrGapless reports whether metrics exported in hours distinct clock hours
-// cover from..to: at most 1% of it missing, or two hours, whichever is more.
+// cover from..to: at most 1% of it missing, or two hours, whichever is more,
+// and never more than half of it.
 func rrGapless(from, to time.Time, hours float64) bool {
 	want := to.Sub(from).Hours()
-	return want-hours <= max(2, want/100)
+	return want-hours <= min(max(2, want/100), want/2)
 }
 
 // ── text ────────────────────────────────────────────────────────────────
@@ -752,6 +871,9 @@ func printRemovedRPCs(w io.Writer, doc obsRemovedRPCsDoc, since time.Duration) {
 	head := fmt.Sprintf("%s: %s", doc.Scope.Env, strings.ToUpper(strings.ReplaceAll(doc.Verdict, "_", " ")))
 	if len(doc.Removed) == 0 {
 		fmt.Fprintf(w, "%s: %s..%s removes no rpc\n", head, doc.BaseRef, doc.HeadRef)
+	} else if doc.FirstDeploy != nil {
+		fmt.Fprintf(w, "%s (%s): %d removed by %s..%s, calls over the last %s, since the env was first deployed (%s)\n", head, doc.ReasonCode, len(doc.Removed), doc.BaseRef, doc.HeadRef,
+			rrAge(doc.judgedFor()), doc.FirstDeploy.Format(time.RFC3339))
 	} else {
 		fmt.Fprintf(w, "%s (%s): %d removed by %s..%s, calls over the last %s (since %s)\n", head, doc.ReasonCode, len(doc.Removed), doc.BaseRef, doc.HeadRef,
 			rrDays(since), doc.Scope.From.Format(time.RFC3339))
@@ -794,6 +916,33 @@ func rrServices(ss []rrServiceDoc) string {
 		names[i] = s.Service
 	}
 	return orDash(strings.Join(names, ", "))
+}
+
+// rrList is names as prose: "a", "a and b", "a, b and c".
+func rrList(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// rrAge is a time that has passed: whole days, or hours and minutes in the
+// first.
+func rrAge(d time.Duration) string {
+	if d >= 24*time.Hour {
+		return strconv.Itoa(int(d/(24*time.Hour))) + "d"
+	}
+	return strings.TrimSuffix(d.Round(time.Minute).String(), "0s")
+}
+
+// firstDeployOf asks env's release ledger when the control plane first
+// deployed it (releasetimeline.Cloud.FirstDeploy).
+func firstDeployOf(ctx context.Context, env string, after time.Time) (time.Time, error) {
+	b, err := openReleasesBackend(ctx, env)
+	if err != nil || b.Cloud == nil {
+		return time.Time{}, err
+	}
+	return b.Cloud.FirstDeploy(ctx, env, after)
 }
 
 // rrDays is a duration in whole days when it is one: 14d, 36h0m0s.

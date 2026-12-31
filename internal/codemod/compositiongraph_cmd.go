@@ -203,28 +203,6 @@ func (p *cgPlan) planRoot(f *cgFile) {
 	// A tree that runs adopted roots adds rootCommands already.
 	sawRoots := p.callsRootCommands()
 	registered := sawRoots
-	addsServer := func(st ast.Stmt) bool {
-		es, ok := st.(*ast.ExprStmt)
-		if !ok {
-			return false
-		}
-		c, ok := es.X.(*ast.CallExpr)
-		if !ok || !isSelector(c.Fun, "AddCommand") || len(c.Args) != 1 {
-			return false
-		}
-		inner, ok := c.Args[0].(*ast.CallExpr)
-		return ok && isIdent(inner.Fun, "newServerCmd")
-	}
-	cutLine := func(n ast.Node) {
-		start, end := off(n.Pos()), off(n.End())
-		for start > 0 && (f.src[start-1] == '\t' || f.src[start-1] == ' ') {
-			start--
-		}
-		if end < len(f.src) && f.src[end] == '\n' {
-			end++
-		}
-		edits = append(edits, splice{start, end, ""})
-	}
 	for _, d := range f.ast.Decls {
 		fd, ok := d.(*ast.FuncDecl)
 		if !ok || fd.Recv != nil || (fd.Name.Name != "newRootCmd" && fd.Name.Name != "Execute") {
@@ -253,10 +231,10 @@ func (p *cgPlan) planRoot(f *cgFile) {
 						if !isForm(code(f, r), "for _, "+anyIdent+" := range "+group+" { "+anyIdent+".AddCommand("+anyIdent+"(deps)) }") {
 							p.block(f, r.Pos(), "this loop does more than add each group command, and it goes with them: move what it adds to the commands that stay")
 						}
-						cutLine(r)
+						edits = append(edits, cutLine(f, r))
 					}
 					if sawRoots && addsServer(st) {
-						cutLine(st)
+						edits = append(edits, cutLine(f, st))
 						dropped[st.(*ast.ExprStmt).X] = true
 					}
 				}
@@ -288,6 +266,32 @@ func (p *cgPlan) planRoot(f *cgFile) {
 		return
 	}
 	p.writes[f.rel] = out
+}
+
+// addsServer reports whether st is `root.AddCommand(newServerCmd(…))`.
+func addsServer(st ast.Stmt) bool {
+	es, ok := st.(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	c, ok := es.X.(*ast.CallExpr)
+	if !ok || !isSelector(c.Fun, "AddCommand") || len(c.Args) != 1 {
+		return false
+	}
+	inner, ok := c.Args[0].(*ast.CallExpr)
+	return ok && isIdent(inner.Fun, "newServerCmd")
+}
+
+// cutLine takes out n with its indentation and line end.
+func cutLine(f *cgFile, n ast.Node) splice {
+	start, end := f.fset.Position(n.Pos()).Offset, f.fset.Position(n.End()).Offset
+	for start > 0 && (f.src[start-1] == '\t' || f.src[start-1] == ' ') {
+		start--
+	}
+	if end < len(f.src) && f.src[end] == '\n' {
+		end++
+	}
+	return splice{start, end, ""}
 }
 
 // callsRootCommands reports whether an owned file of the command tree calls

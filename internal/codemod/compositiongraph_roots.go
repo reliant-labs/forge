@@ -973,19 +973,8 @@ func differs(n *cgNode, f *cgFile, fd *ast.FuncDecl) string {
 	if lit == nil || exprString(f, ctor) != n.alias+"."+n.ctor {
 		return "the method does not call " + n.alias + "." + n.ctor + " with a Deps literal"
 	}
-	if n.wrap != "" && !strings.Contains(exprString(f, fd.Body), n.wrap+"(") {
-		return "only NewComponents wraps it in " + n.wrap
-	}
-	// Everything around the literal must be a shape forge writes: a method
-	// with a body of its own decides something NewComponents did not.
-	switch len(fd.Body.List) {
-	case 1:
-	case 3:
-		if _, ok := fd.Body.List[1].(*ast.IfStmt); !ok {
-			return "the method has statements of its own"
-		}
-	default:
-		return "the method has statements of its own"
+	if why := returnsOtherwise(n, f, fd, lit); why != "" {
+		return why
 	}
 	have := map[string]string{}
 	for _, el := range lit.Elts {
@@ -1015,6 +1004,56 @@ func differs(n *cgNode, f *cgFile, fd *ast.FuncDecl) string {
 	return ""
 }
 
+// returnsOtherwise says how the graph method fd, whose Deps literal is lit,
+// returns anything but the construction NewComponents stores for n, "" when it
+// returns just that. Only the bodies that do are accepted, token by token: a
+// decorator, a guard or a result of the method's own decides something
+// NewComponents did not.
+func returnsOtherwise(n *cgNode, f *cgFile, fd *ast.FuncDecl, lit *ast.CompositeLit) string {
+	off := func(pos token.Pos) int { return f.fset.Position(pos).Offset }
+	// The literal's values are compared by differs.
+	body := string(f.src[off(fd.Body.Pos()):off(lit.Lbrace)+1]) + string(f.src[off(lit.Rbrace):off(fd.Body.End())])
+	ctor := n.alias + "." + n.ctor + "(" + n.alias + ".Deps{})"
+	var forms []string
+	switch {
+	case n.fallible:
+		if n.wrap == "" {
+			forms = append(forms, "{ return "+ctor+" }")
+		}
+		if as, ok := fd.Body.List[0].(*ast.AssignStmt); ok {
+			if local, ok := as.Lhs[0].(*ast.Ident); ok {
+				result := local.Name
+				if n.wrap != "" {
+					result = n.wrap + "(" + result + ")"
+				}
+				for _, err := range []string{"err", "fmt.Errorf(" + anyString + ", err)"} {
+					forms = append(forms, "{ "+local.Name+", err := "+ctor+"; if err != nil { return nil, "+err+" }; return "+result+", nil }")
+				}
+			}
+		}
+	case n.wrap != "":
+		forms = append(forms, "{ return "+n.wrap+"("+ctor+"), nil }")
+	default:
+		forms = append(forms, "{ return "+ctor+", nil }")
+	}
+	if isForm(body, forms...) {
+		return ""
+	}
+	wrap := ""
+	if ret, ok := fd.Body.List[len(fd.Body.List)-1].(*ast.ReturnStmt); ok && len(ret.Results) > 0 {
+		_, wrap = unwrap(f, ret.Results[0])
+	}
+	switch {
+	case wrap == n.wrap:
+		return "the method has statements of its own, or returns something else"
+	case wrap == "":
+		return "only NewComponents wraps it in " + n.wrap
+	case n.wrap == "":
+		return "only the method wraps it in " + wrap
+	}
+	return "the method wraps it in " + wrap + ", NewComponents in " + n.wrap
+}
+
 // rootsNext says which roots the converted project has.
 func (p *cgPlan) rootsNext() string {
 	if len(p.rootNames)+len(p.declared) == 0 {
@@ -1022,10 +1061,10 @@ func (p *cgPlan) rootsNext() string {
 	}
 	var parts []string
 	if len(p.rootNames) > 0 {
-		parts = append(parts, fmt.Sprintf("internal/app/roots.go declares `%s`: each holds what the command of that name handed Serve", strings.Join(p.rootNames, "`, `")))
+		parts = append(parts, "internal/app/roots.go declares `"+strings.Join(p.rootNames, "`, `")+"`: each holds what the command of that name handed Serve")
 	}
 	if len(p.declared) > 0 {
-		parts = append(parts, fmt.Sprintf("the roots you declared (`%s`) are as they were", strings.Join(p.declared, "`, `")))
+		parts = append(parts, "the roots you declared (`"+strings.Join(p.declared, "`, `")+"`) are as they were")
 	}
 	return strings.Join(parts, "; ") + ". forge generates no default `server` root once a project declares one, so a new service, worker or operator runs only on the roots you add it to"
 }

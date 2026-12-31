@@ -161,8 +161,12 @@ func TestCompositionGraph_ServerRunsExactlyItsWorkers(t *testing.T) {
 	if got := rootFields(files, "reaper"); got != "Pprof *serverkit.Pprof Reaper *reaper.Worker" {
 		t.Errorf("reaper root fields: %q\n%s", got, files["internal/app/roots.go"])
 	}
-	if next := strings.Join(rep.Next, "\n"); strings.Contains(next, "`app reaper`") {
+	next := strings.Join(rep.Next, "\n")
+	if strings.Contains(next, "`app reaper`") {
 		t.Errorf("Next retires `app reaper`, which has a root:\n%s", next)
+	}
+	if !strings.Contains(next, "internal/app/roots.go declares `server`, `reaper`: each") {
+		t.Errorf("Next does not name both roots:\n%s", next)
 	}
 }
 
@@ -402,6 +406,58 @@ func TestCompositionGraph_ConflictingConstructorsAreRefused(t *testing.T) {
 	writeApp(t, dir, "internal/app/roots.go", adoptedRoots)
 	writeApp(t, dir, "internal/app/"+codegen.MixedComposeFile, strings.Replace(adoptedCompose, "\t\tDB: ", "\t\tClock: g.Clock(),\n\t\tDB: ", 1))
 	convert(t, dir)
+}
+
+// Equal Deps are not an equal construction: what the method returns, and what
+// it does with an error, must be what NewComponents does.
+func TestCompositionGraph_AdoptedMethodReturnsTheSameConstruction(t *testing.T) {
+	const (
+		tasksDeps  = "tasks.New(tasks.Deps{DB: g.ORM(), Logger: g.Log, Config: g.Cfg})"
+		tickerDeps = "ticker.New(ticker.Deps{Logger: g.Log, Config: g.Cfg})"
+		guard      = "\n\tif err != nil {\n\t\treturn nil, err\n\t}\n"
+		storeTasks = "\tc.Tasks = tasksInst\n"
+	)
+	wrapTasks := [2]string{storeTasks, "\tc.Tasks = tasks.NewMetered(tasksInst)\n"}
+	wrapTicker := [2]string{"\tc.Ticker = ticker.New(ticker.Deps{\n\t\tLogger: infra.Log,\n\t\tConfig: infra.Cfg,\n\t})\n", "\tc.Ticker = ticker.NewMetered(ticker.New(ticker.Deps{\n\t\tLogger: infra.Log,\n\t\tConfig: infra.Cfg,\n\t}))\n"}
+	for name, tc := range map[string]struct {
+		legacy     [2]string // an edit of compose.go
+		node, body string
+		want       string // "" when the two agree
+	}{
+		"only the method wraps, one statement":    {node: "Ticker", body: "return ticker.NewMetered(" + tickerDeps + "), nil", want: "only the method wraps it in ticker.NewMetered"},
+		"only the method wraps, three statements": {node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn tasks.NewMetered(svc), nil", want: "only the method wraps it in tasks.NewMetered"},
+		"only NewComponents wraps":                {legacy: wrapTasks, node: "Tasks", body: "return " + tasksDeps, want: "only NewComponents wraps it in tasks.NewMetered"},
+		"different wrappers":                      {legacy: wrapTicker, node: "Ticker", body: "return ticker.NewTraced(" + tickerDeps + "), nil", want: "the method wraps it in ticker.NewTraced, NewComponents in ticker.NewMetered"},
+		"another value returned":                  {node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn tasks.Default(svc, g.Log), nil", want: "or returns something else"},
+		"another local returned":                  {node: "Tasks", body: "_, err := " + tasksDeps + guard + "\treturn fallback, nil", want: "or returns something else"},
+		"the error is swallowed":                  {node: "Tasks", body: "svc, err := " + tasksDeps + "\n\tif err != nil {\n\t\treturn nil, nil\n\t}\n\treturn svc, nil", want: "or returns something else"},
+		"the guard tests something else":          {node: "Tasks", body: "svc, err := " + tasksDeps + "\n\tif g.Cfg == nil {\n\t\treturn nil, err\n\t}\n\treturn svc, nil", want: "or returns something else"},
+		"the guard does more":                     {node: "Tasks", body: "svc, err := " + tasksDeps + "\n\tif err != nil {\n\t\tg.Log.Error(\"tasks\")\n\t\treturn nil, err\n\t}\n\treturn svc, nil", want: "or returns something else"},
+		"spelled out":                             {node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn svc, nil"},
+		"spelled out, error named":                {node: "Tasks", body: "svc, err := " + tasksDeps + "\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"construct Tasks: %w\", err)\n\t}\n\treturn svc, nil"},
+		"one statement":                           {node: "Ticker", body: "return " + tickerDeps + ", nil"},
+		"both wrap, one statement":                {legacy: wrapTicker, node: "Ticker", body: "return ticker.NewMetered(" + tickerDeps + "), nil"},
+		"both wrap, three statements":             {legacy: wrapTasks, node: "Tasks", body: "svc, err := " + tasksDeps + guard + "\treturn tasks.NewMetered(svc), nil"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := copyLegacy(t)
+			if tc.legacy[0] != "" {
+				editFile(t, dir, "internal/app/compose.go", tc.legacy[0], tc.legacy[1])
+			}
+			writeApp(t, dir, "internal/app/roots.go", adoptedRoots)
+			typ := map[string]string{"Tasks": "*tasks.Service", "Ticker": "*ticker.Worker"}[tc.node]
+			writeApp(t, dir, "internal/app/"+codegen.MixedComposeFile, "package app\n\nimport (\n\t\"fmt\"\n\n\ttasks \"example.com/app/internal/handlers/tasks\"\n\tticker \"example.com/app/internal/workers/ticker\"\n)\n\nfunc (g *Graph) new"+tc.node+"() ("+typ+", error) {\n\t"+tc.body+"\n}\n")
+			if tc.want != "" {
+				refused(t, dir, "construct "+tc.node+" differently", tc.want)
+				return
+			}
+			_, files := convert(t, dir)
+			compose := files["internal/app/compose.go"]
+			if strings.Count(compose, ") new"+tc.node+"()") != 1 || !strings.Contains(compose, tc.body) {
+				t.Errorf("compose.go must declare new%s once, as the method did:\n%s", tc.node, compose)
+			}
+		})
+	}
 }
 
 // The runRoot an adopted root runs through is the author's: it is kept, and

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import React from "react";
 import { act, create } from "react-test-renderer";
 import { Alert } from "react-native";
@@ -30,6 +32,43 @@ test("input retains label, caller props, theme placeholder and scales without fi
   expect(tree.root.findAllByType("Text" as any).some(node => node.props.children === "Required")).toBe(true);
   const overridden = render(<Input label="Name" accessibilityLabel="Custom" placeholderTextColor="pink" />).root.findByType("TextInput" as any);
   expect(overridden.props).toMatchObject({ accessibilityLabel: "Custom", placeholderTextColor: "pink" });
+});
+
+function themeColor(scheme: "light" | "dark", token: string): string {
+  const css = readFileSync(join(__dirname, "../styles/global.css"), "utf8");
+  const theme = css.match(new RegExp(`@variant ${scheme}\\s*\\{([^}]+)\\}`))?.[1];
+  const hex = theme?.match(new RegExp(`--color-${token}:\\s*(#[\\da-f]{6});`, "i"))?.[1];
+  if (!hex) throw new Error(`Missing CSS color token ${scheme}/${token}`);
+  return hex;
+}
+
+function luminance(hex: string): number {
+  const weights = [0.2126, 0.7152, 0.0722];
+  return weights.reduce((sum, weight, index) => {
+    const start = 1 + 2 * index;
+    const srgb = parseInt(hex.slice(start, start + 2), 16) / 255;
+    const linear = srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+    return sum + weight * linear;
+  }, 0);
+}
+
+test.each([
+  ["light", true], ["light", false], ["dark", true], ["dark", false],
+] as const)("input placeholder uses %s theme tokens (editable = %s)", (scheme, editable) => {
+  (globalThis as any).__scheme = scheme;
+  const input = render(<Input label="Name" placeholder="Enter a name" editable={editable} />).root.findByType("TextInput" as any);
+  const placeholder = themeColor(scheme, "muted-foreground");
+  const surface = editable ? "background" : "muted";
+  expect(input.props).toMatchObject({ placeholder: "Enter a name", placeholderTextColor: placeholder, accessibilityLabel: "Name", accessibilityState: { disabled: !editable } });
+  expect(input.props.className.split(/\s+/)).toContain(`bg-${surface}`);
+  // Source token contrast for editable placeholder text, not a native render claim.
+  if (editable) {
+    const fg = luminance(placeholder);
+    const bg = luminance(themeColor(scheme, surface));
+    expect((Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)).toBeGreaterThanOrEqual(4.5);
+  }
+  const overridden = render(<Input label="Name" placeholder="Enter a name" editable={editable} placeholderTextColor="#00ff00" />).root.findByType("TextInput" as any);
+  expect(overridden.props).toMatchObject({ placeholderTextColor: "#00ff00", accessibilityLabel: "Name" });
 });
 
 test("platform confirmation resolves confirm or cancel only once including dismissal", () => {

@@ -109,7 +109,7 @@ func TestPolicyChangeRefusal_RendersTheDiffAndWhoMustAct(t *testing.T) {
 			}
 			text := err.Error()
 			for _, want := range append([]string{"env prod", tc.reason, "  - health_gate.after: removed staging",
-				"  - approvals.required: 2 → 1", "keep the control in the env's KCL", "control plane: " + looseningProd}, tc.says...) {
+				"  - approvals.required: 2 → 1", "to keep the policy, restore it in the env's KCL and deploy a new release)", "control plane: " + looseningProd}, tc.says...) {
 				if !strings.Contains(text, want) {
 					t.Errorf("refusal does not say %q:\n%s", want, text)
 				}
@@ -130,6 +130,26 @@ func TestPolicyChangeRefusal_RendersTheDiffAndWhoMustAct(t *testing.T) {
 				t.Errorf("--json facts %s, want %s", raw, want)
 			}
 		})
+	}
+}
+
+// Only where vuln_gate or provenance_sbom falls to audit can the KCL state the
+// block already, so only there does the way to keep the policy say that a block
+// with only default values is not recorded. It is in the RESULT line's step too.
+func TestPolicyChangeRefusal_KeepingAPolicyOfDefaults(t *testing.T) {
+	t.Parallel()
+	for change, says := range map[string]bool{
+		"vuln_gate.mode: enforce → audit":       true,
+		"provenance_sbom.mode: enforce → audit": true,
+		"vuln_gate.mode: enforce → off":         false,
+		"license_gate.mode: enforce → audit":    false,
+		"approvals.required: 2 → 1":             false,
+	} {
+		err := asPolicyChangeRefusal(policyRefusal(deploytarget.ProcEnsureEnvironment, deploytarget.ReasonDeliveryPolicyChangeReasonRequired,
+			`loosening the delivery policy of environment "prod" (`+change+`) needs a reason`))
+		if got := strings.Contains(fixOf(err), "only default values is not recorded"); got != says {
+			t.Errorf("%s: says so = %v, want %v:\n%s", change, got, says, fixOf(err))
+		}
 	}
 }
 

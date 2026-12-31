@@ -73,8 +73,11 @@ acts, and re-running the same command changes nothing.
 | `person_login_required` | the deploy ran on an automation token: a person signs in as themselves and runs it from their own shell |
 | `admin_required` | the person is below owner or admin: an owner or admin runs it |
 
-Or keep the control in the KCL, which needs nothing. `--json` carries
-`error_reason` and `policy_change`:
+Or keep the policy: restore it in the KCL and deploy a new release, which needs
+no person and no reason. A `delivery_policy` block with only default values is
+not recorded (`deploy/delivery-policy/vuln-gate`), so state one that is not.
+
+`--json` carries `error_reason` and `policy_change`:
 
 ```json
 {"error_reason": "delivery_policy_change_quorum_required",

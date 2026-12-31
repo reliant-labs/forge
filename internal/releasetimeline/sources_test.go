@@ -308,6 +308,23 @@ func TestCloud_AssemblesTheTimelineFromTheLedgerRPCs(t *testing.T) {
 	}
 }
 
+// A hosted gate's details reach the timeline, so a rollback let in over a check
+// that determined nothing is recognised by its outcome too. The verdict stays
+// what it was: "passed" beside a passed gate.
+func TestCloud_UndeterminedRollbackGate(t *testing.T) {
+	var w []wireGate
+	raw := `[{"name":"vuln_gate","status":"skipped","details":{"outcome":"rollback"}},{"name":"lint","status":"passed"}]`
+	if err := json.Unmarshal([]byte(raw), &w); err != nil {
+		t.Fatal(err)
+	}
+	p := promo("p", "v1", 1)
+	p.Gates = gatesFromWire(w)
+	e := Assemble(Data{Env: "prod", Promotions: []release.Promotion{p}}, time.Time{}, 0).Entries[0]
+	if e.GateVerdict != "passed" || !e.Gates[0].Undetermined || e.Gates[1].Undetermined {
+		t.Errorf("verdict %q, gates %+v; want passed, and vuln_gate alone undetermined", e.GateVerdict, e.Gates)
+	}
+}
+
 // The control plane ends a page early when its releases are large, so a short
 // page with a cursor is not the end of the list.
 func TestCloud_ReadsEveryPageOfReleases(t *testing.T) {

@@ -236,7 +236,10 @@ err := s.deps.DB.RunTx(ctx, orm.Serializable, func(ctx context.Context) error {
 - Everything that resolves the carried transaction honours it: stores,
   generated delegates, `pkg/crud`, `db.Bun()`, the raw `Exec`/`Query`,
   `SQLConn`/`DBTX`, `orm.InTx` and `client.InTx` (both false). An explicit
-  `*Tx` handle is unaffected.
+  `*Tx` handle is unaffected: its statements, `tx.RunTx(orm.Detached(ctx), …)`
+  and a store from `WithTx(tx)` all stay in that transaction and roll back with
+  it. Code handed an `orm.Context` that must always commit on its own uses
+  `db.BeginDetached`.
 - `s.deps.DB.RunTx(orm.Detached(ctx), opts, fn)` is a detached *transaction*:
   a new one, carried in the `ctx` fn receives as usual.
 - Under a retrying `RunTx` it runs **once per attempt** — a retried

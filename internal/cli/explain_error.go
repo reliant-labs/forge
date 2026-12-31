@@ -134,7 +134,7 @@ var exitCodeExplanations = []exitCodeExplanation{
 		return forgeErrorExplanation{"forge looked and something is wrong: a check failed or the input is invalid. The error says what; fix it, then run the same command.", nil, "no"}
 	}},
 	{exitUndetermined, func(c explainCtx) forgeErrorExplanation {
-		return forgeErrorExplanation{"forge could not tell: the control plane was unreachable or refused the credential. Nothing is known to have failed; check again.", []string{fmt.Sprintf("%s env status %s", Name(), c.env)}, "later"}
+		return forgeErrorExplanation{"forge could not confirm the release: the control plane was unreachable or refused the credential, or an app is stopped (the error names it; it starts on this release). Nothing is known to have failed; check again.", []string{fmt.Sprintf("%s env status %s", Name(), c.env)}, "later"}
 	}},
 	{exitConflict, func(explainCtx) forgeErrorExplanation {
 		return forgeErrorExplanation{"Someone else changed this environment since forge read it. Stop and ask your user; retrying would overwrite their change.", nil, "no"}

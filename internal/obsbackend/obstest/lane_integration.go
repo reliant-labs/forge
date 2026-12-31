@@ -3,4 +3,4 @@
 package obstest
 
 // integrationLane: see lane_default.go.
-const integrationLane = true
+var integrationLane = true

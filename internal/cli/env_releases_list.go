@@ -326,7 +326,22 @@ func gateLabel(e releasetimeline.Entry) string {
 	if e.GateVerdict == "" {
 		return "-"
 	}
-	return fmt.Sprintf("%s (%d)", e.GateVerdict, len(e.Gates))
+	return fmt.Sprintf("%s (%d)%s", e.GateVerdict, len(e.Gates), undeterminedGates(e))
+}
+
+// undeterminedGates is what a gate verdict adds for the checks that determined
+// nothing and over which a rollback was let in: ", 1 check not determined".
+func undeterminedGates(e releasetimeline.Entry) string {
+	n := 0
+	for _, g := range e.Gates {
+		if g.Undetermined {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return ", " + notDetermined(n)
 }
 
 // healthLabel is the HEALTH column. "-" is a row that has no verdict of its

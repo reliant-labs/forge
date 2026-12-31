@@ -130,6 +130,10 @@ type GateResult struct {
 	Phase   string `json:"phase"`
 	Summary string `json:"summary,omitempty"`
 	URL     string `json:"url,omitempty"`
+	// Undetermined: a rollback was let in over this check, which determined
+	// nothing (release.Gate.UndeterminedRollback). For the text output; --json
+	// has the status and the summary that say so.
+	Undetermined bool `json:"-"`
 }
 
 // Health is a release-health verdict, when one exists.
@@ -449,6 +453,7 @@ func gateResults(p release.Promotion) ([]GateResult, string) {
 			out = append(out, GateResult{
 				Name: g.Name, Status: string(release.StageStatusOfGate(g)),
 				Phase: phase, Summary: g.Summary, URL: g.URL,
+				Undetermined: g.UndeterminedRollback(),
 			})
 		}
 	}

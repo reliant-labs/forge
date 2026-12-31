@@ -208,7 +208,7 @@ func generateHybridComposition(in hybridCompositionInput) ([]codegen.GraphRoot, 
 		}); err != nil {
 			return nil, fmt.Errorf("failed to generate the adopted roots' composition graph (internal/app/%s): %w", codegen.MixedComposeFile, err)
 		}
-		fmt.Printf("  ✅ Generated the adopted roots' composition graph beside the legacy composition (%s + graph_gen.go + routes_gen.go)\n", codegen.MixedComposeFile)
+		fmt.Printf("  ✅ Generated the adopted roots' composition graph beside the legacy composition (%s + graph_gen.go, and routes_gen.go while a root serves)\n", codegen.MixedComposeFile)
 		return roots, nil
 	}
 	return nil, nil

@@ -164,7 +164,7 @@ func (g *Generator) Generate(ctx context.Context, targets []Target) []Result {
 	bin, version, err := g.Tool(ctx)
 	if err != nil {
 		for i, t := range targets {
-			results[i] = unavailable(t, "", "syft is unavailable: "+oneLine(err.Error()))
+			results[i] = unavailable(t, "", "syft is unavailable: "+joinLines(err.Error()))
 		}
 		return results
 	}
@@ -422,6 +422,18 @@ func oneLine(s string) string {
 		}
 	}
 	const max = 300
+	if len(s) > max {
+		s = s[:max] + "…"
+	}
+	return s
+}
+
+// joinLines is a whole multi-line error on one line. toolfetch's errors name
+// what is wrong first and the fix last ("the path named above"), so neither
+// line reads alone, as oneLine would leave it.
+func joinLines(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	const max = 900
 	if len(s) > max {
 		s = s[:max] + "…"
 	}

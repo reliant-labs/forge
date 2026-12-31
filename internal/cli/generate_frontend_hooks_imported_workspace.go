@@ -9,12 +9,13 @@ import (
 	"path/filepath"
 	"strings"
 
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/naming"
-	"golang.org/x/text/cases"
-	"golang.org/x/text/unicode/norm"
 )
 
 type workspaceImportedModule struct {

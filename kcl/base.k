@@ -124,7 +124,7 @@ OTEL_COLLECTOR_IMAGE: str = "ghcr.io/open-telemetry/opentelemetry-collector-rele
 # executor image"). EMPTY until the first release publishes the image: a
 # forge.Remediation then renders its executor only where
 # RemediationExecutor.image names one, never a reference that cannot pull.
-ML_REMEDIATOR_IMAGE: str = ""
+ML_REMEDIATOR_IMAGE: str = "ghcr.io/reliant-labs/forge-ml-remediator:v1.65.0@sha256:5b8362715d4434566e0e91deb7668dcee134d8b7341f193997be40226938d791"
 
 # The forge query component (cmd/forge-query): forge's own image, built,
 # signed and attested by forge's release

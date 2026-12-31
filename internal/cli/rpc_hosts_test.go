@@ -11,6 +11,24 @@ import (
 	"github.com/reliant-labs/forge/internal/obsbackend"
 )
 
+// rrCollectorDockerfile builds an OpenTelemetry collector from the modules
+// beside it, as control-plane's tools/otelcol-reliant does.
+const rrCollectorDockerfile = `# Built from this directory alone (https://example.com/docs).
+ARG GOLANG_IMAGE=us-docker.pkg.dev/acme/dockerhub/library/golang@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d
+ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian12@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2
+
+FROM ${GOLANG_IMAGE} AS builder
+ARG OCB_VERSION=v0.167.0
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go install go.opentelemetry.io/collector/cmd/builder@${OCB_VERSION}
+COPY quota ./quota
+RUN builder --config=manifest.yaml
+
+FROM ${RUNTIME_IMAGE}
+COPY --from=builder /src/_build/otel /otel
+ENTRYPOINT ["/otel"]
+`
+
 // rrHostsProject is a checkout of github.com/acme/shop with the directories
 // the build contexts below name.
 func rrHostsProject(t *testing.T) string {
@@ -26,7 +44,7 @@ func rrHostsProject(t *testing.T) string {
 		"frontends/ssr/package.json": "{}\n",
 		"services/node/package.json": "{}\n",
 		"tools/otel/manifest.yaml":   "dist:\n  module: github.com/acme/shop/tools/otel/dist\nprocessors:\n  - gomod: github.com/acme/shop/tools/otel/quota v0.0.0\n",
-		"tools/otel/Dockerfile":      "FROM golang\n",
+		"tools/otel/Dockerfile":      rrCollectorDockerfile,
 		"tools/otel/.dockerignore":   "_build\n",
 		"tools/otel/README.md":       "# github.com/acme/shop\n",
 		"tools/otel/quota/go.mod":    "module github.com/acme/shop/tools/otel/quota\n",
@@ -79,7 +97,8 @@ func TestRPCHostsMayServe(t *testing.T) {
 		"an image named after the project":           {image("quay.io/x/shop-server:v1"), true},
 		"a context that is its own Go module":        {pgoDocker(DockerBuild{Dockerfile: "tools/registry/Dockerfile", Context: "tools/registry"}), false},
 		"a context of separate modules":              {pgoDocker(DockerBuild{Context: "tools/plugins"}), false},
-		"separate modules beside a Dockerfile":       {pgoDocker(DockerBuild{Context: "tools/otel"}), true},
+		"separate modules beside a Dockerfile":       {pgoDocker(DockerBuild{Context: "tools/otel"}), false},
+		"that Dockerfile, handed build arguments":    {pgoDocker(DockerBuild{Context: "tools/otel", BuildArgs: map[string]string{"RUNTIME_IMAGE": "reg/shop"}}), true},
 		"separate modules and a directory of others": {pgoDocker(DockerBuild{Context: "tools/bindir"}), true},
 		"separate modules and build output":          {pgoDocker(DockerBuild{Context: "tools/output"}), true},
 		"separate modules and a hidden directory":    {pgoDocker(DockerBuild{Context: "tools/hidden"}), true},
@@ -114,6 +133,48 @@ func TestRPCHostsMayServe(t *testing.T) {
 			// A handler not found in this checkout may be anyone's.
 			if !rules.mayServe(hosts[1], "") {
 				t.Error("an rpc without a handler here is ruled out")
+			}
+		})
+	}
+}
+
+// A Dockerfile beside separate modules says whose code its image holds only
+// when everything it takes in is known to be somebody else's.
+func TestRPCHostsCodelessDockerfile(t *testing.T) {
+	for name, tc := range map[string]struct {
+		dockerfile string
+		want       bool // brings none of the project's code
+	}{
+		"a collector":                        {rrCollectorDockerfile, true},
+		"scratch":                            {"FROM golang:1.27 AS build\nFROM scratch\nCOPY --from=build /x /x\n", true},
+		"a stage by number":                  {"FROM golang\nFROM alpine:3\nCOPY --from=0 /x /x\n", true},
+		"an earlier stage as a base":         {"FROM --platform=$BUILDPLATFORM debian AS Base\nFROM base\n", true},
+		"an image named by a default":        {"ARG V\nFROM ${V:-alpine}\n", true},
+		"the project's server image":         {"FROM reg/shop:server\nCOPY quota /plugins/quota\n", false},
+		"it in a stage that is not the last": {"FROM reg/shop AS shop\nFROM scratch\nCOPY --from=shop /server /server\n", false},
+		"it copied out of":                   {"FROM scratch\nCOPY --from=reg/shop:v1 /server /server\n", false},
+		"it in a mount":                      {"FROM alpine\nRUN --mount=type=bind,from=reg/shop,target=/s cp /s/server /\n", false},
+		"it as an argument's default":        {"ARG BASE=reg/shop\nFROM $BASE\n", false},
+		"an argument without a default":      {"ARG BASE\nFROM $BASE\n", false},
+		"an argument of an earlier stage":    {"FROM alpine\nARG BASE=alpine\nFROM $BASE\n", false},
+		"an image of an unknown owner":       {"FROM quay.io/other/base\n", false},
+		"a name that only looks official":    {"FROM reg/golang\n", false},
+		"an official image that is a server": {"FROM nginx\n", false},
+		"the project's module installed":     {"FROM golang\nRUN go install github.com/acme/shop/cmd/shop@v1\n", false},
+		"a download":                         {"FROM alpine\nADD https://dl.example.com/server /server\n", false},
+		"a continued FROM":                   {"FROM \\\n  reg/shop\n", false},
+		"no FROM":                            {"# empty\n", false},
+		"a lone continuation":                {"\\\n\\\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := rrHostsProject(t)
+			if err := os.WriteFile(filepath.Join(root, "tools/otel/Dockerfile"), []byte(tc.dockerfile), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			w := clusterWL("w", "x", "ns", pgoDocker(DockerBuild{Context: "tools/otel", Dockerfile: "tools/otel/Dockerfile"}))
+			host := rpcHostsOf(&KCLEntities{Workloads: []WorkloadEntity{w}})[0]
+			if got := !newRPCHostRules(root).mayServe(host, "internal/handlers/item"); got != tc.want {
+				t.Errorf("ruled out = %v, want %v:\n%s", got, tc.want, tc.dockerfile)
 			}
 		})
 	}
@@ -210,7 +271,7 @@ func TestRPCHostsOfRawManifests(t *testing.T) {
 		}
 	}
 	want := []string{"api=:cmd/shop", "admin=Deployment/admin:cmd/shop", "backoffice=StatefulSet/named:cmd/shop", "sidecar=DaemonSet/sidecar:cmd/shop",
-		"init=Job/init:cmd/shop", "nightly=CronJob/nightly:", "Pod/api=Pod/api:cmd/shop", "listed=Deployment/listed:cmd/shop", "gateway=StatefulSet/gateway:", "delayed=Deployment/delayed:cmd/shop"}
+		"init=Job/init:cmd/shop", "nightly=CronJob/nightly:", "Pod/api=Pod/api:cmd/shop", "listed=Deployment/listed:cmd/shop", "delayed=Deployment/delayed:cmd/shop"}
 	if !slices.Equal(got, want) {
 		t.Errorf("hosts = %q\nwant    %q", got, want)
 	}

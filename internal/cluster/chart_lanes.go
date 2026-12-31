@@ -29,6 +29,14 @@ import (
 // different clusters at the same time.
 const ChartOrderPerCluster = "per_cluster"
 
+// applyChartsInOrder applies charts in the order opts.HelmChartOrder names.
+func applyChartsInOrder(ctx context.Context, opts ApplyOpts, charts []renderedChart) error {
+	if opts.HelmChartOrder == ChartOrderPerCluster {
+		return applyRenderedChartsPerCluster(ctx, opts.Context, charts, opts.Quiet)
+	}
+	return applyRenderedCharts(ctx, opts.Context, charts, opts.Quiet)
+}
+
 // applyRenderedChartsPerCluster is applyRenderedCharts with the declared order
 // kept within each cluster only.
 func applyRenderedChartsPerCluster(ctx context.Context, kctx string, charts []renderedChart, quiet bool) error {

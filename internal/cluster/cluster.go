@@ -1169,11 +1169,7 @@ func applyRenderedNoWait(ctx context.Context, opts ApplyOpts, manifests string) 
 	if err := applyChartClusterPrerequisites(ctx, opts.Context, renderedCharts, manifests, chartPrerequisites); err != nil {
 		return nil, err
 	}
-	applyCharts := applyRenderedCharts
-	if opts.HelmChartOrder == ChartOrderPerCluster {
-		applyCharts = applyRenderedChartsPerCluster
-	}
-	if err := applyCharts(ctx, opts.Context, renderedCharts, opts.Quiet); err != nil {
+	if err := applyChartsInOrder(ctx, opts, renderedCharts); err != nil {
 		return nil, err
 	}
 

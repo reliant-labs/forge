@@ -66,10 +66,10 @@ func chartLanes(ctx context.Context, primary string, charts []renderedChart) (la
 		if uids[kctx] == "" {
 			o, err := getChartObject(ctx, kctx, inventoryEntry{Kind: "Namespace", Name: chartStateNamespace})
 			if err != nil {
-				return [][]int{one}, fmt.Sprintf("cannot tell which cluster %q is: %v", kctx, err)
+				return [][]int{one}, fmt.Sprintf("forge cannot tell which cluster %q is: %v", kctx, err)
 			}
 			if o == nil || o.Metadata.UID == "" {
-				return [][]int{one}, fmt.Sprintf("cannot tell which cluster %q is: its %s namespace has no UID", kctx, chartStateNamespace)
+				return [][]int{one}, fmt.Sprintf("forge cannot tell which cluster %q is: its %s namespace has no UID", kctx, chartStateNamespace)
 			}
 			uids[kctx] = o.Metadata.UID
 		}

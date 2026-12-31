@@ -200,7 +200,7 @@ func TestApplyRenderedCharts_ClustersAtTheSameTime(t *testing.T) {
 func TestApplyRenderedCharts_OneLaneUnlessTheClustersDiffer(t *testing.T) {
 	for name, tc := range map[string]struct{ hub, daemon, says string }{
 		"one cluster under two contexts": {hub: "uid", daemon: "uid", says: "one after another, because they all go to one cluster"},
-		"a cluster without a UID":        {hub: "uid", says: `one after another, because cannot tell which cluster "daemon" is`},
+		"a cluster without a UID":        {hub: "uid", says: `one after another, because forge cannot tell which cluster "daemon" is`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newLaneFixture(t, tc.hub, tc.daemon, "")

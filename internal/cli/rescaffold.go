@@ -402,10 +402,8 @@ func rescaffoldRemainingPaths(root string, cfg *config.ProjectConfig, paths []st
 	}
 	var unrenderable []string
 	if len(remaining) > 0 {
-		staging, stageErr := stagedProjectScaffold(root, cfg)
-		if staging != "" {
-			defer func() { _ = os.RemoveAll(staging) }()
-		}
+		staging, discard, stageErr := stagedProjectScaffoldHook(root, cfg)
+		defer discard()
 		for _, p := range remaining {
 			written, werr := rescaffoldFromRenderers(root, cfg, staging, p)
 			if werr != nil {
@@ -471,13 +469,20 @@ func rescaffoldRenderableByUpgrade(root string, cfg *config.ProjectConfig, p str
 	return false
 }
 
+// stagedProjectScaffoldHook is stagedProjectScaffold behind a seam, so a test
+// that rescaffolds every file of one project can render its scaffold once
+// (stageProjectScaffoldOnce). Nothing outside tests replaces it.
+var stagedProjectScaffoldHook = stagedProjectScaffold
+
 // stagedProjectScaffold renders `forge project new`'s output for this project
-// into a fresh temp dir. The caller removes it.
-func stagedProjectScaffold(root string, cfg *config.ProjectConfig) (string, error) {
-	staging, err := os.MkdirTemp("", "forge-rescaffold-*")
+// into a fresh temp dir. The caller calls discard, which is never nil, when it
+// is done with the dir.
+func stagedProjectScaffold(root string, cfg *config.ProjectConfig) (staging string, discard func(), err error) {
+	staging, err = os.MkdirTemp("", "forge-rescaffold-*")
 	if err != nil {
-		return "", err
+		return "", func() {}, err
 	}
+	discard = func() { _ = os.RemoveAll(staging) }
 	// The scaffold announces itself on stdout; a rescaffold reports only
 	// what it re-created.
 	var sink bytes.Buffer
@@ -485,7 +490,7 @@ func stagedProjectScaffold(root string, cfg *config.ProjectConfig) (string, erro
 	err = withStdout(&sink, func() error {
 		return generator.ScaffoldProjectInto(root, staging, cfg)
 	})
-	return staging, err
+	return staging, discard, err
 }
 
 // normalizeRescaffoldPaths turns user-typed paths into sorted, deduplicated

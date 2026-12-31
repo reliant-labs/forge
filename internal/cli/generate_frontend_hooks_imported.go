@@ -71,8 +71,7 @@ func generateImportedFrontendHooks(cfg *config.ProjectConfig, projectDir string,
 		return nil
 	}
 	if cfg.IsFrontendWorkspacesEnabled() {
-		return fmt.Errorf("package.json forge.imported_hooks is not supported with frontend workspaces " +
-			"(the shared packages/hooks package): remove imported_hooks, or turn the workspaces layout off")
+		return generateWorkspaceImportedHooks(cfg, projectDir, cs, extractImportedServices)
 	}
 	tmpl, err := parseHooksTemplate()
 	if err != nil {

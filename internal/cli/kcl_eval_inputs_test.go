@@ -5,6 +5,7 @@ package cli
 // cannot judge is a refusal.
 
 import (
+	"encoding/json"
 	"io/fs"
 	"maps"
 	"os"
@@ -182,6 +183,70 @@ func TestKCLEnvFingerprint_UnknownSuffixRefused(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Entering more lambdas must not turn an untrusted outer parameter into a str.
+func TestKCLEnvFingerprint_NestedUntypedParameters(t *testing.T) {
+	for _, param := range []string{"n", "n: any"} {
+		for _, fn := range kclPathFuncs {
+			for _, path := range []string{
+				`"alerts/" + n.replace("/", "") + ".sql"`,
+				`"alerts/${n.replace('/', '')}.sql"`,
+			} {
+				for _, inner := range []string{"lambda m", "lambda m { lambda p"} {
+					t.Run(param+"/"+fn+"/"+path+"/"+inner, func(t *testing.T) {
+						app := kclInputsProject(t)
+						body := "import file\nx = lambda " + param + " { " + inner + " { file." + fn + "(" + path + ") } }\n"
+						if strings.Contains(inner, "lambda p") {
+							body = strings.TrimSuffix(body, "\n") + " }\n"
+						}
+						writeKCLFiles(t, app, map[string]string{"deploy/kcl/prod/main.k": body})
+						if _, err := kclProdFingerprint(t, app); err == nil || !strings.Contains(err.Error(), "only the evaluation knows") {
+							t.Fatalf("refusal = %v, want an unknown-path refusal", err)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+// A dict's replace is not str.replace: it can escape the directory that a
+// sanitized string would stay inside. Cache-on must still read fresh output.
+func TestKCLEvalCache_NestedUntypedParameterReadsOutsideDirectory(t *testing.T) {
+	if testing.Short() {
+		t.Skip("executes real KCL child processes; runs in task test")
+	}
+	resetDevStackGlobals(t)
+	t.Setenv(kclEvalCacheEnv, kclEvalOn)
+	for _, param := range []string{"n", "n: any"} {
+		t.Run(param, func(t *testing.T) {
+			app := kclInputsProject(t)
+			writeKCLFiles(t, app, map[string]string{
+				"deploy/kcl/prod/main.k": `import file
+_outer = lambda ` + param + ` { lambda m { file.read("alerts/" + n.replace("/", "") + ".sql") } }
+_inner = _outer({replace = lambda a, b { "../other" }})
+output = _inner(0)
+`,
+				"other.sql": "first",
+			})
+			ctx := withKCLEvalCache(t.Context())
+			for _, want := range []string{"first", "second"} {
+				writeKCLFiles(t, app, map[string]string{"other.sql": want})
+				out, err := evalProd(ctx, app)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var doc struct{ Output string }
+				if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Output != want {
+					t.Fatalf("output = %s (%v), want %q", out, err, want)
+				}
+			}
+			if got := kclEvalCacheFrom(ctx).summary(); !strings.Contains(got, "2 asked for, 2 run; not cacheable: 2") {
+				t.Errorf("summary = %q, want both evaluations refused caching", got)
+			}
+		})
 	}
 }
 

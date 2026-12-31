@@ -35,6 +35,7 @@ var mainCompatAllowlist = map[string]string{}
 // it). Once main renders the change too, the entry does nothing and can go.
 var mainCompatIgnored = []func(render any){
 	ignoreDerivedTargetStatuses,
+	ignoreExecutorPinAssertions,
 }
 
 // ignoreDerivedTargetStatuses: the check derived for a hosted workload records
@@ -56,6 +57,23 @@ func ignoreDerivedTargetStatuses(render any) {
 			ignoreDerivedTargetStatuses(e)
 		}
 	}
+}
+
+// ignoreExecutorPinAssertions: a remediation policy that names no executor image
+// renders no executor and is listed in ml_remediation_no_executor. Two fixtures
+// asserted otherwise: positive_ml_remediation.k that the policy adds no other
+// key, positive_ml_remediation_executor_offline.k that a pinned
+// ML_REMEDIATOR_IMAGE starts the executor of a policy that names none. Only
+// those two results are dropped, by fixture.
+func ignoreExecutorPinAssertions(render any) {
+	v, ok := render.(map[string]any)
+	if !ok {
+		return
+	}
+	if _, ok := v["assert_one_entry_per_declaring_stack"]; ok {
+		delete(v, "assert_rest_unchanged")
+	}
+	delete(v, "assert_implied_renders_once_pinned")
 }
 
 // withoutIgnored is outcome with every mainCompatIgnored difference dropped. A

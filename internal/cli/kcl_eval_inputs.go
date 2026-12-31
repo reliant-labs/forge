@@ -350,8 +350,8 @@ func (w *kclFactsWalker) strParams(lambda map[string]any) map[string]bool {
 	inside := &kclFactsWalker{facts: &kclFileFacts{binds: map[string]int{}}, consts: map[string]map[string]any{}}
 	inside.bind(lambda, false)
 	out := map[string]bool{}
-	for name := range w.strs {
-		out[name] = inside.facts.binds[name] == 0
+	for name, trusted := range w.strs {
+		out[name] = trusted && inside.facts.binds[name] == 0
 	}
 	params, _ := lambda["args"].(map[string]any)
 	names, _ := params["args"].([]any)

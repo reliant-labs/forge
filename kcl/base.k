@@ -138,7 +138,7 @@ FORGE_QUERY_IMAGE: str = "ghcr.io/reliant-labs/forge-query:v1.65.0@sha256:109b9a
 # The restore drill (cmd/forge-dbdrill): forge's own image, published as the
 # one above is (.github/workflows/release-dbdrill-image.yml; docs/releasing.md,
 # "The forge-dbdrill image"). EMPTY until the first release publishes it.
-FORGE_DBDRILL_IMAGE: str = ""
+FORGE_DBDRILL_IMAGE: str = "ghcr.io/reliant-labs/forge-dbdrill:v1.66.0@sha256:ae0d22b44f1ea528b20c673cbc3b65e9a4d62dfc38003a343a1f1149fef07e94"
 
 # The node-local Service the agent DaemonSet is reached through
 # (internalTrafficPolicy: Local), in `Observability.agent.namespace`.

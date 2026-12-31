@@ -3,6 +3,7 @@ package mlremediator
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -152,5 +153,66 @@ func TestAct_DelayedResumeApprovalAfterPodsDisappear(t *testing.T) {
 				t.Fatal("invalid expiry authorized a JobSet completion mark")
 			}
 		})
+	}
+}
+
+// A policy whose budget was 0 starts to act while a proposal is open. The
+// restarted executor sends the old proposal and then, once, that the action
+// waits for an approval; a later restart sends only what holds.
+func TestAct_ProposalIsReportedAgainWhenItsReasonChanges(t *testing.T) {
+	ctx := context.Background()
+	cp := &stubCP{}
+	budget := func(n int) func(*mlremediate.Policy) {
+		return func(p *mlremediate.Policy) {
+			p.MaxActionsPerHour = n
+			p.Rules = []mlremediate.Rule{{On: mlremediate.TriggerGPUError, Do: []string{mlremediate.DoCordonNode}, Approve: true}}
+		}
+	}
+	first, kube, _ := newActExecutor(t, cp, budget(0))
+	first.recorder = Recorder{Kube: kube, Namespace: first.Namespace}
+	at := first.now()
+	// run is one life of the executor on the same cluster: replay, two plans, a flush.
+	run := func(n int) []string {
+		t.Helper()
+		e, _, _ := newActExecutor(t, cp, budget(n))
+		at = at.Add(time.Minute)
+		now := at
+		e.Kube, e.recorder, e.Now = kube, Recorder{Kube: kube, Namespace: e.Namespace}, func() time.Time { return now }
+		cp.mu.Lock()
+		cp.reports = nil
+		cp.mu.Unlock()
+		if err := e.replay(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := e.PlanOnce(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e.Flush(ctx)
+		cp.mu.Lock()
+		defer cp.mu.Unlock()
+		var reasons []string
+		for _, r := range cp.reports {
+			if r.Transition != TransitionProposed {
+				t.Fatalf("reported %s %s, want proposals only", r.Action.Do, r.Transition)
+			}
+			reasons = append(reasons, r.Reason)
+		}
+		return reasons
+	}
+	for i, life := range []struct {
+		budget int
+		want   []string
+	}{
+		{0, []string{""}},
+		{6, []string{"", ReasonAwaitApproval}},
+		{6, []string{ReasonAwaitApproval}},
+		{0, []string{ReasonAwaitApproval, ""}},
+		{6, []string{ReasonAwaitApproval}},
+	} {
+		if got := run(life.budget); !slices.Equal(got, life.want) {
+			t.Errorf("life %d, budget %d: reported %q, want %q", i+1, life.budget, got, life.want)
+		}
 	}
 }

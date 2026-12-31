@@ -45,7 +45,10 @@ const (
 // OccurrenceOnce is the occurrence id of a transition that happens at most
 // once per action (proposed, applied, suppressed): fixed, so a retry or a
 // replay after a restart dedupes on the control plane. A repeatable
-// transition (failed) carries a fresh UUID, kept in its Event for replay.
+// transition (failed) carries a fresh UUID, kept in its Event for replay. A
+// proposal that says what it waits for carries that reason instead: it is
+// reported once per reason, so one made while the policy only proposed is
+// reported again when the policy starts to act.
 const OccurrenceOnce = "once"
 
 // ExecutorInfo is PullMlRemediationWorkRequest.executor.

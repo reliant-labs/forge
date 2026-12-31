@@ -290,9 +290,10 @@ func (e *Executor) replay(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("replay the local record: %w", err)
 	}
+	last := lastProposals(rs)
 	e.mu.Lock()
 	for _, r := range rs {
-		if e.reported[r.Key()] {
+		if e.reported[r.Key()] || (r.Transition == TransitionProposed && last[r.Action.ID] != r.Key()) {
 			continue
 		}
 		e.reported[r.Key()] = true
@@ -305,6 +306,24 @@ func (e *Executor) replay(ctx context.Context) error {
 	e.mu.Unlock()
 	e.Log.Info("replayed the local record", "reports", len(rs))
 	return nil
+}
+
+// lastProposals is the key of each action's newest proposal. The control plane
+// keeps the last one it is sent, and Events are listed in no order of time: an
+// older one is not replayed, and not counted as reported either, so the plan
+// reports it again if it is what holds now.
+func lastProposals(rs []Report) map[string]string {
+	newest := map[string]Report{}
+	for _, r := range rs {
+		if have, ok := newest[r.Action.ID]; r.Transition == TransitionProposed && (!ok || r.At.After(have.At)) {
+			newest[r.Action.ID] = r
+		}
+	}
+	keys := make(map[string]string, len(newest))
+	for id, r := range newest {
+		keys[id] = r.Key()
+	}
+	return keys
 }
 
 func (e *Executor) pullLoop(ctx context.Context) {

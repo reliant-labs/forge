@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -595,7 +596,7 @@ func TestEventsCmd_Wiring(t *testing.T) {
 	now := time.Now()
 	fake, target := newFakeEventsServer(t, testEvent("release.cut", now, map[string]any{"gitRef": "main"}))
 	prev := resolveEventsTarget
-	resolveEventsTarget = func(context.Context, string, string, string) (eventsTarget, error) { return target, nil }
+	resolveEventsTarget = func(context.Context, eventsTargetRequest) (eventsTarget, error) { return target, nil }
 	t.Cleanup(func() { resolveEventsTarget = prev })
 
 	run := func(args ...string) (string, error) {
@@ -624,5 +625,190 @@ func TestEventsCmd_Wiring(t *testing.T) {
 	}
 	if jerr := json.Unmarshal([]byte(out), &doc); jerr != nil || doc.OK || doc.ExitCode != exitUndetermined || !strings.Contains(doc.Error, eventsNotRecordedMsg) {
 		t.Errorf("list --json on an older control plane = %s (err %v, decode %v)", out, err, jerr)
+	}
+}
+
+// readsAs is a target whose credential carries exactly scopes.
+func readsAs(target eventsTarget, scopes ...string) eventsTarget {
+	target.Access = eventsAccessOf(cloud.Credential{Source: cloud.SourceHelper, Scopes: scopes})
+	target.OrgFrom = eventsOrgCredential
+	return target
+}
+
+func listJSON(t *testing.T, target eventsTarget, types ...string) (eventsListDocument, error) {
+	t.Helper()
+	var out bytes.Buffer
+	err := runEventsList(context.Background(), target, eventsQuery{Types: types}, parseEventsSince("1h", time.Now()), 10, true, &out)
+	var doc eventsListDocument
+	if jerr := json.Unmarshal(out.Bytes(), &doc); jerr != nil {
+		t.Fatalf("not one document: %v\n%s", jerr, out.String())
+	}
+	return doc, err
+}
+
+// "Nothing there" and "not allowed to read" are two answers: the control plane
+// gives the same empty page for both.
+func TestEventsList_EmptyIsNotUnreadable(t *testing.T) {
+	_, target := newFakeEventsServer(t)
+
+	doc, err := listJSON(t, readsAs(target, "obs:read"), "alert.*")
+	if err != nil || !doc.OK || len(doc.UnreadableTypes) != 0 || doc.UnreadableTypes == nil || !doc.AccessKnown {
+		t.Errorf("readable and empty: err %v, doc %+v", err, doc)
+	}
+
+	doc, err = listJSON(t, readsAs(target, "deploy:read"), "alert.firing", "alert.resolved")
+	if exitCodeForError(err) != exitUndetermined || doc.OK || doc.ExitCode != exitUndetermined || !strings.Contains(doc.Error, "alert.* needs obs:read (or events:read)") {
+		t.Errorf("nothing requested is readable: err %v, doc %+v", err, doc)
+	}
+	if len(doc.UnreadableTypes) != 2 || doc.UnreadableTypes[0] != (unreadableEventType{Type: "alert.firing", Scope: "obs:read"}) {
+		t.Errorf("unreadable_types = %+v", doc.UnreadableTypes)
+	}
+
+	doc, err = listJSON(t, readsAs(target, "deploy:read"), "release.*", "alert.*")
+	if err != nil || !doc.OK || len(doc.UnreadableTypes) != 1 || doc.UnreadableTypes[0].Type != "alert.*" {
+		t.Errorf("one of two readable: err %v, doc %+v", err, doc)
+	}
+
+	doc, err = listJSON(t, target, "alert.*") // a --token: its scopes are not known
+	if err != nil || doc.AccessKnown || len(doc.UnreadableTypes) != 0 {
+		t.Errorf("unknown scopes: err %v, doc %+v", err, doc)
+	}
+}
+
+func TestEventsList_TextNamesWhatIsNotShown(t *testing.T) {
+	now := time.Now()
+	_, target := newFakeEventsServer(t, testEvent("release.cut", now, map[string]any{"gitRef": "main"}))
+	var out bytes.Buffer
+	if err := runEventsList(context.Background(), readsAs(target, "deploy:read"), eventsQuery{Types: []string{"release.*", "alert.*"}}, parseEventsSince("1h", now), 10, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "cut from main") || !strings.Contains(out.String(), "not shown, because this credential cannot read them: alert.* needs obs:read") {
+		t.Errorf("output:\n%s", out.String())
+	}
+}
+
+// Without this the follower waits forever for events it would never be shown.
+func TestEventsTail_RefusesWhatItCannotRead(t *testing.T) {
+	fake, target := newFakeEventsServer(t)
+	err := runEventsTail(context.Background(), readsAs(target, "deploy:read"), eventsQuery{Types: []string{"alert.*"}}, eventsTailOptions{
+		Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, Wait: func(context.Context, time.Duration) error { return context.Canceled },
+	})
+	if exitCodeForError(err) != exitUndetermined || err == nil || !strings.Contains(err.Error(), "obs:read") || len(fake.lastRequests()) != 0 {
+		t.Errorf("err = %v after %d requests", err, len(fake.lastRequests()))
+	}
+}
+
+// Only read scopes, and only those of the requested types.
+func TestEventReadScopes(t *testing.T) {
+	all := []string{"deploy:read", "obs:read", "tests:read", "vuln:read"}
+	for _, tc := range []struct{ types, want []string }{
+		{[]string{"alert.firing", "alert.resolved", "issue.*"}, []string{"obs:read"}},
+		{[]string{"release.*", "test_run.*"}, []string{"deploy:read", "tests:read"}},
+		{nil, all},
+		{[]string{"something_new.*"}, all},
+		{[]string{"admin_action.*"}, []string{"admin:read"}},
+		{[]string{"events_of_tomorrow.*", "admin_action.*"}, append(slices.Clone(all), "admin:read")},
+	} {
+		if got := eventReadScopes(tc.types); !slices.Equal(got, tc.want) {
+			t.Errorf("%v: scopes = %v, want %v", tc.types, got, tc.want)
+		}
+	}
+}
+
+func TestEventsAccess(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cred  cloud.Credential
+		types []string
+		known bool
+		want  int
+	}{
+		{"events:read reads the feed but no findings", cloud.Credential{Source: cloud.SourceHelper, Scopes: []string{"events:read"}}, nil, true, 3},
+		{"admin actions are not missing where nobody named them", cloud.Credential{Source: cloud.SourceHelper, Scopes: []string{"deploy:read", "obs:read", "tests:read", "vuln:read"}}, nil, true, 0},
+		{"write implies read for a token", cloud.Credential{Source: cloud.SourceHelper, Scopes: []string{"deploy:write"}}, []string{"release.*"}, true, 0},
+		{"what a person's login may read is the control plane's to say", cloud.Credential{Source: cloud.SourceLogin, Kind: cloud.KindHuman, Scopes: []string{"deploy:write"}}, []string{"alert.*"}, false, 0},
+		{"a stored token login may be elevated", cloud.Credential{Source: cloud.SourceLogin, Scopes: []string{"deploy:read"}}, []string{"alert.*"}, false, 0},
+		{"a scope this forge does not know", cloud.Credential{Source: cloud.SourceHelper, Scopes: []string{"new:scope"}}, []string{"alert.*"}, false, 0},
+		{"a family this forge does not know", cloud.Credential{Source: cloud.SourceHelper, Scopes: []string{"obs:read"}}, []string{"something_new.*"}, false, 0},
+		{"beside one it does", cloud.Credential{Source: cloud.SourceHelper, Scopes: []string{"deploy:read"}}, []string{"something_new.*", "alert.*"}, false, 1},
+		{"site audits are not of the feed", cloud.Credential{Source: cloud.SourceHelper, Scopes: []string{"events:read"}}, []string{"site_audit.completed"}, true, 1},
+		{"admin actions", cloud.Credential{Source: cloud.SourceHelper, Scopes: []string{"deploy:read", "obs:read", "tests:read", "vuln:read"}}, []string{"admin_action.*"}, true, 1},
+	} {
+		a := eventsAccessOf(tc.cred)
+		if got := a.unreadable(tc.types, nil); a.knownFor(tc.types) != tc.known || len(got) != tc.want {
+			t.Errorf("%s: known %v, unreadable %v", tc.name, a.knownFor(tc.types), got)
+		}
+	}
+}
+
+// The org is the project's, or is said not to be: never another org's answer
+// passed off as this project's.
+func TestEventsProjectOrg(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		status       int
+		code         string
+		wantID, from string
+		wantErr      bool
+	}{
+		{name: "the project's", status: http.StatusOK, wantID: "org-1", from: eventsOrgProject},
+		{name: "no such project", status: http.StatusNotFound, code: cloud.CodeNotFound, from: eventsOrgDefault},
+		{name: "refused", status: http.StatusForbidden, code: cloud.CodePermissionDenied, wantErr: true},
+		{name: "unavailable", status: http.StatusServiceUnavailable, code: cloud.CodeUnavailable, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.status != http.StatusOK {
+					writeConnectError(w, tc.status, tc.code, "fake refusal")
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"projectId": "p-1", "orgId": "org-1"})
+			}))
+			t.Cleanup(srv.Close)
+			c := cloud.NewClient(cloud.Endpoint{URL: srv.URL, ProjectName: "shop"}, cloud.Credential{Token: "t", Kind: cloud.KindHuman})
+			id, from, err := eventsProjectOrg(context.Background(), c)
+			if id != tc.wantID || from != tc.from || (err != nil) != tc.wantErr {
+				t.Errorf("org = %q from %q, err %v", id, from, err)
+			}
+		})
+	}
+}
+
+// A session's token is of one org. forge names it where the token may read it,
+// and says when that org does not hold the checkout's project.
+func TestEventsCredentialOrg(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		scopes        []string
+		held          bool
+		org, notHeld  string
+		wantNoRequest bool
+	}{
+		{name: "holds the project", scopes: []string{"deploy:read"}, held: true, org: "org-1"},
+		{name: "another org's project", scopes: []string{"deploy:read"}, org: "org-1", notHeld: "shop"},
+		{name: "may not read it", scopes: []string{"obs:read"}, wantNoRequest: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case strings.HasSuffix(r.URL.Path, cloud.ProcGetOrganization):
+					_ = json.NewEncoder(w).Encode(cloud.OrganizationReply("org-1"))
+				case tc.held:
+					_ = json.NewEncoder(w).Encode(map[string]any{"projectId": "p-1", "orgId": "org-1"})
+				default:
+					writeConnectError(w, http.StatusNotFound, cloud.CodeNotFound, "hosted project not found")
+				}
+			}))
+			t.Cleanup(srv.Close)
+			org, notHeld := eventsCredentialOrg(context.Background(), cloud.Endpoint{URL: srv.URL, ProjectName: "shop"},
+				cloud.Credential{Token: "t", Source: cloud.SourceHelper, Scopes: tc.scopes})
+			if org != tc.org || notHeld != tc.notHeld || (requests == 0) != tc.wantNoRequest {
+				t.Errorf("org %q, not held %q after %d requests", org, notHeld, requests)
+			}
+		})
 	}
 }

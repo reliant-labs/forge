@@ -30,6 +30,7 @@ import (
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/obsout"
+	"github.com/reliant-labs/forge/pkg/accesstoken"
 )
 
 const (
@@ -63,10 +64,45 @@ type eventsTarget struct {
 	Endpoint string
 	// Project is forge.yaml's name, "" outside a project.
 	Project string
-	// OrgID is the project's org for a person's login, "" for the
-	// credential's own (a machine credential has one org; a person's
-	// default org answers otherwise).
-	OrgID string
+	// OrgID is --org, or the project's org for a person's login; "" where
+	// the control plane picks it, which OrgFrom explains.
+	OrgID   string
+	OrgFrom string
+	// NotHeld is the checkout's project when that org is known not to hold it.
+	NotHeld string
+	// Access is which event families the credential can read.
+	Access eventsAccess
+}
+
+// Where the org a read is of comes from (organization.from).
+const (
+	eventsOrgFlag       = "flag"          // --org
+	eventsOrgProject    = "project"       // the org that holds this checkout's project
+	eventsOrgCredential = "credential"    // a machine credential has one org, and reads no other
+	eventsOrgDefault    = "login_default" // the person's default org
+)
+
+// org says which org a read is of, for a message.
+func (t eventsTarget) org() string {
+	switch {
+	case t.OrgID != "":
+		if t.NotHeld != "" {
+			return fmt.Sprintf("organization %s (which does not hold project %s)", t.OrgID, t.NotHeld)
+		}
+		return "organization " + t.OrgID
+	case t.OrgFrom == eventsOrgDefault:
+		return "your login's default organization (name another with --org)"
+	}
+	return "the credential's organization"
+}
+
+// eventsTargetRequest is what a verb needs its target for.
+type eventsTargetRequest struct {
+	// Retry is the command, for a message that says how to run it again.
+	Retry                string
+	Token, Endpoint, Org string
+	// Types are the requested event types; empty is every one.
+	Types []string
 }
 
 // resolveEventsTarget is a seam so tests drive the verbs against a fake
@@ -78,8 +114,13 @@ var resolveEventsTarget = resolveBoundEventsTarget
 // --endpoint names, else Reliant cloud. A person's login acts in no org of
 // its own, so the project's org is resolved once here; the reads then carry
 // it as org_id and no per-call project target (a follower polls).
-func resolveBoundEventsTarget(ctx context.Context, retry, flagToken, endpoint string) (eventsTarget, error) {
-	url, err := undeclaredControlPlane(projectDirForKCL(), endpoint, "the org's platform events are read from the control plane this project is bound to", retry)
+//
+// The credential is asked for the read scopes of the requested types and
+// nothing else: a session's token carries no obs:read otherwise, and the
+// control plane leaves a family it may not read out of the answer rather than
+// refusing it.
+func resolveBoundEventsTarget(ctx context.Context, r eventsTargetRequest) (eventsTarget, error) {
+	url, err := undeclaredControlPlane(projectDirForKCL(), r.Endpoint, "the org's platform events are read from the control plane this project is bound to", r.Retry)
 	if err != nil {
 		return eventsTarget{}, err
 	}
@@ -87,24 +128,74 @@ func resolveBoundEventsTarget(ctx context.Context, retry, flagToken, endpoint st
 	if err != nil {
 		return eventsTarget{}, err
 	}
-	cred, err := cloud.ResolveCredential(flagToken, ep)
+	scopes := eventReadScopes(r.Types)
+	cred, err := cloud.ResolveCredentialScoped(r.Token, ep, scopes)
 	if err != nil {
 		return eventsTarget{}, err
 	}
-	t := eventsTarget{Endpoint: ep.URL, Project: hostedProjectName()}
-	if cred.Kind == "human" && ep.ProjectName != "" {
+	t := eventsTarget{Endpoint: ep.URL, Project: hostedProjectName(), Access: eventsAccessOf(cred)}
+	switch org := strings.TrimSpace(r.Org); {
+	case org != "":
+		t.OrgID, t.OrgFrom = org, eventsOrgFlag
+	case cred.Kind != cloud.KindHuman:
+		t.OrgFrom = eventsOrgCredential
+		t.OrgID, t.NotHeld = eventsCredentialOrg(ctx, ep, cred)
+	case ep.ProjectName == "":
+		t.OrgFrom = eventsOrgDefault
+	default:
 		if pid := boundProjectID(ep); pid != "" {
 			ep.ProjectID = pid
 		}
-		// A project this control plane does not hold leaves the person's
-		// default org, which is where its events would be anyway.
-		if org, err := cloud.ResolveOrganization(ctx, cloud.NewClient(ep, cred)); err == nil {
-			t.OrgID = org
+		if t.OrgID, t.OrgFrom, err = eventsProjectOrg(ctx, cloud.NewClient(ep, cred)); err != nil {
+			return eventsTarget{}, fmt.Errorf("cannot tell which organization holds project %s, so its events cannot be read: %w\nfix: name it with --org <id>", ep.ProjectName, err)
 		}
 	}
 	ep.ProjectName, ep.ProjectID = "", ""
-	t.Client = cloud.NewClient(ep, cred)
+	client := cloud.NewClient(ep, cred)
+	if len(scopes) == 1 {
+		// A stored login is not minted per request; it can be elevated.
+		client.DeclareScope(scopes[0], procListPlatformEvents, procGetPlatformEvent)
+	}
+	t.Client = client
 	return t, nil
+}
+
+// eventsCredentialOrg names a machine credential's own org, and the checkout's
+// project when that org does not hold it. Both reads need deploy:read, and
+// forge does not ask for it only to name an org: without it, or when a read
+// fails, both are "" (the events themselves then name the org).
+func eventsCredentialOrg(ctx context.Context, ep cloud.Endpoint, cred cloud.Credential) (org, notHeld string) {
+	set, err := accesstoken.NewSet(cred.Scopes)
+	if err != nil || !set.Permits(accesstoken.ScopeDeployRead) {
+		return "", ""
+	}
+	project := ep.ProjectName
+	ep.ProjectName, ep.ProjectID = "", ""
+	client := cloud.NewClient(ep, cred)
+	if org, err = cloud.ResolveOrganization(ctx, client); err != nil || project == "" {
+		return org, ""
+	}
+	var ce *cloud.Error
+	err = client.Call(ctx, "controlplane.v1.DeployService/ResolveHostedProject", map[string]any{"name": project}, &struct{}{})
+	if errors.As(err, &ce) && ce.HasCode(cloud.CodeNotFound) {
+		return org, project
+	}
+	return org, ""
+}
+
+// eventsProjectOrg is the org that holds the client's project. A project the
+// control plane does not hold leaves the person's default org, and OrgFrom
+// says so; any other failure is an error, never another org's answer.
+func eventsProjectOrg(ctx context.Context, c cloud.Caller) (id, from string, err error) {
+	org, err := cloud.ResolveOrganization(ctx, c)
+	var ce *cloud.Error
+	switch {
+	case err == nil:
+		return org, eventsOrgProject, nil
+	case errors.Is(err, cloud.ErrHostedProjectUnavailable), errors.As(err, &ce) && ce.HasCode(cloud.CodeNotFound):
+		return "", eventsOrgDefault, nil
+	}
+	return "", "", err
 }
 
 // eventsFilterFlags are the filters every verb shares.
@@ -133,6 +224,10 @@ func (f *eventsFilterFlags) register(cmd *cobra.Command, jsonHelp string) {
 	fs.StringVar(&f.token, "token", "", "Credential to use, ahead of the env var and the credentials file")
 	fs.StringVar(&f.endpoint, "endpoint", "", "Control plane to read: one this project is bound to (.forge/hosted-projects.json) or Reliant cloud (default: the one this project is bound to)")
 	fs.BoolVar(&f.jsonOut, "json", false, jsonHelp)
+}
+
+func (f *eventsFilterFlags) target(retry string) eventsTargetRequest {
+	return eventsTargetRequest{Retry: retry, Token: f.token, Endpoint: f.endpoint, Org: f.org, Types: f.types}
 }
 
 // eventsQuery is the filters as a request.
@@ -268,8 +363,11 @@ automations trigger on these (integration: reliant_cloud, events: [...]).
 
 Each family is read with its own scope (release, promotion, gate, deploy,
 preview: deploy:read; alert, issue: obs:read; test_run, test: tests:read;
-vulnerability: vuln:read). A family the credential cannot read is left out,
-never refused. Events are kept 30 days.`,
+vulnerability: vuln:read; admin_action: admin:read, only when --type names it).
+forge asks its sign-in for only the scopes the requested types need. A family
+the credential cannot read is left out of the answer and named; when that is
+every requested one, the read fails (exit 2).
+Events are kept 30 days.`,
 	}
 	cmd.AddCommand(newEventsListCmd(), newEventsTailCmd(), newEventsShowCmd())
 	return cmdutil.StrictGroup(cmd)
@@ -291,9 +389,13 @@ func newEventsListCmd() *cobra.Command {
 head_cursor of an earlier --json read) shows the first --limit events after
 it, and says how to read on.
 
+--json also says whose events were read (organization) and which requested
+types the credential cannot read (unreadable_types); access_known false means
+forge cannot tell for all of them, so an empty answer may be a missing scope.
+
 Exit codes: 0 read (even when nothing matched), 1 a flag or cursor is wrong,
-2 the events could not be read (no credential, refused, or a control plane
-that does not record them yet).`,
+2 the events could not be read (no credential, refused, none of the requested
+types readable, or a control plane that does not record them yet).`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -301,7 +403,7 @@ that does not record them yet).`,
 				if limit < 1 || limit > eventsMaxLimit {
 					return exitCodeError{code: exitWrong, msg: fmt.Sprintf("--limit %d: give 1 to %d", limit, eventsMaxLimit)}
 				}
-				t, err := resolveEventsTarget(cmd.Context(), "forge events list", f.token, f.endpoint)
+				t, err := resolveEventsTarget(cmd.Context(), f.target("forge events list"))
 				if err != nil {
 					return exitCodeError{code: exitUndetermined, msg: err.Error()}
 				}
@@ -312,8 +414,9 @@ that does not record them yet).`,
 				return runEventsList(cmd.Context(), t, q, parseEventsSince(since, time.Now()), limit, f.jsonOut, cmd.OutOrStdout())
 			}
 			err := run()
-			if err != nil && f.jsonOut {
-				doc := eventsListDocument{Events: []json.RawMessage{}}
+			var denied unreadableEventsError
+			if err != nil && f.jsonOut && !errors.As(err, &denied) {
+				doc := eventsListDocument{Events: []json.RawMessage{}, UnreadableTypes: []unreadableEventType{}}
 				doc.stamp(err)
 				_ = writeJSONDocument(cmd.OutOrStdout(), doc)
 			}
@@ -344,6 +447,23 @@ type eventsListDocument struct {
 	// Truncated: the window was larger than one read scans, so events at
 	// its start were not read.
 	Truncated bool `json:"truncated,omitempty"`
+	// Organization is whose events were read.
+	Organization *eventsOrganization `json:"organization,omitempty"`
+	// UnreadableTypes are the requested types the credential cannot read:
+	// their events are missing from events, whether or not there are any.
+	UnreadableTypes []unreadableEventType `json:"unreadable_types"`
+	// AccessKnown: the credential says which scopes it carries. When false,
+	// unreadable_types cannot be complete.
+	AccessKnown bool `json:"access_known"`
+}
+
+type eventsOrganization struct {
+	// ID is empty where forge could not learn it; From says which org it is.
+	ID string `json:"id,omitempty"`
+	// From is flag, project, credential or login_default.
+	From string `json:"from"`
+	// ProjectNotHeld is the checkout's project when this org does not hold it.
+	ProjectNotHeld string `json:"project_not_held,omitempty"`
 }
 
 // eventsResult is what a list read, before rendering.
@@ -414,16 +534,31 @@ func runEventsList(ctx context.Context, t eventsTarget, q eventsQuery, since eve
 	if err != nil {
 		return eventsErr(err, t.Endpoint, q.Types, since.Cursor)
 	}
+	if t.OrgID == "" && len(res.Events) > 0 {
+		t.OrgID = res.Events[0].OrgID
+	}
+	unreadable := t.Access.unreadable(q.Types, res.Events)
+	denied := allUnreadable(t, q.Types, unreadable)
 	if jsonOut {
 		doc := eventsListDocument{
+			UnreadableTypes: unreadable, AccessKnown: t.Access.knownFor(q.Types),
 			Events: make([]json.RawMessage, 0, len(res.Events)), NextCursor: res.NextCursor,
 			HasMore: res.HasMore, HeadCursor: res.HeadCursor, Omitted: res.Omitted, Truncated: res.Truncated,
 		}
 		for _, ev := range res.Events {
 			doc.Events = append(doc.Events, ev.Raw)
 		}
-		doc.stamp(nil)
-		return writeJSONDocument(stdout, doc)
+		if t.OrgFrom != "" {
+			doc.Organization = &eventsOrganization{ID: t.OrgID, From: t.OrgFrom, ProjectNotHeld: t.NotHeld}
+		}
+		doc.stamp(denied)
+		if err := writeJSONDocument(stdout, doc); err != nil {
+			return err
+		}
+		return denied
+	}
+	if denied != nil {
+		return denied
 	}
 	out := obsout.NewSanitizingWriter(stdout)
 	if len(res.Events) == 0 {
@@ -433,9 +568,16 @@ func runEventsList(ctx context.Context, t eventsTarget, q eventsQuery, since eve
 		} else if since.Raw != "" {
 			what += " since " + since.Raw
 		}
-		fmt.Fprintf(out, "%s%s. A family your credential cannot read is left out: %s.\n", what, eventsFilterText(q), eventScopeHint(q.Types))
+		fmt.Fprintf(out, "%s%s in %s.", what, eventsFilterText(q), t.org())
+		if t.Access.knownFor(q.Types) {
+			fmt.Fprintln(out)
+			writeUnreadableTypes(out, unreadable)
+			return nil
+		}
+		fmt.Fprintf(out, " A family your credential cannot read is left out: %s.\n", eventScopeHint(q.Types))
 		return nil
 	}
+	defer writeUnreadableTypes(out, unreadable)
 	for _, ev := range res.Events {
 		writeEventLine(out, ev, q.manyProjects())
 	}
@@ -507,7 +649,7 @@ Exit codes: 0 interrupted or --count reached, 1 a flag or cursor is wrong,
 			if count < 0 {
 				return exitCodeError{code: exitWrong, msg: "--count must be 0 (forever) or more"}
 			}
-			t, err := resolveEventsTarget(cmd.Context(), "forge events tail", f.token, f.endpoint)
+			t, err := resolveEventsTarget(cmd.Context(), f.target("forge events tail"))
 			if err != nil {
 				return exitCodeError{code: exitUndetermined, msg: err.Error()}
 			}
@@ -567,6 +709,12 @@ func eventsTransient(err error) bool {
 }
 
 func runEventsTail(ctx context.Context, t eventsTarget, q eventsQuery, o eventsTailOptions) error {
+	// Before following: a type that cannot be read would be waited for forever.
+	unreadable := t.Access.unreadable(q.Types, nil)
+	if err := allUnreadable(t, q.Types, unreadable); err != nil {
+		return err
+	}
+	writeUnreadableTypes(o.Stderr, unreadable)
 	out := o.Stdout
 	if !o.JSON {
 		out = obsout.NewSanitizingWriter(o.Stdout)
@@ -688,7 +836,7 @@ pruned after 30 days, or is of a family or env your credential cannot read),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			run := func() error {
-				t, err := resolveEventsTarget(cmd.Context(), "forge events show "+args[0], token, endpoint)
+				t, err := resolveEventsTarget(cmd.Context(), eventsTargetRequest{Retry: "forge events show " + args[0], Token: token, Endpoint: endpoint, Org: org})
 				if err != nil {
 					return exitCodeError{code: exitUndetermined, msg: err.Error()}
 				}

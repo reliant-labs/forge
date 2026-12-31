@@ -16,10 +16,14 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/pkg/accesstoken"
 )
 
 const (
@@ -216,24 +220,167 @@ func eventFamily(typ string) string {
 // test families with deploy:read,
 // and the rest with the same scope as a token. A family a caller cannot read
 // is left out of every answer, never refused.
-var eventFamilyScopes = []struct {
+var eventFamilyScopes = []eventFamilyScope{
+	{Scope: "deploy:read", Feed: true, Families: []string{"release", "promotion", "gate", "deploy", "preview", "freeze"}},
+	{Scope: "deploy:read", Families: []string{"site_audit"}},
+	{Scope: "obs:read", Feed: true, Families: []string{"alert", "issue"}},
+	{Scope: "tests:read", Feed: true, Families: []string{"test_run", "test"}},
+	{Scope: "vuln:read", Families: []string{"vulnerability", "sbom"}},
+	{Scope: "admin:read", OnlyNamed: true, Families: []string{"admin_action"}},
+}
+
+type eventFamilyScope struct {
 	Scope    string
 	Families []string
-}{
-	{"deploy:read", []string{"release", "promotion", "gate", "deploy", "preview", "site_audit"}},
-	{"obs:read", []string{"alert", "issue"}},
-	{"tests:read", []string{"test_run", "test"}},
-	{"vuln:read", []string{"vulnerability", "sbom"}},
+	// Feed: events:read, the feed's umbrella scope, admits them too.
+	Feed bool
+	// OnlyNamed: the scope is asked for only when --type names a family of it.
+	OnlyNamed bool
+}
+
+// eventFamilyRow is family's row, false for a family forge does not know.
+func eventFamilyRow(family string) (eventFamilyScope, bool) {
+	for _, s := range eventFamilyScopes {
+		if slices.Contains(s.Families, family) {
+			return s, true
+		}
+	}
+	return eventFamilyScope{}, false
 }
 
 // eventScopeFor is the read scope of family, "" for one forge does not know.
 func eventScopeFor(family string) string {
-	for _, s := range eventFamilyScopes {
-		if slices.Contains(s.Families, family) {
-			return s.Scope
+	row, _ := eventFamilyRow(family)
+	return row.Scope
+}
+
+// eventReadScopes is the read scopes types need; the default ones when types is
+// empty, and beside the others for a family forge does not know. Never empty:
+// an empty request would mint a token with the login's scopes, which write.
+func eventReadScopes(types []string) []string {
+	var out []string
+	add := func(scope string) {
+		if !slices.Contains(out, scope) {
+			out = append(out, scope)
 		}
 	}
-	return ""
+	addDefaults := func() {
+		for _, s := range eventFamilyScopes {
+			if !s.OnlyNamed {
+				add(s.Scope)
+			}
+		}
+	}
+	for _, t := range types {
+		if row, ok := eventFamilyRow(eventFamily(t)); ok {
+			add(row.Scope)
+		} else {
+			addDefaults()
+		}
+	}
+	if len(out) == 0 {
+		addDefaults()
+	}
+	return out
+}
+
+// eventsAccess is what a credential may read, as far as forge can tell.
+type eventsAccess struct {
+	// known: scopes are what the reads are made with. They are not for a token
+	// given with --token or the token env var, which reports none, nor for a
+	// stored login: a token login can be elevated during the call, and what a
+	// person's login may read is the control plane's to say.
+	known  bool
+	scopes accesstoken.Set
+}
+
+func eventsAccessOf(cred cloud.Credential) eventsAccess {
+	set, err := accesstoken.NewSet(cred.Scopes)
+	if err != nil || cred.Source == cloud.SourceLogin || cred.Kind == cloud.KindHuman {
+		return eventsAccess{}
+	}
+	return eventsAccess{known: true, scopes: set}
+}
+
+// knownFor reports whether unreadable is the whole truth about types: not when
+// forge does not know what one of them needs.
+func (a eventsAccess) knownFor(types []string) bool {
+	return a.known && !slices.ContainsFunc(types, func(t string) bool { return eventScopeFor(eventFamily(t)) == "" })
+}
+
+// reads reports whether the credential's scopes admit family; true where forge
+// cannot tell (knownFor says so).
+func (a eventsAccess) reads(family string) bool {
+	row, ok := eventFamilyRow(family)
+	if !a.known || !ok {
+		return true
+	}
+	return a.scopes.Permits(accesstoken.Scope(row.Scope)) || (row.Feed && a.scopes.Permits(accesstoken.ScopeEventsRead))
+}
+
+// unreadableEventType is a requested type the credential cannot read.
+type unreadableEventType struct {
+	Type string `json:"type"`
+	// Scope is what reading it needs.
+	Scope string `json:"scope"`
+}
+
+// unreadable is the requested types the credential cannot read; with none named,
+// every family (as family.*) that is asked for without being named. A family got has an event of was readable,
+// at least in one env, through a grant the scopes do not show.
+func (a eventsAccess) unreadable(types []string, got []platformEvent) []unreadableEventType {
+	if len(types) == 0 {
+		for _, s := range eventFamilyScopes {
+			if s.OnlyNamed {
+				continue
+			}
+			for _, f := range s.Families {
+				types = append(types, f+".*")
+			}
+		}
+	}
+	out := []unreadableEventType{}
+	for _, t := range types {
+		f := eventFamily(t)
+		if a.reads(f) || slices.ContainsFunc(got, func(ev platformEvent) bool { return eventFamily(ev.Type) == f }) {
+			continue
+		}
+		out = append(out, unreadableEventType{Type: t, Scope: eventScopeFor(f)})
+	}
+	return out
+}
+
+// unreadableEventsError is a read of nothing but types the credential cannot
+// read: its empty answer says nothing about the events.
+type unreadableEventsError struct{ exitCodeError }
+
+func (e unreadableEventsError) Unwrap() error { return e.exitCodeError }
+
+// allUnreadable is that error when it applies to the requested types, else nil.
+func allUnreadable(t eventsTarget, types []string, unreadable []unreadableEventType) error {
+	if len(types) == 0 || len(unreadable) < len(types) {
+		return nil
+	}
+	hint := eventScopeHint(types)
+	if !slices.ContainsFunc(unreadable, func(u unreadableEventType) bool { row, _ := eventFamilyRow(eventFamily(u.Type)); return !row.Feed }) {
+		hint += " (or events:read)"
+	}
+	return unreadableEventsError{exitCodeError{code: exitUndetermined, msg: fmt.Sprintf(
+		"this credential cannot read the requested events of %s on %s, so whether there are any is not known: %s\n"+
+			"fix: %s with an account that holds the scope there (an owner or admin of the organization grants it), or use --token with one that carries it",
+		t.org(), t.Endpoint, hint, cloud.SignInHint())}}
+}
+
+// writeUnreadableTypes names what is missing from an answer.
+func writeUnreadableTypes(w io.Writer, unreadable []unreadableEventType) {
+	if len(unreadable) == 0 {
+		return
+	}
+	types := make([]string, 0, len(unreadable))
+	for _, u := range unreadable {
+		types = append(types, u.Type)
+	}
+	fmt.Fprintf(w, "note: not shown, because this credential cannot read them: %s\n", eventScopeHint(types))
 }
 
 // eventScopeHint names the read scope each family of types needs, or every

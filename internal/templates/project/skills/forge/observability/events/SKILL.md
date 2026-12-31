@@ -66,17 +66,24 @@ record platform events yet.
 | alert, issue | `alert.firing`, `alert.resolved`, `issue.new`, `issue.regressed`, `issue.spiking`, `issue.resolved`, `issue.assigned` | `obs:read` (every member of the org) |
 | test_run, test | `test_run.recorded` (with `coverageDelta`), `test.flake_detected` | `tests:read` (a person: `deploy:read`) |
 | vulnerability, sbom | `vulnerability.scan_completed`, `sbom.recorded` | `vuln:read` |
+| admin_action | an operator ran an admin action; asked for only when `--type` names it | `admin:read` |
 
 Types are only ever added. A control plane records each type once its
 emitter ships, so an older one may serve the log with some families still
 empty. A type this forge has no summary for is listed with its subject's
 label; `show` prints its payload in full.
 
-**Scopes.** A family the credential cannot read is left out of every answer,
-never refused; only a credential that may read no family at all is refused,
-and the refusal names the scope each requested family needs. A token or a
-grant bound to some environments sees those environments' events only. An
-empty answer says which scope a left-out family needs.
+**Scopes.** forge asks its sign-in for the read scopes of the requested types
+and no others, so name `--type` where you can. A type the credential cannot
+read is missing from the answer, and forge says so: a note in the text, and
+`unreadable_types` (`type`, `scope`) in `--json`. When that is every requested
+type, the read fails (exit 2): an empty `events` with exit 0 means there were
+none, unless `access_known` is false: forge cannot tell for a `--token`, a
+stored `forge login` or a family it does not know. `events:read` covers the
+release, promotion, gate, deploy, preview, freeze, alert, issue and test
+families. `organization` says whose events were read (`id` is missing when the
+credential may not read it and there were no events). A token
+or a grant bound to some environments sees those environments' events only.
 
 ## What it is not
 

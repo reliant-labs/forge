@@ -70,7 +70,7 @@ func RPCCallsSQL(rpcServices []string) (string, error) {
 ), judged AS (
     SELECT service, procedure, pts, temporality,
            pts[1].1 > addMinutes({from:DateTime64(9)}, 10)
-               OR (pts[1].3 > {from:DateTime64(9)} AND pts[1].3 <= pts[1].1)
+               OR (pts[1].3 >= {from:DateTime64(9)} AND pts[1].3 <= pts[1].1)
                OR process IN (SELECT process FROM exporting) AS born,
            arrayMap(p -> p.2, pts) AS vs
     FROM series

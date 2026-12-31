@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/atomicfile"
 )
 
 // How an rpc was taken away: [RemovedRPC.Change].
@@ -207,7 +209,7 @@ func buildAt(ctx context.Context, dir, rev string) (*Index, error) {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(p, src, 0o600); err != nil {
+		if err := atomicfile.WriteFile(p, src, 0o600); err != nil {
 			return nil, err
 		}
 	}

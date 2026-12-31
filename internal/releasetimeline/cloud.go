@@ -75,10 +75,11 @@ func DeclareListReleasesLimit(client any) {
 }
 
 type wireGate struct {
-	Name    string `json:"name"`
-	Status  string `json:"status"`
-	URL     string `json:"url"`
-	Summary string `json:"summary"`
+	Name    string         `json:"name"`
+	Status  string         `json:"status"`
+	URL     string         `json:"url"`
+	Summary string         `json:"summary"`
+	Details map[string]any `json:"details"`
 }
 
 type wirePromotion struct {
@@ -467,7 +468,7 @@ func gatesFromWire(ws []wireGate) []release.Gate {
 	var out []release.Gate
 	for _, w := range ws {
 		status, raw := release.GateStatusFromStored(w.Status)
-		out = append(out, release.Gate{Name: w.Name, Status: status, RawStatus: raw, URL: w.URL, Summary: w.Summary})
+		out = append(out, release.Gate{Name: w.Name, Status: status, RawStatus: raw, URL: w.URL, Summary: w.Summary, Details: w.Details})
 	}
 	return out
 }

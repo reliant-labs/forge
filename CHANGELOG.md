@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.67.0] - 2026-12-31
+
+### Added
+
+- **web-runtime:** track() can name the org one product event is about ([#4238](https://github.com/reliant-labs/forge/pull/4238))
+- **web-runtime:** crash reports can name the user while analytics is off ([#4242](https://github.com/reliant-labs/forge/pull/4242))
+- **release:** the shape records the env's remediation policies ([#4244](https://github.com/reliant-labs/forge/pull/4244))
+- **env:** `forge env delete` asks for the code a control plane emails ([#4245](https://github.com/reliant-labs/forge/pull/4245))
+
+### Changed
+
+- **rescaffold:** render the project scaffold once per project, not once per file ([#4227](https://github.com/reliant-labs/forge/pull/4227))
+- quarantine flaky TestRun_AdminListenerDrainsInFlightCallOnShutdown (pkg/serverkit) ([#4240](https://github.com/reliant-labs/forge/pull/4240))
+- **web-runtime:** the unreachable upstream is an address nothing can start listening on ([#4243](https://github.com/reliant-labs/forge/pull/4243))
+- the fake tools that tests run are written once ([#4248](https://github.com/reliant-labs/forge/pull/4248))
+
+### Fixed
+
+- **secrets:** forge env secret set takes Enter to finish a typed value, not Ctrl-D ([#4233](https://github.com/reliant-labs/forge/pull/4233))
+- warn when frontend workspaces cannot apply ([#4235](https://github.com/reliant-labs/forge/pull/4235))
+- **deploy:** share a KCL evaluation only when every path it reads is known ([#4234](https://github.com/reliant-labs/forge/pull/4234))
+- **changes:** an experiment readout can tell goal events with no unit id from no difference ([#4241](https://github.com/reliant-labs/forge/pull/4241))
+
 ## [v1.66.0] - 2026-12-31
 
 ### Added
@@ -11506,7 +11529,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.66.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.67.0...HEAD
+[v1.67.0]: https://github.com/reliant-labs/forge/compare/v1.66.0...v1.67.0
 [v1.66.0]: https://github.com/reliant-labs/forge/compare/v1.65.0...v1.66.0
 [v1.65.0]: https://github.com/reliant-labs/forge/compare/v1.64.0...v1.65.0
 [v1.64.0]: https://github.com/reliant-labs/forge/compare/v1.63.0...v1.64.0

@@ -43,6 +43,24 @@ for (const [path, source] of [
   });
   vendor[path] = out.outputFiles[0].text;
 }
+// Every page gets the whole map: which packages a dist module reaches changes
+// with the runtime, and a specifier missing here leaves the page without any
+// telemetry, seen only as a wait that times out.
+const importMap = `<script type="importmap">${JSON.stringify({ imports: {
+  "@hyperdx/otel-web": "/vendor/otel-web.js",
+  "#hyperdx-otel-web": "/vendor/otel-web.js",
+  "rrweb": "/vendor/rrweb.js",
+  "@opentelemetry/api": "/otel/index.js",
+  "@bufbuild/protobuf/wkt": "/proto/wkt/index.js",
+  "@bufbuild/protobuf": "/proto/index.js",
+  "@bufbuild/protobuf/wire": "/proto/wire/index.js",
+  "@bufbuild/protobuf/reflect": "/proto/reflect/index.js",
+  "@bufbuild/protobuf/codegenv2": "/proto/codegenv2/index.js",
+  "@connectrpc/connect": "/connect/index.js",
+} })}</script>`;
+// How long a page may take to load its modules and start the SDK. It is no
+// claim about speed: with 5 s, three tests failed on a busy machine.
+const START_MS = 15000;
 // The recorder posts OTLP/JSON logs (src/replay-recorder.ts), gzipped.
 const LogsData = { decode: (bytes) => JSON.parse(Buffer.from(bytes).toString("utf8")) };
 const listen = async (server) => {
@@ -81,6 +99,13 @@ const untilSpans = async (page, traces, name, count, ms = 5000) => {
     await new Promise((done) => setTimeout(done, 100));
   }
 };
+// The RPC span (src/rpc-span.ts) a fetch span was made in: its parent.
+const rpcSpanOf = (spans, fetch) => {
+  const rpc = spans.find((span) => span.spanId === fetch.parentSpanId);
+  assert.equal(rpc?.attributes.find((a) => a.key === "forge.rpc.client")?.value.boolValue, true,
+    `the parent of ${fetch.name} is its RPC span: ${JSON.stringify(rpc?.name)}`);
+  return rpc;
+};
 // The rrweb records in decoded OTLP log batches.
 const replayRecords = (logs) => logs.flatMap((batch) => batch.resourceLogs ?? [])
   .flatMap((resource) => resource.scopeLogs ?? [])
@@ -104,7 +129,7 @@ async function moduleFile(url) {
   throw new Error("unknown module");
 }
 
-test("raw interactions stay in masked replay, one span per click; explicit action and RPC share real span parents", { timeout: 30000 }, async () => {
+test("raw interactions stay in masked replay, one span per click; explicit action and RPC share real span parents", { timeout: 60000 }, async () => {
   const traces = [];
   const logs = [];
   const logHeaders = [];
@@ -146,7 +171,7 @@ test("raw interactions stay in masked replay, one span per click; explicit actio
       } else if (url === "/") {
         res.setHeader("content-type", "text/html");
         res.end(`<!doctype html><p>PRIVATE_TEXT_SENTINEL</p><input value="PRIVATE_INPUT_SENTINEL"><button id="idle">Idle</button><button id="action">Run</button>
-<script type="importmap">{"imports":{"@hyperdx/otel-web":"/vendor/otel-web.js","#hyperdx-otel-web":"/vendor/otel-web.js","rrweb":"/vendor/rrweb.js","@opentelemetry/api":"/otel/index.js","@bufbuild/protobuf/wkt":"/proto/wkt/index.js","@bufbuild/protobuf":"/proto/index.js","@bufbuild/protobuf/wire":"/proto/wire/index.js","@bufbuild/protobuf/reflect":"/proto/reflect/index.js","@bufbuild/protobuf/codegenv2":"/proto/codegenv2/index.js","@connectrpc/connect":"/connect/index.js"}}</script>
+${importMap}
 <script type="module">
 import { initBrowserTelemetry, context, trace } from '/runtime/telemetry.js';
 import { disableTelemetry, grantAnalyticsConsent } from '/runtime/track.js';
@@ -162,7 +187,8 @@ document.querySelector('#action').addEventListener('click', () => {
   context.with(trace.setSpan(context.active(), action), () => {
     const interceptors = buildRuntimeInterceptors({ getToken: async () => null });
     const call = interceptors.reduceRight((next, interceptor) => interceptor(next), async req => {
-      await fetch(${JSON.stringify(`${backendOrigin}/svc/Save`)}, { method: 'POST', headers: req.header });
+      const res = await fetch(${JSON.stringify(`${backendOrigin}/svc/Save`)}, { method: 'POST', headers: req.header });
+      return { stream: false, header: res.headers, message: {} }; // as a Connect transport answers
     });
     window.finished = call({ header: new Headers(), stream: false }).finally(() => action.end());
   });
@@ -189,7 +215,7 @@ document.querySelector('#action').addEventListener('click', () => {
     // browser, in a span or in the replay's Meta record, except the parameter
     // keepUrlQueryParams allows.
     await page.goto(`${origin}/?email=PRIVATE_QUERY_SENTINEL%40x.test&utm_source=proof#PRIVATE_FRAGMENT_SENTINEL`);
-    await page.waitForFunction(() => window.ready === true, undefined, { timeout: 5000 }).catch((error) => {
+    await page.waitForFunction(() => window.ready === true, undefined, { timeout: START_MS }).catch((error) => {
       throw new Error(`${error.message}; browser errors: ${errors.join("; ")}`);
     });
     await page.locator("#idle").click();
@@ -237,7 +263,7 @@ document.querySelector('#action').addEventListener('click', () => {
     assert.ok(action, "explicitly instrumented meaningful action is exported");
     assert.ok(fetch, `network span is still exported: ${JSON.stringify(spans.map(s => s.name))}`);
     assert.equal(fetch.traceId, action.traceId);
-    assert.equal(fetch.parentSpanId, action.spanId, "fetch is a child, not just the same trace");
+    assert.equal(rpcSpanOf(spans, fetch).parentSpanId, action.spanId, "the RPC is a child, not just the same trace");
     assert.equal(clicks.some((click) => click.spanId === action.parentSpanId || click.traceId === fetch.traceId), false, "a click span parents nothing");
     assert.deepEqual(requests, [`00-${fetch.traceId}-${fetch.spanId}-01`], "wire parent is the exported fetch span, not the interceptor's synthetic fallback");
     assert.ok(spans.some((span) => span.name === "documentLoad"), "document-load tracing remains enabled");
@@ -319,7 +345,7 @@ test(`${withdraw}(): no replay record or replay span leaves the page after it, n
       } else if (url === "/") {
         res.setHeader("content-type", "text/html");
         res.end(`<!doctype html><p>PRIVATE_TEXT_SENTINEL</p>
-<script type="importmap">{"imports":{"@hyperdx/otel-web":"/vendor/otel-web.js","#hyperdx-otel-web":"/vendor/otel-web.js","rrweb":"/vendor/rrweb.js","@opentelemetry/api":"/otel/index.js"}}</script>
+${importMap}
 <script type="module">
 import { initBrowserTelemetry, trace } from '/runtime/telemetry.js';
 import { disableTelemetry, grantAnalyticsConsent, revokeAnalyticsConsent } from '/runtime/track.js';
@@ -346,7 +372,7 @@ window.ready = await initBrowserTelemetry({ serviceName: 'browser-proof', endpoi
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(origin);
-    await page.waitForFunction(() => window.ready === true, undefined, { timeout: 5000 });
+    await page.waitForFunction(() => window.ready === true, undefined, { timeout: START_MS });
     // Replay runs while consented: the recorder's first batch (the page's
     // snapshot) is posted. Right after a batch went, the next is due a flush
     // interval after the recorder's next record, so the record below stays
@@ -404,7 +430,7 @@ window.ready = await initBrowserTelemetry({ serviceName: 'browser-proof', endpoi
 // records (its `errors` tracer's spans), never on the events the app sees:
 // browser listener phases and the SDK's internals are what this depends on, so
 // only a real browser and the real SDK prove it.
-test("benign browser errors are counted, not recorded, and every app handler still sees them; real ones and ConnectErrors are recorded", { timeout: 30000 }, async () => {
+test("benign browser errors are counted, not recorded, and every app handler still sees them; real ones and ConnectErrors are recorded", { timeout: 60000 }, async () => {
   const traces = [];
   const server = createServer(async (req, res) => {
     try {
@@ -433,7 +459,7 @@ window.addEventListener("error", (e) => window.seen.push("before/error " + what(
 window.addEventListener("unhandledrejection", (e) => window.seen.push("before/rejection " + what(e.reason)));
 window.addEventListener("unhandledrejection", (e) => window.seen.push("before/rejection-capture " + what(e.reason)), true);
 </script>
-<script type="importmap">{"imports":{"@hyperdx/otel-web":"/vendor/otel-web.js","#hyperdx-otel-web":"/vendor/otel-web.js","rrweb":"/vendor/rrweb.js","@opentelemetry/api":"/otel/index.js"}}</script>
+${importMap}
 <script type="module">
 import { initBrowserTelemetry, trace } from '/runtime/telemetry.js';
 window.tracing = trace;
@@ -461,7 +487,7 @@ window.addEventListener("unhandledrejection", (e) => window.seen.push("after/rej
     const consoleErrors = [];
     page.on("console", (msg) => { if (msg.type() === "error") consoleErrors.push(msg.text()); });
     await page.goto(origin);
-    await page.waitForFunction(() => window.ready === true, undefined, { timeout: 5000 });
+    await page.waitForFunction(() => window.ready === true, undefined, { timeout: START_MS });
     await page.evaluate(async () => {
       // Unawaited, so each reaches window "unhandledrejection".
       Promise.reject(new DOMException("signal is aborted without reason", "AbortError"));
@@ -528,7 +554,7 @@ window.addEventListener("unhandledrejection", (e) => window.seen.push("after/rej
 // setGlobalAttributes, whose span processor stamps the current set on every
 // span as it STARTS. Only the real SDK in a real browser proves that contract:
 // a span before a resize carries the old size, a span after it the new one.
-test("every span carries the viewport and screen current when it started, restamped after a resize", { timeout: 30000 }, async () => {
+test("every span carries the viewport and screen current when it started, restamped after a resize", { timeout: 60000 }, async () => {
   const traces = [];
   const server = createServer(async (req, res) => {
     try {
@@ -547,7 +573,7 @@ test("every span carries the viewport and screen current when it started, restam
       } else if (url === "/") {
         res.setHeader("content-type", "text/html");
         res.end(`<!doctype html>
-<script type="importmap">{"imports":{"@hyperdx/otel-web":"/vendor/otel-web.js","#hyperdx-otel-web":"/vendor/otel-web.js","rrweb":"/vendor/rrweb.js","@opentelemetry/api":"/otel/index.js"}}</script>
+${importMap}
 <script type="module">
 import { initBrowserTelemetry, trace } from '/runtime/telemetry.js';
 window.tracing = trace;
@@ -571,7 +597,7 @@ window.mark = (name) => trace.getTracer('viewport-proof').startSpan(name).end();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(origin);
-    await page.waitForFunction(() => window.ready === true, undefined, { timeout: 5000 });
+    await page.waitForFunction(() => window.ready === true, undefined, { timeout: START_MS });
     await page.evaluate(() => window.mark("before-resize"));
     await page.setViewportSize({ width: 1024, height: 700 });
     // The resize is debounced (VIEWPORT_DEBOUNCE_MS): observe the SDK's own
@@ -612,7 +638,7 @@ window.mark = (name) => trace.getTracer('viewport-proof').startSpan(name).end();
 // the cookie jar, localStorage and sessionStorage are empty, and the product
 // events still went out, on one session, with no persistent id.
 for (const [mode, tier] of [[undefined, "identified"], ["aggregate", "aggregate"]]) {
-test(`analytics mode ${mode ?? "unset (identified)"} stores nothing on the device and still measures`, { timeout: 30000 }, async () => {
+test(`analytics mode ${mode ?? "unset (identified)"} stores nothing on the device and still measures`, { timeout: 60000 }, async () => {
   const traces = [];
   const server = createServer(async (req, res) => {
     try {
@@ -631,7 +657,7 @@ test(`analytics mode ${mode ?? "unset (identified)"} stores nothing on the devic
       } else if (url === "/") {
         res.setHeader("content-type", "text/html");
         res.end(`<!doctype html>
-<script type="importmap">{"imports":{"@hyperdx/otel-web":"/vendor/otel-web.js","#hyperdx-otel-web":"/vendor/otel-web.js","rrweb":"/vendor/rrweb.js","@opentelemetry/api":"/otel/index.js"}}</script>
+${importMap}
 <script type="module">
 import { initBrowserTelemetry, trace } from '/runtime/telemetry.js';
 import { analyticsTier, track } from '/runtime/track.js';
@@ -665,7 +691,7 @@ window.tier = analyticsTier();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(`${origin}/?utm_source=news&gclid=SECRET-CLICK-ID${mode ? `&mode=${mode}` : ""}#access_token=SECRET-FRAGMENT`);
-    await page.waitForFunction((want) => window.ready === true && window.tier === want, tier, { timeout: 5000 });
+    await page.waitForFunction((want) => window.ready === true && window.tier === want, tier, { timeout: START_MS });
     await page.evaluate(async () => {
       await window.tracing.getTracerProvider().getDelegate().forceFlush();
     });
@@ -731,7 +757,7 @@ window.tier = analyticsTier();
 // inside next(); a server stream awaits its request body first, which a stack
 // context manager does not survive, so only the runtime's fetch shim carries
 // the interaction to the SDK's fetch span.
-test("interaction(): unary and stream fetch spans made after the click are the children of the interaction they started under, even when a newer one opens while auth waits", { timeout: 30000 }, async () => {
+test("interaction(): unary and stream fetch spans made after the click are the children of the interaction they started under, even when a newer one opens while auth waits", { timeout: 60000 }, async () => {
   const traces = [];
   const requests = [];
   const backend = createServer((req, res) => {
@@ -758,7 +784,7 @@ test("interaction(): unary and stream fetch spans made after the click are the c
       } else if (url === "/") {
         res.setHeader("content-type", "text/html");
         res.end(`<!doctype html><button id="open">Open</button>
-<script type="importmap">{"imports":{"@hyperdx/otel-web":"/vendor/otel-web.js","#hyperdx-otel-web":"/vendor/otel-web.js","rrweb":"/vendor/rrweb.js","@opentelemetry/api":"/otel/index.js","@bufbuild/protobuf/wkt":"/proto/wkt/index.js","@bufbuild/protobuf":"/proto/index.js","@bufbuild/protobuf/wire":"/proto/wire/index.js","@bufbuild/protobuf/reflect":"/proto/reflect/index.js","@bufbuild/protobuf/codegenv2":"/proto/codegenv2/index.js","@connectrpc/connect":"/connect/index.js"}}</script>
+${importMap}
 <script type="module">
 import { initBrowserTelemetry, trace } from '/runtime/telemetry.js';
 import { buildRuntimeInterceptors } from '/runtime/interceptors.js';
@@ -809,7 +835,7 @@ document.querySelector('#open').addEventListener('click', () => {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(origin);
-    await page.waitForFunction(() => window.ready === true, undefined, { timeout: 5000 });
+    await page.waitForFunction(() => window.ready === true, undefined, { timeout: START_MS });
     await page.locator("#open").click();
     await page.waitForFunction(() => window.finished !== undefined, undefined, { timeout: 5000 });
     await page.evaluate(() => window.finished);
@@ -832,7 +858,7 @@ document.querySelector('#open').addEventListener('click', () => {
     assert.equal(fetches.length, 2, JSON.stringify(spans.map((s) => s.name)));
     for (const fetch of fetches) {
       assert.equal(fetch.traceId, root.traceId, `${fetch.name} is in the interaction's trace`);
-      assert.equal(fetch.parentSpanId, root.spanId, `${fetch.name} is the child of the interaction it started under, not the one opened while auth waited`);
+      assert.equal(rpcSpanOf(spans, fetch).parentSpanId, root.spanId, `the RPC of ${fetch.name} is the child of the interaction it started under, not the one opened while auth waited`);
     }
     assert.deepEqual(
       [...requests].sort(),
@@ -851,7 +877,7 @@ document.querySelector('#open').addEventListener('click', () => {
 // the last one through the SDK's own exporter (fetch keepalive) before the
 // document is gone. Exactly once per view, with the visible, active time and
 // the deepest scroll.
-test("page_engaged reports each view once: on a route change, and on leaving the page through a keepalive export", { timeout: 30000 }, async () => {
+test("page_engaged reports each view once: on a route change, and on leaving the page through a keepalive export", { timeout: 60000 }, async () => {
   const traces = [];
   const server = createServer(async (req, res) => {
     try {
@@ -873,7 +899,7 @@ test("page_engaged reports each view once: on a route change, and on leaving the
       } else if (url.startsWith("/blog/")) {
         res.setHeader("content-type", "text/html");
         res.end(`<!doctype html><body style="margin:0"><div style="height:4000px">a long post</div>
-<script type="importmap">{"imports":{"@hyperdx/otel-web":"/vendor/otel-web.js","#hyperdx-otel-web":"/vendor/otel-web.js","rrweb":"/vendor/rrweb.js","@opentelemetry/api":"/otel/index.js"}}</script>
+${importMap}
 <script type="module">
 import { initBrowserTelemetry, trace } from '/runtime/telemetry.js';
 window.tracing = trace;
@@ -896,7 +922,7 @@ window.ready = await initBrowserTelemetry({ serviceName: 'browser-proof', endpoi
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(`${origin}/blog/first-post`);
-    await page.waitForFunction(() => window.ready === true, undefined, { timeout: 5000 });
+    await page.waitForFunction(() => window.ready === true, undefined, { timeout: START_MS });
     // Read for ~1.2 s, moving the mouse, and scroll half way:
     // (1500 + 1000) / 4000 = 62.5%, reported as 63.
     for (let i = 0; i < 6; i++) {
@@ -957,7 +983,7 @@ window.ready = await initBrowserTelemetry({ serviceName: 'browser-proof', endpoi
 // is exported once it does: a click, a track() call and page view at their
 // own times, an uncaught error and an unhandled rejection, and the web vitals
 // the SDK reads back from the browser's buffered performance timeline.
-test("an idle start waits for load, and loses nothing that happened before it", { timeout: 30000 }, async () => {
+test("an idle start waits for load, and loses nothing that happened before it", { timeout: 60000 }, async () => {
   const traces = [];
   let releaseImage;
   const imageHeld = new Promise((done) => (releaseImage = done));
@@ -983,7 +1009,7 @@ test("an idle start waits for load, and loses nothing that happened before it", 
       } else if (url === "/") {
         res.setHeader("content-type", "text/html");
         res.end(`<!doctype html><h1>Early</h1><button id="early">Early</button><img src="/slow.svg">
-<script type="importmap">{"imports":{"@hyperdx/otel-web":"/vendor/otel-web.js","#hyperdx-otel-web":"/vendor/otel-web.js","rrweb":"/vendor/rrweb.js","@opentelemetry/api":"/otel/index.js"}}</script>
+${importMap}
 <script type="module">
 import { initBrowserTelemetry, trace } from '/runtime/telemetry.js';
 import { track } from '/runtime/track.js';
@@ -1016,14 +1042,14 @@ Promise.reject(new Error('EARLY_REJECTION'));
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(origin, { waitUntil: "commit" });
-    await page.waitForFunction(() => window.trackedAt !== undefined, undefined, { timeout: 5000 });
+    await page.waitForFunction(() => window.trackedAt !== undefined, undefined, { timeout: START_MS });
     await page.locator("#early").click();
     const clickedAt = await page.evaluate(() => Date.now());
     // The image still holds the load event: the SDK has not started.
     await new Promise((done) => setTimeout(done, 300));
     assert.equal(await page.evaluate(() => window.ready), undefined, "the SDK does not start before the page has loaded");
     releaseImage();
-    await page.waitForFunction(() => window.ready === true, undefined, { timeout: 10000 });
+    await page.waitForFunction(() => window.ready === true, undefined, { timeout: START_MS });
     const { loadedAt, startedAt } = await page.evaluate(() => ({ loadedAt: window.loadedAt, startedAt: window.startedAt }));
     assert.ok(loadedAt !== undefined && startedAt > loadedAt, `started (${startedAt}) after load (${loadedAt})`);
     await page.evaluate(async () => {
@@ -1077,7 +1103,7 @@ Promise.reject(new Error('EARLY_REJECTION'));
 // interaction, with replay off it never is, the full snapshot goes at once
 // (gzipped, in the background), and what the recorder holds after it leaves
 // with the page (pagehide, keepalive) long before its flush interval.
-test("rrweb loads lazily, only with replay on and, with replayStart: interaction, only once the person interacts; held replay leaves with the page", { timeout: 30000 }, async () => {
+test("rrweb loads lazily, only with replay on and, with replayStart: interaction, only once the person interacts; held replay leaves with the page", { timeout: 60000 }, async () => {
   const logs = [];
   const encodings = [];
   const served = [];
@@ -1103,7 +1129,7 @@ test("rrweb loads lazily, only with replay on and, with replayStart: interaction
         const replay = url === "/";
         res.setHeader("content-type", "text/html");
         res.end(`<!doctype html><p>PRIVATE_TEXT_SENTINEL</p><button id="go">Go</button>
-<script type="importmap">{"imports":{"@hyperdx/otel-web":"/vendor/otel-web.js","#hyperdx-otel-web":"/vendor/otel-web.js","rrweb":"/vendor/rrweb.js","@opentelemetry/api":"/otel/index.js"}}</script>
+${importMap}
 <script type="module">
 import { initBrowserTelemetry } from '/runtime/telemetry.js';
 import { grantAnalyticsConsent } from '/runtime/track.js';
@@ -1131,13 +1157,13 @@ window.ready = await initBrowserTelemetry({ serviceName: 'browser-proof', endpoi
     page.on("pageerror", (error) => errors.push(error.message));
 
     await page.goto(`${origin}/off`);
-    await page.waitForFunction(() => window.ready === true, undefined, { timeout: 5000 });
+    await page.waitForFunction(() => window.ready === true, undefined, { timeout: START_MS });
     await page.locator("#go").click();
     await new Promise((done) => setTimeout(done, 500));
     assert.equal(served.includes("/vendor/rrweb.js"), false, "with replay off, rrweb is never fetched");
 
     await page.goto(origin);
-    await page.waitForFunction(() => window.ready === true, undefined, { timeout: 5000 });
+    await page.waitForFunction(() => window.ready === true, undefined, { timeout: START_MS });
     await new Promise((done) => setTimeout(done, 500));
     assert.equal(served.includes("/vendor/rrweb.js"), false, "rrweb is not fetched before the first interaction");
     await page.locator("#go").click();
@@ -1170,7 +1196,7 @@ window.ready = await initBrowserTelemetry({ serviceName: 'browser-proof', endpoi
 // when the recorder sees the session change, the Meta and FullSnapshot
 // rrweb takes are recorded, numbered 1 and 2, before the event that found
 // the new session or any after it.
-test("a new session's replay records its Meta and full snapshot before any of its other events", { timeout: 30000 }, async () => {
+test("a new session's replay records its Meta and full snapshot before any of its other events", { timeout: 60000 }, async () => {
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, "http://localhost").pathname;
@@ -1180,7 +1206,7 @@ test("a new session's replay records its Meta and full snapshot before any of it
       } else if (url === "/") {
         res.setHeader("content-type", "text/html");
         res.end(`<!doctype html><button id="go">Go</button><p id="out"></p>
-<script type="importmap">{"imports":{"rrweb":"/vendor/rrweb.js","@opentelemetry/api":"/otel/index.js"}}</script>
+${importMap}
 <script type="module">
 import { startReplayRecorder } from '/runtime/replay-recorder.js';
 window.session = 's1';
@@ -1214,7 +1240,7 @@ window.ready = await window.rec.started;
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(origin);
-    await page.waitForFunction(() => window.ready === true, undefined, { timeout: 5000 });
+    await page.waitForFunction(() => window.ready === true, undefined, { timeout: START_MS });
     await page.locator("#go").click();
     await page.evaluate(() => {
       window.rec.flush();

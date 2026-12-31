@@ -661,11 +661,13 @@ func graphRoots(views []graphRootView) []GraphRoot {
 	return out
 }
 
-// GraphRoots assembles a graph-mode project's graph and returns its roots as
-// processes, writing nothing; nil for a legacy-composition project, and nil
-// for one generate has not composed yet.
+// GraphRoots assembles a project's graph and returns its roots as processes,
+// writing nothing: every root in graph mode, the adopted ones beside a legacy
+// composition. It is nil for a legacy project that adopted none, and nil for
+// one generate has not composed yet.
 //
-// Not composed yet means no internal/app/compose.go: a fresh scaffold, or one
+// Not composed yet means no constructor file (internal/app/compose.go, or
+// MixedComposeFile for adopted roots): a fresh scaffold, or one
 // whose bootstrap generate failed. Its providers are not written either, so a
 // graph assembled from that tree is a fraction of the one generate composes —
 // a server root that reaches no database — and config_gen.k's ROOTS then
@@ -673,16 +675,19 @@ func graphRoots(views []graphRootView) []GraphRoot {
 // which root \"server\" does not reach"), so no env rendered. nil sends the
 // caller to DefaultServerRoot: what a scaffold's server reaches.
 func GraphRoots(projectDir string) ([]GraphRoot, error) {
-	if !GraphComposition(projectDir) {
+	mode := ProjectComposition(projectDir)
+	if mode == CompositionLegacy {
 		return nil, nil
 	}
-	if _, err := os.Stat(filepath.Join(projectDir, "internal", "app", "compose.go")); err != nil {
+	mixed := mode == CompositionMixed
+	if _, err := os.Stat(filepath.Join(projectDir, GraphGenInput{Mixed: mixed}.composeRel())); err != nil {
 		return nil, nil
 	}
 	in, err := graphLintInput(projectDir)
 	if err != nil {
 		return nil, err
 	}
+	in.Mixed = mixed
 	m, err := assembleGraph(in)
 	if err != nil {
 		return nil, err

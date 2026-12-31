@@ -55,9 +55,9 @@ func growSignInProviders(in hybridCompositionInput) error {
 // generateHybridComposition emits the internal/app composition layer
 // (PASS 1, additive). Scaffold-once owned files (providers.go, post_build.go)
 // are written before the generated injector so its Infra-field resolution
-// sees the Infra struct on the first pass too. It returns a graph-mode
-// project's roots, the reach config_gen.k projects as ROOTS; a legacy
-// composition has none.
+// sees the Infra struct on the first pass too. It returns the
+// project's roots, the reach config_gen.k projects as ROOTS: every root in
+// graph mode, the adopted ones beside a legacy composition, else none.
 func generateHybridComposition(in hybridCompositionInput) ([]codegen.GraphRoot, error) {
 	// NO len()==0 early-return: the generated cmd/server.go imports
 	// internal/app unconditionally (OpenInfra → Build → PostBuild → mount via
@@ -192,9 +192,10 @@ func generateHybridComposition(in hybridCompositionInput) ([]codegen.GraphRoot, 
 
 	// Roots adopted one at a time beside the legacy composition
 	// (forge#2285): the graph of exactly what they reach, from their own
-	// constructor file. Deploy config keeps the legacy env (no roots
-	// returned) until the project is in graph mode.
+	// constructor file. A workload bound to one gets the env it reaches; the
+	// rest keep the legacy env.
 	if codegen.ProjectComposition(in.ProjectDir) == codegen.CompositionMixed {
+		var roots []codegen.GraphRoot
 		if err := codegen.GenerateGraph(codegen.GraphGenInput{
 			GenContext:      in.GenContext,
 			Services:        in.Services,
@@ -203,10 +204,12 @@ func generateHybridComposition(in hybridCompositionInput) ([]codegen.GraphRoot, 
 			Operators:       operators,
 			WebhookServices: in.WebhookServices,
 			Mixed:           true,
+			Roots:           &roots,
 		}); err != nil {
 			return nil, fmt.Errorf("failed to generate the adopted roots' composition graph (internal/app/%s): %w", codegen.MixedComposeFile, err)
 		}
 		fmt.Printf("  ✅ Generated the adopted roots' composition graph beside the legacy composition (%s + graph_gen.go, and routes_gen.go while a root serves)\n", codegen.MixedComposeFile)
+		return roots, nil
 	}
 	return nil, nil
 }

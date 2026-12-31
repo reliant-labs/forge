@@ -261,6 +261,17 @@ func methodHasNoSideEffects(md protoreflect.MethodDescriptor) bool {
 	return ok && opts.GetIdempotencyLevel() == descriptorpb.MethodOptions_NO_SIDE_EFFECTS
 }
 
+// methodDeclaresIdempotent reports whether md declares that repeating it is
+// safe: `(forge.v1.method).idempotent`, or idempotency_level = IDEMPOTENT.
+func methodDeclaresIdempotent(md protoreflect.MethodDescriptor) bool {
+	opts, ok := md.Options().(*descriptorpb.MethodOptions)
+	if !ok || opts == nil {
+		return false
+	}
+	mo, _ := proto.GetExtension(opts, forgev1.E_Method).(*forgev1.MethodOptions)
+	return mo.GetIdempotent() || opts.GetIdempotencyLevel() == descriptorpb.MethodOptions_IDEMPOTENT
+}
+
 // serviceMCP reads `(forge.v1.service).mcp`: nil when unset.
 func serviceMCP(svc *protogen.Service) *bool {
 	if opts := svc.Desc.Options(); opts != nil {
@@ -286,8 +297,7 @@ func methodMCP(md protoreflect.MethodDescriptor, mutating bool, svcMCP *bool) *c
 	m := &codegen.MethodMCP{
 		MutatingAck: mo.GetMcpMutating(),
 		Mutating:    mutating,
-		Idempotent: mo.GetIdempotent() ||
-			md.Options().(*descriptorpb.MethodOptions).GetIdempotencyLevel() == descriptorpb.MethodOptions_IDEMPOTENT,
+		Idempotent:  methodDeclaresIdempotent(md),
 	}
 	switch {
 	case mo != nil && mo.Mcp != nil:
@@ -452,6 +462,7 @@ func extractService(file *protogen.File, svc *protogen.Service) codegen.ServiceD
 			Custom:          codegen.CommentMarksCustom(rpcMarkerComments(m)),
 			NoSideEffects:   methodHasNoSideEffects(m.Desc),
 			Idempotency:     m.Desc.Options().(*descriptorpb.MethodOptions).GetIdempotencyLevel().String(),
+			Idempotent:      methodDeclaresIdempotent(m.Desc),
 		}
 
 		// The messages' own go_package, so a stub imports a message from

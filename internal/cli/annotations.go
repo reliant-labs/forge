@@ -1002,7 +1002,7 @@ type optionMeta struct{ effect, deflt string }
 // internal/cli/forge_descriptor.go (applyMethodOptions defaults).
 var methodOptionMeta = map[string]optionMeta{
 	"auth_required":   {"Whether the method requires authentication; overrides the service AuthConfig default. Live metadata in forge map/graph.", "true (fail-closed: auth required when unset)"},
-	"idempotent":      {"Marks the method safe to retry without side effects.", "false"},
+	"idempotent":      {"Declares that repeating the method is safe. A custom unary write gets a scaffolded test that calls it twice (forge skill load testing/write-twice).", "false"},
 	"timeout":         {"Server-side deadline for the rpc, projected into the middleware package's procedures_gen.go (ProcedureDeadlines) and enforced by the chain's Deadline slot, which runs ahead of auth so the credential lookup is bounded too. Negative is no server deadline.", "unset (serverkit.DefaultUnaryDeadline, 30s, for a unary rpc; none for a stream)"},
 	"idempotency_key": {"Convention marker advising callers to supply an idempotency key; forge does not enforce or inspect it.", "false"},
 	"errors":          {"Declared Connect/gRPC error codes the method may return (e.g. NotFound, InvalidArgument); informational, surfaced to handler authors.", "[] (no declared errors)"},

@@ -174,6 +174,17 @@ func connectGoldenCases() []connectGoldenCase {
 		{"mounts_services_gen_empty", func(t *testing.T, v2 bool) []byte {
 			return renderProjectTemplate(t, "mounts_services_gen.go.tmpl", InventoryGenData{Module: "example.com/shop", ConfigImport: goldenConfigImport, MiddlewareImport: goldenMiddlewareImport, ConnectV2: v2})
 		}},
+		{"write_twice_test", func(t *testing.T, v2 bool) []byte {
+			out, err := templates.ServiceTemplates().Render("write_twice_test.go.tmpl", ServiceTemplateData{
+				Module: "example.com/shop", ServicePackage: "orders", ServiceImportPath: "orders", TestHelperName: "Orders",
+				ProtoPackage: "services/orders", ConnectV2: v2, UnfilledDeps: []string{"Deps.SQL (*sql.DB)"},
+				Methods: []MethodTemplateData{{Name: "CloseOrder", InputType: "CloseOrderRequest", OutputType: "CloseOrderResponse"}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}},
 		{"providers_graph", func(t *testing.T, v2 bool) []byte {
 			return renderProjectTemplate(t, "providers-graph.go.tmpl", goldenProvidersData(v2, true))
 		}},

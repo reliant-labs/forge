@@ -373,6 +373,10 @@ type ApplyOpts struct {
 	// apply leaves CRDs Established + controllers Deployed. Empty => no
 	// platform deps. See helm.go.
 	HelmCharts []HelmChartSpec
+	// HelmChartOrder is Bundle.helm_chart_order. ChartOrderPerCluster applies
+	// charts for different clusters at the same time; anything else applies
+	// one after another as listed.
+	HelmChartOrder string
 
 	// ClusterScope, when non-nil, scopes the rendered env bundle to ONE
 	// deploy group's cluster before applying — declared-cluster-only
@@ -727,20 +731,11 @@ func renderSelectedCharts(ctx context.Context, specs []HelmChartSpec) ([]rendere
 // itself — so it would stay green with the wiring severed. This is the seam
 // where `rc.spec.Namespace` is read, so it is the seam a regression test has
 // to drive.
-//
-// Charts for different clusters are applied at the same time (chart_lanes.go).
 func applyRenderedCharts(ctx context.Context, kctx string, charts []renderedChart, quiet bool) error {
 	// One id for this run's inventory writes (chart_prune.go): how a
 	// concurrent apply's merge tells an entry this run recorded from one it
 	// only read.
 	applyID := newChartApplyID()
-	lanes, why := chartLanes(ctx, kctx, charts)
-	if len(lanes) > 1 {
-		return applyChartLanes(ctx, kctx, charts, lanes, applyID, quiet)
-	}
-	if why != "" && !quiet {
-		fmt.Printf("Applying platform dependencies one after another: %s\n", why)
-	}
 	for _, rc := range charts {
 		if err := applyChart(ctx, chartContext(kctx, rc.spec), rc, applyID, quiet); err != nil {
 			return err
@@ -1174,7 +1169,11 @@ func applyRenderedNoWait(ctx context.Context, opts ApplyOpts, manifests string) 
 	if err := applyChartClusterPrerequisites(ctx, opts.Context, renderedCharts, manifests, chartPrerequisites); err != nil {
 		return nil, err
 	}
-	if err := applyRenderedCharts(ctx, opts.Context, renderedCharts, opts.Quiet); err != nil {
+	applyCharts := applyRenderedCharts
+	if opts.HelmChartOrder == ChartOrderPerCluster {
+		applyCharts = applyRenderedChartsPerCluster
+	}
+	if err := applyCharts(ctx, opts.Context, renderedCharts, opts.Quiet); err != nil {
 		return nil, err
 	}
 

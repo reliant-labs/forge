@@ -64,6 +64,18 @@ Gateway, CNPG): installed by `forge env deploy <env> --target <name>`, kept OUT
 of the bundle because a reconciler's prune would delete its CRDs and orphan
 their data. A bundled chart may not set `crds`.
 
+Charts are applied one after another in the order `helm_charts` lists them,
+whichever cluster each goes to. An env with charts on several clusters can
+apply the clusters at the same time:
+
+```kcl
+helm_chart_order = "per_cluster"       # default "declared"
+```
+
+The listed order then holds within each cluster only. Declare it only when no
+chart needs something a chart on another cluster installs, such as an image
+registry: the one that needs it may go first, and a first install fails.
+
 A `forge.Install` in a `forge.MLStack` (`Bundle.ml_stacks`, kcl/ml.k) lowers
 to one of these on the stack's cluster, by its chart's `delivery`, with every
 object labelled `forge.dev/component-owner = <project>.<env>`; a bundle

@@ -1,11 +1,14 @@
 package cluster
 
-// Charts for different clusters are applied at the same time.
+// Charts for different clusters are applied at the same time, in an env that
+// declares helm_chart_order = "per_cluster". Every other env applies them one
+// after another (applyRenderedCharts).
 //
 // A lane is one cluster's charts, applied one after another in the order the
 // env declares them: a chart may need what an earlier one installed there.
 // Charts in different lanes share no API server, so neither can wait for the
-// other's CRDs, webhooks or controllers.
+// other's CRDs, webhooks or controllers. One can still need what another
+// serves, such as an image registry, and only the env's author knows.
 //
 // Two kubectl contexts can name one cluster. The UID of its kube-system
 // namespace says so, and when it cannot be read every chart stays in one lane.
@@ -21,6 +24,26 @@ import (
 	"sync"
 	"time"
 )
+
+// ChartOrderPerCluster is the Bundle.helm_chart_order that applies charts for
+// different clusters at the same time.
+const ChartOrderPerCluster = "per_cluster"
+
+// applyRenderedChartsPerCluster is applyRenderedCharts with the declared order
+// kept within each cluster only.
+func applyRenderedChartsPerCluster(ctx context.Context, kctx string, charts []renderedChart, quiet bool) error {
+	lanes, why := chartLanes(ctx, kctx, charts)
+	if len(lanes) > 1 {
+		return applyChartLanes(ctx, kctx, charts, lanes, newChartApplyID(), quiet)
+	}
+	if why == "" {
+		why = "they all go to one cluster"
+	}
+	if !quiet && len(charts) > 0 {
+		fmt.Printf("helm_chart_order = %q: applying platform dependencies one after another, because %s\n", ChartOrderPerCluster, why)
+	}
+	return applyRenderedCharts(ctx, kctx, charts, quiet)
+}
 
 // chartLanes splits charts into lanes, each a list of indexes into charts. why
 // says what kept charts for several contexts in one lane, "" when nothing did.
@@ -74,7 +97,7 @@ type chartRun struct {
 func applyChartLanes(ctx context.Context, primary string, charts []renderedChart, lanes [][]int, applyID string, quiet bool) error {
 	contextOf := func(i int) string { return chartContext(primary, charts[i].spec) }
 	if !quiet {
-		fmt.Printf("Applying platform dependencies to %d clusters at the same time:\n", len(lanes))
+		fmt.Printf("helm_chart_order = %q: applying platform dependencies to %d clusters at the same time:\n", ChartOrderPerCluster, len(lanes))
 		for _, lane := range lanes {
 			names := make([]string, len(lane))
 			for n, i := range lane {

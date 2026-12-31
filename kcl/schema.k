@@ -6659,11 +6659,6 @@ schema HelmChart:
     default, and every existing declaration) means the env's primary
     cluster, so those renders and applies are unchanged.
 
-    ORDER HOLDS PER CLUSTER. Charts for one cluster are applied one after
-    another in the order the env lists them; charts for different clusters
-    are applied at the same time. A chart must not need something a chart
-    on another cluster installs in the same deploy.
-
     A forge.ClusterTarget is itself the declaration (its `cluster` is the
     kubectl context), so it needs no entry in `Bundle.clusters`. That is how
     an operator lands on a cluster forge does not create, such as a GKE
@@ -13089,6 +13084,15 @@ schema Bundle:
     # applies the app. cert-manager + Envoy Gateway are declared here per
     # env. See HelmChart. Empty => no platform deps (the app-only default).
     helm_charts: [HelmChart] = []
+    # THE ORDER OF helm_charts ACROSS CLUSTERS. UNSET or "declared": one chart
+    # after another in the order listed, whichever cluster each goes to.
+    # "per_cluster": charts for different clusters are applied at the same
+    # time, and the listed order holds within each cluster only. It is faster
+    # for an env with charts on several clusters. Declare it only when no chart
+    # needs something a chart on ANOTHER cluster installs, such as an image
+    # registry: the one that needs it may go first, and a first install then
+    # fails or waits until its rollout times out.
+    helm_chart_order?: "declared" | "per_cluster"
     # Declared external PREREQUISITES — out-of-band facts the deploy depends
     # on that forge does NOT (and must not) create: an out-of-band Secret
     # (cert-manager's `cloudflare-api-token`), per-host DNS A-records, the

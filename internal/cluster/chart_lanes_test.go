@@ -50,6 +50,7 @@ until_true() {
 await() { until_true test -e "$LANES/$1"; }
 await_line() { until_true grep -qF "$1" "$LANES/out"; }
 case " $* " in
+*" get namespace"*|*" get Namespace"*) echo "$2" >> "$LANES/uid-reads" ;;
 *" --dry-run"*) ;;
 *" apply "*)
   ns=""; prev=""
@@ -85,8 +86,13 @@ func laneCharts(targets ...string) []renderedChart {
 	return charts
 }
 
-// apply applies charts and returns what the deploy printed.
+// apply applies charts per cluster and returns what the deploy printed.
 func (f *laneFixture) apply(charts []renderedChart) (string, error) {
+	f.t.Helper()
+	return f.applyWith(applyRenderedChartsPerCluster, charts)
+}
+
+func (f *laneFixture) applyWith(apply func(context.Context, string, []renderedChart, bool) error, charts []renderedChart) (string, error) {
 	f.t.Helper()
 	out, err := os.Create(f.out)
 	if err != nil {
@@ -94,7 +100,7 @@ func (f *laneFixture) apply(charts []renderedChart) (string, error) {
 	}
 	stdout, stderr := os.Stdout, os.Stderr
 	os.Stdout, os.Stderr = out, out
-	applyErr := applyRenderedCharts(context.Background(), "hub", charts, false)
+	applyErr := apply(context.Background(), "hub", charts, false)
 	os.Stdout, os.Stderr = stdout, stderr
 	if err := out.Close(); err != nil {
 		f.t.Fatal(err)
@@ -163,7 +169,7 @@ func TestApplyRenderedCharts_ClustersAtTheSameTime(t *testing.T) {
 	charts := laneCharts("hub/a1", "daemon/b1", "hub/a2", "daemon/b2", "hub/a3")
 	printed, err := f.apply(charts)
 	if err != nil {
-		t.Fatalf("applyRenderedCharts: %v\n%s", err, printed)
+		t.Fatalf("applyRenderedChartsPerCluster: %v\n%s", err, printed)
 	}
 	if got, want := f.applied("hub"), []string{"a1", "a2", "a3"}; !slices.Equal(got, want) {
 		t.Errorf("hub applied %v, want %v", got, want)
@@ -174,7 +180,7 @@ func TestApplyRenderedCharts_ClustersAtTheSameTime(t *testing.T) {
 	if got, want := sectionOrder(t, printed), []string{"a1", "b1", "a2", "b2", "a3"}; !slices.Equal(got, want) {
 		t.Errorf("sections %v, want %v:\n%s", got, want, printed)
 	}
-	for _, line := range []string{"to 2 clusters at the same time", "  hub: a1, a2, a3", "  daemon: b1, b2", "Platform dependencies on daemon: applied in "} {
+	for _, line := range []string{`helm_chart_order = "per_cluster": applying platform dependencies to 2 clusters at the same time`, "  hub: a1, a2, a3", "  daemon: b1, b2", "Platform dependencies on daemon: applied in "} {
 		if !strings.Contains(printed, line) {
 			t.Errorf("the output lacks %q:\n%s", line, printed)
 		}
@@ -190,8 +196,8 @@ func TestApplyRenderedCharts_ClustersAtTheSameTime(t *testing.T) {
 // is: every chart goes one after another in the declared order.
 func TestApplyRenderedCharts_OneLaneUnlessTheClustersDiffer(t *testing.T) {
 	for name, tc := range map[string]struct{ hub, daemon, says string }{
-		"one cluster under two contexts": {hub: "uid", daemon: "uid"},
-		"a cluster without a UID":        {hub: "uid", says: `one after another: cannot tell which cluster "daemon" is`},
+		"one cluster under two contexts": {hub: "uid", daemon: "uid", says: "one after another, because they all go to one cluster"},
+		"a cluster without a UID":        {hub: "uid", says: `one after another, because cannot tell which cluster "daemon" is`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newLaneFixture(t, tc.hub, tc.daemon, "")
@@ -206,6 +212,29 @@ func TestApplyRenderedCharts_OneLaneUnlessTheClustersDiffer(t *testing.T) {
 				t.Errorf("output should say %q and nothing of lanes:\n%s", tc.says, printed)
 			}
 		})
+	}
+}
+
+// Without helm_chart_order an env's charts go one after another across
+// clusters: b1 needs what a1 installs, so it starts only once a1 is done. The
+// deploy says nothing of an order and does not ask which cluster is which.
+func TestApplyRenderedCharts_DeclaredOrderAcrossClusters(t *testing.T) {
+	f := newLaneFixture(t, "uid-hub", "uid-daemon", `
+  case $ns in
+  b1) grep -q "^configmap/a1-config serverside-applied" "$LANES/out" || { echo "error: a1 is not installed yet" >&2; exit 1; } ;;
+  esac`)
+	printed, err := f.applyWith(applyRenderedCharts, laneCharts("hub/a1", "daemon/b1", "hub/a2", "daemon/b2"))
+	if err != nil {
+		t.Fatalf("applyRenderedCharts: %v\n%s", err, printed)
+	}
+	if got, want := f.applied(""), []string{"a1", "b1", "a2", "b2"}; !slices.Equal(got, want) {
+		t.Errorf("applied %v, want %v", got, want)
+	}
+	if strings.Contains(printed, "helm_chart_order") || strings.Contains(printed, "at the same time") {
+		t.Errorf("the output speaks of an order the env did not declare:\n%s", printed)
+	}
+	if b, err := os.ReadFile(filepath.Join(f.dir, "uid-reads")); !os.IsNotExist(err) {
+		t.Errorf("the clusters were asked who they are: %q (%v)", b, err)
 	}
 }
 
@@ -251,8 +280,8 @@ func TestApplyRenderedCharts_FailureIsAnnouncedBeforeItsTurn(t *testing.T) {
 	const line = `"b1" on "daemon" failed; its output follows below`
 	f := newLaneFixture(t, "uid-hub", "uid-daemon", `
   case $ns in
-  a1) await_line '`+line+`' ;;
-  b1) echo "error: b1 is refused" >&2; exit 1 ;;
+  a1) : > "$LANES/a1"; await_line '`+line+`' ;;
+  b1) await a1; echo "error: b1 is refused" >&2; exit 1 ;;
   esac`)
 	printed, err := f.apply(laneCharts("hub/a1", "daemon/b1"))
 	if err == nil {

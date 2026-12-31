@@ -1265,7 +1265,7 @@ func (s *hostedStore) Append(ctx context.Context, p release.Promotion, guard app
 		}
 		return release.Promotion{}, err
 	}
-	resp.DeliveryPolicy.Print(s.warn)
+	resp.DeliveryPolicy.Print(ctx, s.warn)
 	written, err := s.promotionFromWire(p.Env, resp.Promotion)
 	if err == nil {
 		s.remember(ctx, p.Env, written, true)

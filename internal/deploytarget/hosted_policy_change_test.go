@@ -85,3 +85,26 @@ func TestEnsureHostedEnvironment_PrintsWhatBecameOfALooserPolicy(t *testing.T) {
 		})
 	}
 }
+
+// One command prints an identical answer once, and another answer still; the
+// next command in the same process (`forge mcp`) prints it again.
+func TestEnsureHostedEnvironment_PrintsTheSameAnswerOncePerCommand(t *testing.T) {
+	t.Parallel()
+	const kept, loosened = "warning: it keeps its policy\n", "note: it is loosened\n"
+	answer := func(result, message string) answeringCaller {
+		return answeringCaller{`{"environment":{"id":"env_1","name":"prod"},"deliveryPolicy":{"result":"DELIVERY_POLICY_RESULT_` + result + `","message":"` + message + `"}}`}
+	}
+	var warn bytes.Buffer
+	ref := HostedEnvRef{Project: "p", Name: "prod", Kind: HostedEnvSelfManaged, Warn: &warn}
+	for range 2 {
+		ctx := WithPolicyOutcomesOnce(context.Background())
+		for _, c := range []answeringCaller{answer("KEPT", "it keeps its policy"), answer("KEPT", "it keeps its policy"), answer("LOOSENED", "it is loosened")} {
+			if _, _, err := EnsureHostedEnvironment(ctx, c, ref); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if got, want := warn.String(), kept+loosened+kept+loosened; got != want {
+		t.Errorf("printed %q, want %q", got, want)
+	}
+}

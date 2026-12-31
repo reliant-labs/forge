@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 )
 
 // LOOSENING AN ENV'S DELIVERY POLICY NEEDS A PERSON, AN ADMIN AND A REASON.
@@ -97,9 +98,20 @@ type PolicyOutcome struct {
 // declared.
 const policyKept = "DELIVERY_POLICY_RESULT_KEPT"
 
+// policyOutcomesKey carries the outcomes one command has printed.
+type policyOutcomesKey struct{}
+
+// WithPolicyOutcomesOnce returns ctx under which Print writes an identical line
+// once. A deploy declares the release's shape before the promotion and again
+// with the publish, and gets the same answer both times. Per command, not per
+// process: `forge mcp` runs several commands in one.
+func WithPolicyOutcomesOnce(ctx context.Context) context.Context {
+	return context.WithValue(ctx, policyOutcomesKey{}, &sync.Map{})
+}
+
 // Print writes o to w (nil is os.Stderr), a warning when the policy stays: the
 // command goes on and succeeds, so nothing else says that it was not loosened.
-func (o *PolicyOutcome) Print(w io.Writer) {
+func (o *PolicyOutcome) Print(ctx context.Context, w io.Writer) {
 	if o == nil || strings.TrimSpace(o.Message) == "" {
 		return
 	}
@@ -110,5 +122,11 @@ func (o *PolicyOutcome) Print(w io.Writer) {
 	if o.Result == policyKept {
 		prefix = "warning"
 	}
-	fmt.Fprintf(w, "%s: %s\n", prefix, strings.TrimSpace(o.Message))
+	line := prefix + ": " + strings.TrimSpace(o.Message)
+	if printed, ok := ctx.Value(policyOutcomesKey{}).(*sync.Map); ok {
+		if _, again := printed.LoadOrStore(line, true); again {
+			return
+		}
+	}
+	fmt.Fprintln(w, line)
 }

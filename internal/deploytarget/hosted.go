@@ -1060,7 +1060,7 @@ func ensureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvR
 	if ensured.Environment.ID == "" {
 		return wireEnvironment{}, false, fmt.Errorf("ensure environment %q: the control plane returned no environment id", ref.Name)
 	}
-	ensured.DeliveryPolicy.Print(ref.Warn)
+	ensured.DeliveryPolicy.Print(ctx, ref.Warn)
 	return ensured.Environment, ensured.Created, nil
 }
 

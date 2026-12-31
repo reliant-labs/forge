@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -42,5 +44,28 @@ func TestHostedPromotePrintsWhatBecameOfALooserPolicy(t *testing.T) {
 				t.Errorf("printed %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// Every command runs under the once-per-command memory: a deploy that declares
+// its release twice prints the answer once.
+func TestEveryCommandPrintsARepeatedPolicyAnswerOnce(t *testing.T) {
+	var warn bytes.Buffer
+	answer := &deploytarget.PolicyOutcome{Result: "DELIVERY_POLICY_RESULT_KEPT", Message: "prod keeps its policy"}
+	for range 2 {
+		root := NewRootCmd()
+		root.AddCommand(&cobra.Command{Use: "answer-twice", RunE: func(cmd *cobra.Command, _ []string) error {
+			answer.Print(cmd.Context(), &warn)
+			answer.Print(cmd.Context(), &warn)
+			return nil
+		}})
+		root.SetArgs([]string{"answer-twice"})
+		if err := root.ExecuteContext(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const line = "warning: prod keeps its policy\n"
+	if got := warn.String(); got != line+line {
+		t.Errorf("two commands printed %q, want the line once each", got)
 	}
 }

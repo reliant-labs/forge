@@ -5,15 +5,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"oras.land/oras-go/v2/registry/remote/auth"
 
 	"github.com/reliant-labs/forge/internal/sbom"
+	"github.com/reliant-labs/forge/internal/toolcache"
 	"github.com/reliant-labs/forge/pkg/release"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
@@ -499,4 +502,54 @@ func (f *envSyft) env(src string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.envs[src]
+}
+
+// An anonymous deploy hears nothing about SBOMs its cut made, and for each
+// artifact it made none for, why and what to do: that is what its promotion is
+// refused over. Not parallel: claimable mode is process-wide.
+func TestGenerateReleaseSBOMs_ClaimableSaysOnlyWhatHasNone(t *testing.T) {
+	useClaimableForOutput(t)
+	dir := newLedgerTestProject(t, "sbomclaimable")
+	const image = "ghcr.io/acme/api"
+	cut := func(noSBOM bool) string {
+		t.Helper()
+		artifacts := map[string]release.Artifact{image: sbomTestImage(sha("a")), "web.sourcemaps": sbomTestImage(sha("s"))}
+		var warn bytes.Buffer
+		generateReleaseSBOMs(context.Background(), sbomCut{ProjectDir: dir, Env: "prod", Version: "v1.0.0", NoSBOM: noSBOM}, artifacts, &warn)
+		return warn.String()
+	}
+	says := func(got string, wants ...string) {
+		t.Helper()
+		if strings.Count(got, "\n") != 1 || !strings.HasPrefix(got, "[build] warning: release v1.0.0 has no SBOM for "+image+": ") {
+			t.Errorf("want one line about %s, got:\n%s", image, got)
+		}
+		for _, want := range wants {
+			if !strings.Contains(got, want) {
+				t.Errorf("the line does not say %q:\n%s", want, got)
+			}
+		}
+	}
+
+	useFakeSyft(t, &cutSyft{}, t.TempDir())
+	if got := cut(false); got != "" {
+		t.Errorf("a cut that made every SBOM printed:\n%s", got)
+	}
+	says(cut(true), "cut with --no-sbom; deploy again without that flag")
+
+	toolError := func(err error) {
+		sbomTool = func(context.Context) (string, string, error) { return "", "", orWritable(err, toolcache.EnvRoot) }
+	}
+	toolError(errors.New("tool cache is writable by another user: /srv/cache is world-writable\n  Fix: remove access to the path named above"))
+	says(cut(false), "syft is unavailable", "/srv/cache is world-writable Fix: remove access to the path named above")
+	toolError(&fs.PathError{Op: "mkdir", Path: "/srv/cache", Err: syscall.EROFS})
+	says(cut(false), "mkdir /srv/cache", "set FORGE_TOOLS_CACHE to a directory this user can write")
+	toolError(errors.New("download syft: no network"))
+	if got := cut(false); strings.Contains(got, "FORGE_TOOLS_CACHE") {
+		t.Errorf("a failed download is blamed on the cache directory:\n%s", got)
+	}
+
+	ledgerHome = func() (string, error) {
+		return "", &fs.PathError{Op: "mkdir", Path: "/srv/ledger", Err: fs.ErrPermission}
+	}
+	says(cut(false), "/srv/ledger", "set FORGE_LEDGER_HOME to a directory this user can write")
 }

@@ -1,0 +1,218 @@
+import { expect, it, jest } from "@jest/globals";
+import { Modal, Text } from "react-native";
+import { act, create } from "react-test-renderer";
+import type { Chat } from "../src/gen/reliant/v1/chat_pb";
+import { ComposerOptions } from "../src/components/composer-options";
+
+jest.mock("react-native-safe-area-context", () => ({
+  SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
+  SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock("../src/lib/theme", () => ({
+  usePalette: () => ({
+    ink: "black",
+    quiet: "gray",
+    background: "white",
+    surface: "white",
+    border: "gray",
+    action: "blue",
+  }),
+}));
+jest.mock("../src/components/native-icon", () => ({ NativeIcon: () => null }));
+jest.mock("../src/lib/chats", () => ({ workflows: {}, catalog: {}, presets: {} }));
+jest.mock("../src/lib/composer-options", () => ({
+  modeInput: () => ({ name: "mode", choices: ["manual", "plan"], defaultValue: "auto" }),
+  modelInputPath: () => ["model"],
+  presetParams: () => ({ mode: "plan" }),
+  selectedModelValue: (_old: unknown, selector: unknown) => selector,
+}));
+jest.mock("../src/lib/model-choice", () => ({
+  modelChoice: (model: { id: string }) => ({
+    key: JSON.stringify({ id: model.id }),
+    selector: { id: model.id },
+    label: model.id,
+  }),
+}));
+let mockModelsQuery: Record<string, unknown> = { data: { models: [{ id: "model-a" }] } };
+jest.mock("@tanstack/react-query", () => ({
+  useQuery: ({ queryKey }: { queryKey: string[] }) =>
+    queryKey[0] === "composer-workflow"
+      ? { data: { workflow: { presets: { tag: "agent" } } } }
+      : queryKey[0] === "composer-presets"
+        ? { data: { presets: [{ name: "reviewer", tag: "agent", description: "Review changes" }] } }
+        : mockModelsQuery,
+}));
+
+it("navigates bounded options pages and preserves selection payloads", async () => {
+  const change = jest.fn();
+  const select = jest.fn();
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(
+      <ComposerOptions
+        chat={{ projectId: "p", workflowName: "w" } as Chat}
+        disabled={false}
+        selected={null}
+        params={{}}
+        selectedPresets={{}}
+        onOptionsChange={change}
+        onSelect={select}
+      />,
+    );
+  });
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Chat options" }).props.onPress(),
+  );
+  const modal = tree.root.findByType(Modal);
+  expect(modal.props.visible).toBe(true);
+  expect(tree.root.findAllByProps({ accessibilityRole: "radio" })).toHaveLength(0);
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Mode, Default" }).props.onPress(),
+  );
+  expect(tree.root.findAllByProps({ accessibilityRole: "radio" }).length).toBeGreaterThan(0);
+  await act(async () => tree.root.findByProps({ accessibilityLabel: "Back" }).props.onPress());
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Preset, None" }).props.onPress(),
+  );
+  await act(async () =>
+    tree.root.findAllByProps({ accessibilityRole: "radio" })[0].props.onPress(),
+  );
+  expect(change).toHaveBeenCalledWith({ mode: "plan" }, { "": "reviewer" }, false);
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Model, Default" }).props.onPress(),
+  );
+  await act(async () =>
+    tree.root.findAllByProps({ accessibilityRole: "radio" })[0].props.onPress(),
+  );
+  expect(select).toHaveBeenCalledWith({ path: ["model"], value: { id: "model-a" } });
+  expect(modal.props.visible).toBe(false);
+  act(() => tree.unmount());
+});
+
+it("shows unavailable reasons without allowing selection and prefers available duplicates", async () => {
+  const select = jest.fn();
+  mockModelsQuery = {
+    data: {
+      models: [{ id: "model-a" }],
+      unavailableModels: [
+        { id: "model-a", unavailableReason: "stale" },
+        { id: "model-b", unavailableReason: "A server-provided reason" },
+        { id: "model-b", unavailableReason: "duplicate" },
+      ],
+    },
+  };
+  const props = {
+    chat: { projectId: "p", workflowName: "w" } as Chat,
+    disabled: false,
+    selected: null,
+    params: {},
+    selectedPresets: {},
+    onOptionsChange: jest.fn(),
+    onSelect: select,
+  };
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<ComposerOptions {...props} />);
+  });
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Chat options" }).props.onPress(),
+  );
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Model, Default" }).props.onPress(),
+  );
+  const modelRadios = () =>
+    tree.root.findAll(
+      (node) => node.props.accessibilityRole === "radio" && node.props.disabled !== undefined,
+    );
+  let radios = modelRadios();
+  expect(radios).toHaveLength(2);
+  expect(radios[1].props.disabled).toBe(true);
+  expect(radios[1].props.accessibilityState.disabled).toBe(true);
+  expect(radios[1].props.onPress).toBeUndefined();
+  expect(
+    tree.root
+      .findAllByType(Text)
+      .some((node) => node.props.children === "A server-provided reason"),
+  ).toBe(true);
+  expect(select).not.toHaveBeenCalled();
+  mockModelsQuery = {
+    data: { models: [{ id: "model-a" }, { id: "model-b" }], unavailableModels: [] },
+  };
+  await act(async () => tree.update(<ComposerOptions {...props} />));
+  radios = modelRadios();
+  expect(radios[1].props.disabled).toBe(false);
+  await act(async () => radios[1].props.onPress());
+  expect(select).toHaveBeenCalledWith({ path: ["model"], value: { id: "model-b" } });
+  act(() => tree.unmount());
+  mockModelsQuery = { data: { models: [{ id: "model-a" }] } };
+});
+
+it("distinguishes empty, loading and error model states", async () => {
+  const props = {
+    chat: { projectId: "p", workflowName: "w" } as Chat,
+    disabled: false,
+    selected: null,
+    params: {},
+    selectedPresets: {},
+    onOptionsChange: jest.fn(),
+    onSelect: jest.fn(),
+  };
+  mockModelsQuery = {
+    data: { models: [], unavailableModels: [{ id: "model-b", unavailableReason: "Not eligible" }] },
+  };
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<ComposerOptions {...props} />);
+  });
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Chat options" }).props.onPress(),
+  );
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Model, Default" }).props.onPress(),
+  );
+  const text = () => tree.root.findAllByType(Text).map((node) => node.props.children);
+  expect(text()).toContain("No available models.");
+  expect(text()).toContain("Not eligible");
+  mockModelsQuery = { isLoading: true };
+  await act(async () => tree.update(<ComposerOptions {...props} />));
+  expect(text()).toContain("Loading models…");
+  expect(text()).not.toContain("No available models.");
+  mockModelsQuery = { isError: true, refetch: jest.fn() };
+  await act(async () => tree.update(<ComposerOptions {...props} />));
+  expect(text()).toContain("Couldn’t load models. Tap to retry.");
+  expect(text()).not.toContain("No available models.");
+  act(() => tree.unmount());
+  mockModelsQuery = { data: { models: [{ id: "model-a" }] } };
+});
+
+it("offers files without workflow settings and respects disabled access", async () => {
+  const addAttachment = jest.fn();
+  const props = {
+    chat: { projectId: "p", workflowName: "w" } as Chat,
+    disabled: false,
+    canConfigure: false,
+    onAddAttachment: addAttachment,
+    selected: null,
+    params: {},
+    selectedPresets: {},
+    onOptionsChange: jest.fn(),
+    onSelect: jest.fn(),
+  };
+  let tree!: ReturnType<typeof create>;
+  await act(async () => {
+    tree = create(<ComposerOptions {...props} />);
+  });
+  await act(async () =>
+    tree.root.findByProps({ accessibilityLabel: "Chat options" }).props.onPress(),
+  );
+  expect(tree.root.findAllByProps({ accessibilityLabel: "Model, Default" })).toHaveLength(0);
+  await act(async () => tree.root.findByProps({ accessibilityLabel: "Files" }).props.onPress());
+  const modal = tree.root.findByType(Modal);
+  expect(modal.props.visible).toBe(false);
+  expect(addAttachment).not.toHaveBeenCalled();
+  await act(async () => modal.props.onDismiss());
+  expect(addAttachment).toHaveBeenCalledTimes(1);
+  await act(async () => tree.update(<ComposerOptions {...props} disabled />));
+  expect(tree.root.findByProps({ accessibilityLabel: "Chat options" }).props.disabled).toBe(true);
+  act(() => tree.unmount());
+});

@@ -1,8 +1,14 @@
 package obsbackend
 
 import (
+	"maps"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+
+	"github.com/reliant-labs/forge/pkg/observe"
 )
 
 // KV is one attribute picked for a one-line summary.
@@ -98,6 +104,102 @@ func SpanMessage(s Span) string {
 		}
 	}
 	return s.StatusMessage
+}
+
+// Forensics is a span's forge.forensics event: the redacted arguments forge
+// recorded because the call failed with a server fault or ran slow.
+type Forensics struct {
+	// Reason is "error" or "slow".
+	Reason string `json:"reason"`
+	// Arguments are the recorded arguments by name, a proto message's fields
+	// by dotted path (req.customer_id). A value is the argument's own (a
+	// number, bool, enum name or ID) or its shape: "[len=42]", "[count=3]",
+	// "[type=Time]", "[message]".
+	Arguments map[string]string `json:"arguments,omitempty"`
+	// Truncated says the call had more arguments than the event carries.
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// forensicShape matches recorder shapes, and forensicEnumName proto enum
+// names. Past 40 characters both can look like a long opaque run.
+var (
+	forensicShape    = regexp.MustCompile(`^\[(?:(?:len|count)=\d+|message|type=[^@\]]+(?:\][^@\]]*)*)\]$`)
+	forensicEnumName = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,18}(?:_[A-Z0-9]{1,19})+$`)
+)
+
+// SpanForensics reads the span's forge.forensics event, which the server's
+// component spans and the browser's RPC spans both carry; nil when it has
+// none. The recorder trusts an ID field by its name, and events recorded
+// before it checked the value too may hold an email there, so each value goes
+// through the recorder's own rule again (forensicArgument).
+func SpanForensics(s Span) *Forensics {
+	for _, e := range s.Events {
+		if e.Name != observe.EventForensics {
+			continue
+		}
+		f := &Forensics{Reason: e.Attributes[observe.AttrForensicsReason], Truncated: e.Attributes[observe.AttrForensicsTruncated] == "true"}
+		for k, v := range e.Attributes {
+			name, ok := strings.CutPrefix(k, observe.ForensicsArgPrefix)
+			if !ok {
+				continue
+			}
+			if f.Arguments == nil {
+				f.Arguments = map[string]string{}
+			}
+			f.Arguments[name] = forensicArgument(name, v)
+		}
+		return f
+	}
+	return nil
+}
+
+// forensicArgument is what the reader shows of a stored argument. The email, IP
+// and credential checks apply to every value: an ID recorded before the
+// recorder checked it can be written like a recorder shape or an enum name.
+// Those two are exempt from the long-opaque-run check alone, and only under a
+// name that never had a string's own value recorded; under an ID's name
+// "[type=<40 characters>]" may be a token somebody sent.
+func forensicArgument(name, v string) string {
+	// The type payload on its own too: IPv6 detection parses a whole
+	// address, not an address inside a shape.
+	payload := strings.TrimSuffix(strings.TrimPrefix(v, "[type="), "]")
+	if observe.LooksLikePIIExceptOpaqueRun(v) || observe.LooksLikePIIExceptOpaqueRun(payload) {
+		return "[len=" + strconv.Itoa(len(v)) + "]"
+	}
+	field := name[strings.LastIndex(name, ".")+1:]
+	if !observe.ForensicIDShapedName(field) && (forensicShape.MatchString(v) || forensicEnumName.MatchString(v)) {
+		return v
+	}
+	return observe.ForensicIDValue(v)
+}
+
+// String is the event on one line, the arguments in name order: "arguments
+// (error): note=[len=42] orderID=ord_7".
+func (f *Forensics) String() string {
+	line := "arguments (" + f.Reason + "):"
+	for _, k := range slices.Sorted(maps.Keys(f.Arguments)) {
+		v := f.Arguments[k]
+		unprintable := strings.ContainsFunc(v, func(r rune) bool { return !unicode.IsGraphic(r) })
+		if v == "" || unprintable || !forensicShape.MatchString(v) && strings.ContainsAny(v, ` "=`) {
+			v = strconv.Quote(v)
+		}
+		line += " " + k + "=" + v
+	}
+	if len(f.Arguments) == 0 {
+		line += " none recorded"
+	}
+	if f.Truncated {
+		line += " … (more were not recorded)"
+	}
+	return line
+}
+
+// SpanCode is where the span's operation lives: the function
+// (code.function.name) and the project-relative file (code.file.path), or
+// their older names. "" for a span that does not say.
+func SpanCode(s Span) (function, file string) {
+	a := s.Attributes
+	return firstNonEmpty(a[observe.AttrCodeFunction], a["code.function"]), firstNonEmpty(a[observe.AttrCodeFile], a["code.filepath"])
 }
 
 // LogReason is what a log record says about a failure beyond its body: the

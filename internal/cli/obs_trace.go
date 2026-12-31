@@ -27,11 +27,13 @@ var obsTraceSchema = obsout.Schema{
 		"span_names", "span_names.service", "span_names.name", "span_names.count", "span_names.total_ms",
 		"span_names.min_ms", "span_names.p50_ms", "span_names.p95_ms", "span_names.max_ms", "span_names.errors", "span_names_truncated",
 		"errors", "errors.span_id", "errors.service", "errors.name", "errors.message", "errors.exception",
+		"errors.function", "errors.file", "errors.forensics", "errors.forensics.reason", "errors.forensics.arguments.*", "errors.forensics.truncated",
 		"tree", "tree.span_id", "tree.service", "tree.name", "tree.kind", "tree.status", "tree.offset_ms", "tree.duration_ms",
 		"tree.count", "tree.min_ms", "tree.p50_ms", "tree.p95_ms", "tree.max_ms", "tree.error", "tree.critical", "tree.hidden",
 		"tree.message", "tree.key_attributes.*", "tree.uninstrumented_ms", "tree.gap_from_ms", "tree.gap_to_ms",
 		"tree.unread_ms", "tree.unread_from_ms", "tree.whole_trace", "tree.whole_trace.count", "tree.whole_trace.total_ms",
 		"tree.whole_trace.min_ms", "tree.whole_trace.p50_ms", "tree.whole_trace.p95_ms", "tree.whole_trace.max_ms", "tree.whole_trace.errors",
+		"tree.forensics", "tree.forensics.reason", "tree.forensics.arguments.*", "tree.forensics.truncated",
 		"tree.attributes.*", "tree.children",
 		"logs", "logs.time", "logs.severity", "logs.service", "logs.body", "logs.span_id", "logs.attributes.*", "logs_truncated",
 		"statements", "statements.purpose", "statements.sql", "statements.params.*",
@@ -86,6 +88,8 @@ type obsTraceNodeDoc struct {
 	// WholeTrace is the run's count and durations over the whole trace, when
 	// the read saw only part of it (count is what was read).
 	WholeTrace *obsTraceSpanGroupDoc `json:"whole_trace,omitempty"`
+	// Forensics are the redacted arguments a failed or slow call recorded.
+	Forensics  *obsbackend.Forensics `json:"forensics,omitempty"`
 	Attributes map[string]string     `json:"attributes,omitempty"`
 	Children   []*obsTraceNodeDoc    `json:"children,omitempty"`
 }
@@ -119,6 +123,13 @@ type obsTraceErrorDoc struct {
 	Name      string `json:"name"`
 	Message   string `json:"message,omitempty"`
 	Exception string `json:"exception,omitempty"`
+	// Function and File are where the failing operation lives, and Forensics
+	// its redacted arguments. They are here as well as in the tree: a reader
+	// that bounds nesting (Reliant's Autopilot cuts JSON below depth 6)
+	// never reaches a deep span's node.
+	Function  string                `json:"function,omitempty"`
+	File      string                `json:"file,omitempty"`
+	Forensics *obsbackend.Forensics `json:"forensics,omitempty"`
 }
 
 type obsTraceLogDoc struct {
@@ -196,6 +207,13 @@ read and its query_id (join system.query_log on it). A log that failed or
 warned is shown under its span with its error and cause. A span whose children
 cover little of its time gets an "uninstrumented" line: the time went to code
 that emitted no span, which is where to look next.
+
+A component call that failed with a server fault or ran slow, and a failed RPC
+in the browser, also shows the arguments forge recorded for it ("arguments
+(error): …"; forensics{} in --json, on errors[] and the tree). They are
+redacted: numbers, bools, enums and IDs as values, any other string as
+[len=N], a list as [count=N]. An ID whose value looks like an email, an IP
+address or a credential is [len=N] too.
 
 The tree is capped for an agent's context: depth 8, 100 rendered spans, runs of
 identical siblings collapsed ("×37 SELECT jobs … p50 2ms p95 9ms"); failing
@@ -367,7 +385,9 @@ func runObsTrace(ctx context.Context, d obsDeps, traceID, env string, o obsTrace
 		doc.Tree = append(doc.Tree, nodeDoc(r, o.attributes))
 	}
 	for _, s := range obsbackend.ErrorSpans(res.Spans) {
-		doc.Errors = append(doc.Errors, obsTraceErrorDoc{SpanID: s.SpanID, Service: s.Service, Name: s.Name, Message: s.StatusMessage, Exception: exceptionOf(s)})
+		fn, file := obsbackend.SpanCode(s)
+		doc.Errors = append(doc.Errors, obsTraceErrorDoc{SpanID: s.SpanID, Service: s.Service, Name: s.Name, Message: s.StatusMessage, Exception: exceptionOf(s),
+			Function: fn, File: file, Forensics: obsbackend.SpanForensics(s)})
 	}
 	for _, l := range res.Logs {
 		doc.Logs = append(doc.Logs, obsTraceLogDoc{Time: l.Time, Severity: l.Severity, Service: l.Service, Body: l.Body, SpanID: l.SpanID,
@@ -440,6 +460,7 @@ func nodeDoc(n *obsbackend.TreeNode, all bool) *obsTraceNodeDoc {
 		if n.Error {
 			d.Message = obsbackend.SpanMessage(n.Span)
 		}
+		d.Forensics = obsbackend.SpanForensics(n.Span)
 		if n.Uninstrumented > 0 {
 			d.UninstrumentedMs, d.GapFromMs, d.GapToMs = durMs(n.Uninstrumented), durMs(n.Gap[0]), durMs(n.Gap[1])
 		}
@@ -633,6 +654,9 @@ func (p treePrinter) node(n *obsbackend.TreeNode, indent string, root bool) {
 		child += "   "
 	}
 	if n.Count <= 1 {
+		if f := obsbackend.SpanForensics(n.Span); f != nil {
+			fmt.Fprintf(w, "  %s↳ %s\n", child, f)
+		}
 		for _, l := range p.logs[n.Span.SpanID] {
 			line := fmt.Sprintf("log %s %s", l.Severity, l.Body)
 			if r := obsbackend.LogReason(l.Attributes); len(r) > 0 {

@@ -21,13 +21,15 @@ import (
 // forensicNameTable is testdata/forensic_secret_names.json, the name table
 // the browser runtime's rpc-forensics.test.ts reads too.
 type forensicNameTable struct {
-	Secret       []string `json:"secret"`
-	NumberValue  []string `json:"number_value"`
-	NotSecret    []string `json:"not_secret"`
-	IDValue      []string `json:"id_value"`
-	IDHidden     []string `json:"id_hidden"`
-	NotID        []string `json:"not_id"`
-	FloatLengths []struct {
+	Secret          []string `json:"secret"`
+	NumberValue     []string `json:"number_value"`
+	NotSecret       []string `json:"not_secret"`
+	IDValue         []string `json:"id_value"`
+	IDHidden        []string `json:"id_hidden"`
+	NotID           []string `json:"not_id"`
+	IDContentKept   []string `json:"id_content_kept"`
+	IDContentHidden []string `json:"id_content_hidden"`
+	FloatLengths    []struct {
 		Value float64 `json:"value"`
 		Len   int     `json:"len"`
 	} `json:"float_lengths"`
@@ -44,10 +46,43 @@ func loadForensicNameTable(t *testing.T) forensicNameTable {
 		t.Fatal(err)
 	}
 	if len(tab.Secret) == 0 || len(tab.NotSecret) == 0 || len(tab.IDValue) == 0 || len(tab.IDHidden) == 0 || len(tab.FloatLengths) == 0 ||
-		len(tab.NumberValue) == 0 || len(tab.NotID) == 0 {
+		len(tab.NumberValue) == 0 || len(tab.NotID) == 0 || len(tab.IDContentKept) == 0 || len(tab.IDContentHidden) == 0 {
 		t.Fatal("forensic_secret_names.json lost a section")
 	}
 	return tab
+}
+
+// TestForensicIDValueSharedTable: an ID field is trusted by its name, so its
+// value is checked too. Every ordinary ID form survives; an email, an address
+// or a credential records its length, as a parameter and as a proto field.
+func TestForensicIDValueSharedTable(t *testing.T) {
+	tab := loadForensicNameTable(t)
+	orderDesc, _ := orderType(t)
+	recorded := func(v string) (param, field string) {
+		r := &ForensicRecorder{}
+		r.ID("customerID", v)
+		m := dynamicpb.NewMessage(orderDesc)
+		m.Set(orderDesc.Fields().ByName("order_id"), protoreflect.ValueOfString(v))
+		r.Proto("req", m)
+		got := attrsOf(r.attrs)
+		return got[ForensicsArgPrefix+"customerID"].AsString(), got[ForensicsArgPrefix+"req.order_id"].AsString()
+	}
+	for _, v := range tab.IDContentKept {
+		if p, f := recorded(v); p != v || f != v {
+			t.Errorf("ID %q recorded as %q and %q, want the value", v, p, f)
+		}
+	}
+	for _, v := range tab.IDContentHidden {
+		want := fmt.Sprintf("[len=%d]", len(v))
+		if p, f := recorded(v); p != want || f != want {
+			t.Errorf("ID %q recorded as %q and %q, want %q", v, p, f, want)
+		}
+	}
+	// Straddling the cut: the kept part alone would not look like an email.
+	v := strings.Repeat("ab-", 41) + "jane@example.com"
+	if p, _ := recorded(v); p != fmt.Sprintf("[len=%d]", len(v)) {
+		t.Errorf("an email across the %d-byte cut recorded as %q", MaxForensicValue, p)
+	}
 }
 
 // TestForensicNamesSharedTable holds the server's name rules to the table the

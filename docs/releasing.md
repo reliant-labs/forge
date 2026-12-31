@@ -486,7 +486,7 @@ of vX.Y.Z`, which writes the digest into `kcl/base.k`; release N+1 ships
   `forge.ML_REMEDIATOR_IMAGE` for the pinned one, a mirror, or one built with
   `scripts/build-ml-remediator-image.sh --load <ref>`. That holds in every
   mode, with or without a `control_plane`; `forge env render` and `forge env
-  deploy` warn for a policy that names none, with the line to add. An env that
+deploy` warn for a policy that names none, with the line to add. An env that
   names `forge.ML_REMEDIATOR_IMAGE` moves to the new image when it upgrades
   forge. An env with a `control_plane` also declares `org_id`: the control
   plane's token exchange needs the org, and an executor without it is refused

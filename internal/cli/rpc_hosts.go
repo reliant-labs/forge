@@ -197,9 +197,10 @@ func (r rpcHostRules) separateModule(dir string) (isModule, separate bool) {
 }
 
 // onlySeparateModules reports whether dir holds separate modules and nothing
-// else that could carry the project's code: the plugins of an OpenTelemetry
-// collector build, with its Dockerfile and builder manifest. A directory that
-// is no module counts as carrying it, build output (_build) included.
+// else that could carry the project's code: plugins and their builder manifest.
+// A Dockerfile may inherit the project's server image, so it is not evidence
+// of separation. A directory that is no module counts as carrying the code,
+// build output (_build) included.
 func (r rpcHostRules) onlySeparateModules(dir string) bool {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -222,14 +223,14 @@ func (r rpcHostRules) onlySeparateModules(dir string) bool {
 }
 
 // codeless reports whether the file at p, beside separate modules, cannot
-// bring the project's code into an image: a Dockerfile, an ignore file,
-// Markdown, or YAML that does not name the project's module (a collector's
+// bring the project's code into an image: an ignore file, Markdown,
+// or YAML that does not name the project's module (a collector's
 // builder manifest pulls in the modules it names). A path below the module may
 // be a module of its own, so it does not count as naming it.
 func (r rpcHostRules) codeless(p string) bool {
 	name := filepath.Base(p)
 	switch ext := filepath.Ext(name); {
-	case name == ".dockerignore", name == "Dockerfile", strings.HasPrefix(name, "Dockerfile."), ext == ".Dockerfile", ext == ".md":
+	case name == ".dockerignore", ext == ".md":
 		return true
 	case ext == ".yaml", ext == ".yml":
 		src, err := os.ReadFile(p)

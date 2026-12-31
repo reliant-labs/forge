@@ -11,11 +11,13 @@ import (
 
 // writeDeclarationRenderNotices prints the render's notes about what the env
 // declares for its control plane to act on: image signing, access
-// protection, then hosted identity inputs.
+// protection, a delivery policy that is not recorded, then hosted identity
+// inputs.
 func writeDeclarationRenderNotices(w io.Writer, env string, e *KCLEntities) {
 	writeBuildContextWarnings(w, e)
 	writeSigningRenderNotices(w, env, e)
 	writeProtectionRenderNotice(w, env, e)
+	writePolicyBlockNotice(w, env, e, shapeDeliveryPolicyOf(e))
 	writeIdentityInputWarnings(w, e)
 }
 

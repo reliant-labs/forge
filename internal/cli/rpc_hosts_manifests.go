@@ -19,7 +19,7 @@ import (
 
 // manifestContainer is one container of a pod spec in output.manifests.
 type manifestContainer struct {
-	Object      string // "Deployment/temporal"
+	Object      string // "Deployment/namespace/temporal", or "Deployment/temporal" without a namespace
 	Image       string
 	Command     []string
 	ServiceName string // its OTEL_SERVICE_NAME, when set to a literal
@@ -55,6 +55,9 @@ func appendContainers(out []manifestContainer, object string, v any) []manifestC
 			if meta, _ := v["metadata"].(map[string]any); meta != nil {
 				if n, _ := meta["name"].(string); n != "" {
 					object = kind + "/" + n
+					if ns, _ := meta["namespace"].(string); ns != "" {
+						object = kind + "/" + ns + "/" + n
+					}
 				}
 			}
 		}
@@ -179,7 +182,8 @@ func manifestHosts(e *KCLEntities, taken map[string]bool) []obsbackend.RPCHost {
 }
 
 // rpcHostsUnread names what the env runs that rpcHostsOf does not judge,
-// "Kind/name", sorted: raw objects running an image no build of the env
+// "Kind/namespace/name" (or "Kind/name" without a namespace), sorted: raw
+// objects running an image no build of the env
 // produces, which proves nothing about whose code is in it, and the charts and
 // generated YAML that are not in the render.
 func rpcHostsUnread(e *KCLEntities) []string {

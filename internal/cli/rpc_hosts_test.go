@@ -30,6 +30,7 @@ func rrHostsProject(t *testing.T) string {
 		"tools/otel/.dockerignore":   "_build\n",
 		"tools/otel/README.md":       "# github.com/acme/shop\n",
 		"tools/otel/quota/go.mod":    "module github.com/acme/shop/tools/otel/quota\n",
+		"tools/plugins/quota/go.mod": "module github.com/acme/shop/tools/plugins/quota\n",
 		"tools/bindir/quota/go.mod":  "module github.com/acme/shop/tools/bindir/quota\n",
 		"tools/bindir/bin/server":    "",
 		"tools/output/quota/go.mod":  "module github.com/acme/shop/tools/output/quota\n",
@@ -77,7 +78,8 @@ func TestRPCHostsMayServe(t *testing.T) {
 		"an image of the module's owner":             {image("ghcr.io/acme/tools:v1"), true},
 		"an image named after the project":           {image("quay.io/x/shop-server:v1"), true},
 		"a context that is its own Go module":        {pgoDocker(DockerBuild{Dockerfile: "tools/registry/Dockerfile", Context: "tools/registry"}), false},
-		"a context of separate modules":              {pgoDocker(DockerBuild{Context: "tools/otel"}), false},
+		"a context of separate modules":              {pgoDocker(DockerBuild{Context: "tools/plugins"}), false},
+		"separate modules beside a Dockerfile":       {pgoDocker(DockerBuild{Context: "tools/otel"}), true},
 		"separate modules and a directory of others": {pgoDocker(DockerBuild{Context: "tools/bindir"}), true},
 		"separate modules and build output":          {pgoDocker(DockerBuild{Context: "tools/output"}), true},
 		"separate modules and a hidden directory":    {pgoDocker(DockerBuild{Context: "tools/hidden"}), true},
@@ -208,7 +210,7 @@ func TestRPCHostsOfRawManifests(t *testing.T) {
 		}
 	}
 	want := []string{"api=:cmd/shop", "admin=Deployment/admin:cmd/shop", "backoffice=StatefulSet/named:cmd/shop", "sidecar=DaemonSet/sidecar:cmd/shop",
-		"init=Job/init:cmd/shop", "nightly=CronJob/nightly:", "Pod/api=Pod/api:cmd/shop", "listed=Deployment/listed:cmd/shop", "delayed=Deployment/delayed:cmd/shop"}
+		"init=Job/init:cmd/shop", "nightly=CronJob/nightly:", "Pod/api=Pod/api:cmd/shop", "listed=Deployment/listed:cmd/shop", "gateway=StatefulSet/gateway:", "delayed=Deployment/delayed:cmd/shop"}
 	if !slices.Equal(got, want) {
 		t.Errorf("hosts = %q\nwant    %q", got, want)
 	}

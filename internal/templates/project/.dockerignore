@@ -42,8 +42,6 @@ Thumbs.db
 # Frontend
 **/node_modules/
 **/.next/
-**/.next-prod/
-**/public/config.js
 **/.turbo/
 out/
 frontends/*/out/

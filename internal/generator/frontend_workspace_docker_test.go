@@ -1,11 +1,13 @@
 package generator
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/buildtarget"
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/templates"
 )
@@ -81,6 +83,70 @@ func TestWorkspaceDockerScaffoldContract(t *testing.T) {
 				t.Error("CI does not use root context for workspace Dockerfile")
 			}
 		})
+	}
+}
+
+// Exercise Docker's actual context walker and ignore-file precedence, not
+// just the presence of exclusion strings in the generated template.
+func TestWorkspaceDockerIgnoreContext(t *testing.T) {
+	root := t.TempDir()
+	if err := generateFrontendFiles(root, "example.com/demo", "demo", "web", 8080, "nextjs", FrontendGenOptions{Workspaces: true}, ""); err != nil {
+		t.Fatal(err)
+	}
+	rootIgnore, err := templates.ProjectTemplates().Get(".dockerignore")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		".dockerignore":                         string(rootIgnore),
+		"frontends/web/.next-prod/cache":        "excluded",
+		"frontends/web/public/config.js":        "excluded",
+		"frontends/web/node_modules/dependency": "excluded",
+		"secrets/prod.yaml":                     "excluded",
+		"frontends/web/.env.production":         "excluded",
+		"packages/api/src/index.ts":             "included",
+	}
+	for path, content := range files {
+		p := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dockerfile := filepath.Join(root, "frontends/web/Dockerfile")
+	sent, err := buildtarget.ReadSentContext(context.Background(), root, dockerfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent.IgnoreFile != dockerfile+".dockerignore" {
+		t.Fatalf("ignore file = %q", sent.IgnoreFile)
+	}
+	present := make(map[string]bool, len(sent.Files))
+	for _, f := range sent.Files {
+		present[f] = true
+	}
+	for name, content := range files {
+		if name == ".dockerignore" {
+			continue
+		}
+		if present[name] != (content == "included") {
+			t.Errorf("%s sent = %v, want %s", name, present[name], content)
+		}
+	}
+	// A direct backend build still reads the root ignore file, not the
+	// frontend-specific one, and thus keeps its pre-existing semantics.
+	backend := filepath.Join(root, "Dockerfile")
+	if err := os.WriteFile(backend, []byte("FROM scratch\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	direct, err := buildtarget.ReadSentContext(context.Background(), root, backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if direct.IgnoreFile != filepath.Join(root, ".dockerignore") {
+		t.Errorf("backend ignore = %q", direct.IgnoreFile)
 	}
 }
 

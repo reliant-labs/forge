@@ -306,7 +306,8 @@ type KCLEntities struct {
 	MLStacks []MLStackOutput `json:"-"`
 	// MLRemediation are the env's declared remediation policies
 	// (output.ml_remediation), read for the remediation alert defaults and
-	// their routes (env_alerts.go).
+	// their routes (env_alerts.go) and recorded in the shape
+	// (shapeRemediationOf).
 	MLRemediation []MLRemediationOutput `json:"-"`
 	// Models are the env's declared models (output.models), which a release
 	// cut records by digest (release_models.go).

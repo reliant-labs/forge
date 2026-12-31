@@ -132,7 +132,7 @@ func ComposeSnapshot(in CompositionInput) (Snapshot, error) {
 			return Snapshot{}, bad("partial composition requires complete recorded declaration")
 		}
 		baseDecl := canonicalSnapshot(b).Declaration
-		candidateDecl := withoutNewQuiet(baseDecl, canonicalSnapshot(c).Declaration)
+		candidateDecl := withoutNewRemediation(baseDecl, withoutNewQuiet(baseDecl, canonicalSnapshot(c).Declaration))
 		bd, _ := semanticDigest("forge.declaration/v1", baseDecl)
 		cd, _ := semanticDigest("forge.declaration/v1", candidateDecl)
 		if bd != cd || !reflect.DeepEqual(canonicalSnapshot(b).StatefulWorkloads, canonicalSnapshot(c).StatefulWorkloads) {
@@ -372,5 +372,20 @@ func withoutNewQuiet(base, candidate *Shape) *Shape {
 	out := *candidate
 	out.ReleaseHealth = &h
 	out = out.Canonical()
+	return &out
+}
+
+// withoutNewRemediation is candidate without its remediation policies when
+// base records none: a base sealed before the field (or for a reader that was
+// sent none) differs from any later candidate of an env that declares them,
+// with nothing edited. A policy that is really new is still seen, as the
+// ConfigMap it adds to the resources; one of mode "off" adds none and delivers
+// nothing. A base that does record policies is compared as it is.
+func withoutNewRemediation(base, candidate *Shape) *Shape {
+	if len(candidate.Remediation) == 0 || len(base.Remediation) > 0 {
+		return candidate
+	}
+	out := *candidate
+	out.Remediation = nil
 	return &out
 }

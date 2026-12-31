@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reliant-labs/forge/pkg/mlremediate"
 	"github.com/reliant-labs/forge/pkg/telemetry"
 )
 
@@ -87,6 +88,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureReleaseURLs:                 {"shape.hosted_frontends"},
 	BundleFeatureAgentEvents:                 {"shape.agent_events"},
 	BundleFeatureProtection:                  {"shape.protection"},
+	BundleFeatureRemediation:                 {"shape.remediation"},
 	BundleFeatureTelemetry:                   {"shape.telemetry"},
 	BundleFeatureTelemetryExports:            {"shape.telemetry_exports"},
 	BundleFeatureVulnScopedExemptions:        {"shape.delivery_policy.vuln_gate.scoped_exemptions"},
@@ -251,6 +253,7 @@ func fullBundleDoc() BundleDoc {
 			Slos:                     []ShapeSlo{{Workload: "api", Name: "availability", Service: "api", Kind: SloKindAvailability, Target: 0.999, WindowDays: 28, MinRequests: 100}},
 			AdminActions:             &ShapeAdminActions{Enabled: true, Port: DefaultAdminPort, RatePerMinute: DefaultAdminRatePerMinute, BulkMaxRows: DefaultAdminBulkMaxRows, KeyGeneration: 1, Actions: []ShapeAdminAction{}},
 			AgentEvents:              &ShapeAgentEvents{Env: &ShapeAgentEventsRule{Enabled: true, Events: []string{"issue.*"}}},
+			Remediation:              []mlremediate.Policy{mlremediate.DefaultPolicy("k3d-demo")},
 			Telemetry:                ShapeTelemetryOf([]telemetry.Target{hostedTarget("api")}),
 			TelemetryExports:         []ShapeTelemetryExport{{Name: "honeycomb", Kind: TelemetryExportOTLP, Signals: []string{"logs", "traces"}, Endpoint: "https://api.honeycomb.io", Credential: "HONEYCOMB_HEADERS"}},
 		},
@@ -359,6 +362,7 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 	wantShape.HostedFrontends = nil
 	wantShape.AdminActions = nil
 	wantShape.AgentEvents = nil
+	wantShape.Remediation = nil
 	wantShape.Telemetry = nil
 	wantShape.TelemetryExports = nil
 	wantShape.Slos = nil

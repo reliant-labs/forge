@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/pkg/mlremediate"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -221,6 +222,58 @@ func TestPartialCompositionOverABaseWithoutQuiet(t *testing.T) {
 			b.Declaration.ReleaseHealth = tc.base
 			c := candidate(t, b)
 			c.Declaration.ReleaseHealth = tc.candidate
+			_, err := Compose(input(t, b, c, b.Consumers[1].Key))
+			switch {
+			case tc.refused && !errors.Is(err, release.ErrInvalid):
+				t.Fatalf("composed = %v, want a refusal", err)
+			case !tc.refused && err != nil:
+				t.Fatalf("refused: %v", err)
+			}
+		})
+	}
+}
+
+// A base sealed before the shape recorded remediation policies still composes
+// partially for an env that declares them; an edited or removed policy does
+// not, nor does a new one, whose ConfigMap is a new shared resource.
+func TestPartialCompositionOverABaseWithoutRemediation(t *testing.T) {
+	policy := func(mode string) []mlremediate.Policy {
+		p := mlremediate.DefaultPolicy("cluster")
+		p.Mode = mode
+		return []mlremediate.Policy{p}
+	}
+	configMap := func(s release.Snapshot) release.SnapshotResource {
+		spec := []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: forge-ml-remediation\n  namespace: app\n")
+		r := release.SnapshotResource{Key: release.ResourceKey{Cluster: "cluster", Kind: "ConfigMap", Namespace: "app", Name: "forge-ml-remediation"}, Spec: spec, Digest: release.SpecDigest(spec), Tree: "manifests/cluster/base/rollout", Phase: "rollout"}
+		for _, c := range s.Consumers {
+			r.Owners = append(r.Owners, c.Key)
+		}
+		return r
+	}
+	for _, tc := range []struct {
+		name            string
+		base, candidate []mlremediate.Policy
+		// inBase and inCandidate are whether each has the ConfigMap.
+		inBase, inCandidate bool
+		refused             bool
+	}{
+		{"declared before the field", nil, policy(mlremediate.ModeRecommend), true, true, false},
+		{"off, declared before the field", nil, policy(mlremediate.ModeOff), false, false, false},
+		{"unchanged", policy(mlremediate.ModeRecommend), policy(mlremediate.ModeRecommend), true, true, false},
+		{"new", nil, policy(mlremediate.ModeRecommend), false, true, true},
+		{"edited", policy(mlremediate.ModeRecommend), policy(mlremediate.ModeAct), true, true, true},
+		{"removed", policy(mlremediate.ModeOff), nil, false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := fixture(t)
+			c := candidate(t, b)
+			b.Declaration.Remediation, c.Declaration.Remediation = tc.base, tc.candidate
+			if tc.inBase {
+				b.Resources = append(b.Resources, configMap(b))
+			}
+			if tc.inCandidate {
+				c.Resources = append(c.Resources, configMap(c))
+			}
 			_, err := Compose(input(t, b, c, b.Consumers[1].Key))
 			switch {
 			case tc.refused && !errors.Is(err, release.ErrInvalid):

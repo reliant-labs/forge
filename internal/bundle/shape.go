@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/reliant-labs/forge/pkg/mlremediate"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -140,6 +141,9 @@ type ShapeInput struct {
 	// Protection is the access gate of each protected hosted workload and
 	// frontend, resolved by the render, or nil when every one is public.
 	Protection []release.ShapeProtection
+	// Remediation is the env's remediation policies (forge.Remediation), one
+	// per cluster, or nil when it declares none.
+	Remediation []mlremediate.Policy
 }
 
 // ProjectShape projects one env's render into the shape a ledger indexes.
@@ -211,6 +215,7 @@ func (in ShapeInput) shapeWith(objects []release.ShapeObject) release.Shape {
 		AdminActions:        in.AdminActions,
 		AgentEvents:         in.AgentEvents,
 		Protection:          in.Protection,
+		Remediation:         in.Remediation,
 	}.WithStoreSecrets(in.Store).Canonical()
 }
 

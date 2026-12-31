@@ -1009,7 +1009,7 @@ func runEnvDelete(ctx context.Context, c cloudCaller, envID, env string, opts en
 		req["keepData"] = true
 	}
 	del := func() error { return c.Call(ctx, procDeleteEnvironment, req, &struct{}{}) }
-	if err := deleteEnvWithStepUp(ctx, c, envID, env, opts, ds, in, out, del); err != nil {
+	if err := deleteEnvWithStepUp(ctx, c, shownEnv{id: envID, name: env, deployments: ds}, opts, in, out, del); err != nil {
 		return fmt.Errorf("forge env delete %s: %w", env, err)
 	}
 	// The control plane records the teardown and its converger performs it,

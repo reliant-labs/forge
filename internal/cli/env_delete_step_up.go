@@ -25,32 +25,38 @@ const (
 	reasonEnvDeletionStepUpRequired = "environment_deletion_step_up_required"
 )
 
+// shownEnv is an env as the preview showed it before the person confirmed.
+type shownEnv struct {
+	id, name    string
+	deployments []lifecycleDeployment
+}
+
 // deleteEnvWithStepUp runs del, and when the control plane asks for a code,
 // gets one from the person and runs it again, once. The environment and the
-// data choice are del's, so the second call is the first one again. shown is
-// what the preview listed: a person can take minutes over the email, so an env
-// that has gained or lost a deployment by then is not deleted.
-func deleteEnvWithStepUp(ctx context.Context, c cloudCaller, envID, env string, opts envDeleteOptions, shown []lifecycleDeployment, in io.Reader, out io.Writer, del func() error) error {
+// data choice are del's, so the second call is the first one again. A person can
+// take minutes over the email, so an env that has gained or lost a deployment by
+// then is not deleted.
+func deleteEnvWithStepUp(ctx context.Context, c cloudCaller, env shownEnv, opts envDeleteOptions, in io.Reader, out io.Writer, del func() error) error {
 	err := del()
 	if !hostedErrorHasReason(err, reasonEnvDeletionStepUpRequired) {
 		return err
 	}
 	code := strings.TrimSpace(opts.Code)
 	if code == "" {
-		if code, err = askEnvDeletionCode(ctx, c, envID, env, opts, in, out); err != nil {
+		if code, err = askEnvDeletionCode(ctx, c, env.id, env.name, opts, in, out); err != nil {
 			return err
 		}
 	}
-	now, err := listLifecycleDeployments(ctx, c, envID)
+	now, err := listLifecycleDeployments(ctx, c, env.id)
 	if err != nil {
-		return fmt.Errorf("could not check that env %q still has the deployments shown; nothing was deleted: %w", env, err)
+		return fmt.Errorf("could not check that env %q still has the deployments shown; nothing was deleted: %w", env.name, err)
 	}
-	if !sameDeployments(shown, now) {
+	if !sameDeployments(env.deployments, now) {
 		return fmt.Errorf("env %q changed since this run showed what it deletes; nothing was deleted, and the code was not used\n"+
-			"fix: re-run `%s` and read what it shows", env, envDeleteRetry(opts, env))
+			"fix: re-run `%s` and read what it shows", env.name, envDeleteRetry(opts, env.name))
 	}
-	if err := c.Call(ctx, procCompleteEnvDeletionStepUp, map[string]any{"environmentId": envID, "code": code}, &struct{}{}); err != nil {
-		return envDeletionCodeRefused(err, code, envDeleteRetry(opts, env))
+	if err := c.Call(ctx, procCompleteEnvDeletionStepUp, map[string]any{"environmentId": env.id, "code": code}, &struct{}{}); err != nil {
+		return envDeletionCodeRefused(err, code, envDeleteRetry(opts, env.name))
 	}
 	fmt.Fprintln(out, "Code confirmed.")
 	return del()

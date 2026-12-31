@@ -26,7 +26,8 @@ import "slices"
 // allows. Every other procedure is refused.
 //
 // The writes a hosted tool makes are release_record's (CutRelease,
-// EnsureEnvironment, Promote; deploy:write). obs_init is not served: it mints
+// EnsureEnvironment, Promote; deploy:write) and obs_maintenance_declare's
+// (DeclareMaintenanceWindow; obs:triage). obs_init is not served: it mints
 // telemetry ingest tokens (TelemetryTokenService, minted by a person only) and
 // creates projects, so it fails on an mcp:forge token with the control plane's
 // refusal, and works only for a person's own session.
@@ -48,7 +49,7 @@ var mcpForgeProcedures = map[string]Scope{
 	"/controlplane.v1.DeployService/CompareReleases":  ScopeDeployRead,
 	"/controlplane.v1.ActivityService/ListActivity":   ScopeObsRead,
 
-	// release_record: the only writes.
+	// release_record's writes.
 	"/controlplane.v1.DeployService/CutRelease":        ScopeDeployWrite,
 	"/controlplane.v1.DeployService/EnsureEnvironment": ScopeDeployWrite,
 	"/controlplane.v1.DeployService/Promote":           ScopeDeployWrite,
@@ -68,6 +69,10 @@ var mcpForgeProcedures = map[string]Scope{
 	"/controlplane.v1.IssuesService/ListIssueEvents":                  ScopeObsRead,
 	"/controlplane.v1.IssuesService/ListIssueTimeline":                ScopeObsRead,
 	"/controlplane.v1.TelemetryStatusService/ListTelemetryDeliveries": ScopeObsRead,
+
+	// Planned maintenance (obs_maintenance_list, obs_maintenance_declare).
+	"/controlplane.v1.IssuesService/ListMaintenanceWindows":   ScopeObsRead,
+	"/controlplane.v1.IssuesService/DeclareMaintenanceWindow": ScopeObsTriage,
 }
 
 // MCPForgeScopeFor is the scope an mcp:forge token's call to procedure runs

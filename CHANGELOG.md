@@ -35,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ci:** forge ci run names a check that was not determined beside its verdict ([#4179](https://github.com/reliant-labs/forge/pull/4179))
 - **codegen:** the test harness imports no mock for an optional dep ([#4197](https://github.com/reliant-labs/forge/pull/4197))
 - **deploy:** an anonymous deploy says why its release has no SBOM ([#4190](https://github.com/reliant-labs/forge/pull/4190))
-- **fix:** composition-graph no longer deletes a hand-written command that returns its cobra.Command directly (v1.0.0 to v1.63.0 could, without saying so) ([#4198](https://github.com/reliant-labs/forge/pull/4198))
+- **fix:** composition-graph no longer deletes a hand-written command that returns its cobra.Command directly (v1.0.0 to v1.64.0 could, without saying so) ([#4198](https://github.com/reliant-labs/forge/pull/4198))
 - **deploy:** the refusal of a loosened delivery policy says how to keep it, a block of defaults included ([#4199](https://github.com/reliant-labs/forge/pull/4199))
 - **merge-driver:** the driver command no longer asks a standalone forge for a forge subcommand ([#4205](https://github.com/reliant-labs/forge/pull/4205))
 - **deploy:** a chart renders although another helm repository in the machine's list has no cached index ([#4208](https://github.com/reliant-labs/forge/pull/4208))

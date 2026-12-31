@@ -232,10 +232,21 @@ one_pass() (
       awk -F'|' -v self="$self" 'NF && $1 != self { sub(/ \[.*/, "", $2); print $2 "|" $3 }' | LC_ALL=C sort -u
   }
   # same_deps ALONE JOINED: every package of ALONE has the same files in JOINED.
-  # Even private constants can affect exported constants and analyzer facts.
+  # One difference is let through: a file that holds nothing but an unexported
+  # true/false variable (pkg/testkit's lane_*.go). Its type is bool in both, and
+  # no other file can make a constant of it, so linters read all other code of the
+  # package the same. A constant is not let through: an unchanged file can
+  # export it (const Enabled = lane), and a branch on it is folded away.
   same_deps() {
-    [[ -z $(LC_ALL=C comm -3 <(printf '%s\n' "$1") \
-      <(awk -F'|' 'NR == FNR { in_alone[$1] = 1; next } $1 in in_alone' <(printf '%s\n' "$1") <(printf '%s\n' "$2"))) ]]
+    local f
+    while IFS= read -r f; do
+      awk '/^[ \t]*(\/\/.*)?$/ { next }
+        !pkg && /^package [A-Za-z0-9_]+$/ { pkg = 1; next }
+        pkg && !flag && /^var [a-z_][A-Za-z0-9_]* = (true|false)$/ { flag = 1; next }
+        { bad = 1; exit }
+        END { exit bad || !flag }' "$f" || return 1
+    done < <(LC_ALL=C comm -3 <(printf '%s\n' "$1") \
+      <(awk -F'|' 'NR == FNR { in_alone[$1] = 1; next } $1 in in_alone' <(printf '%s\n' "$1") <(printf '%s\n' "$2")) | sed 's/^\t//; s/^[^|]*|//')
   }
   linted=$(files "$union") || exit 1
   joined_deps=$(deps "$union") || exit 1

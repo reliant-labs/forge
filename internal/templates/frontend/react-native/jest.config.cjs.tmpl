@@ -35,5 +35,9 @@ module.exports = {
 {{- end}}
   testMatch: ["<rootDir>/tests/**/*.test.[jt]s?(x)"],
   watch: false,
+  // Watchman off. One that is installed but not answering makes Jest hang, or
+  // exit 0 having run nothing, which a gate reads as a pass. A run that does
+  // not watch needs only Jest's own file crawler.
+  watchman: false,
   maxWorkers: 2,
 };

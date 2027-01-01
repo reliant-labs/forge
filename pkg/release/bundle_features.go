@@ -221,6 +221,14 @@ const (
 	// does not name both ([BundleReader.CheckIdentityUserIDFormat]), never
 	// sent with it stripped. An identity that declares none carries no key.
 	BundleFeatureIdentityUserIDFormat = "shape-identity-user-id-format"
+	// BundleFeatureIdentitySocialApple is a ShapeIdentitySocial of type
+	// apple, with its TeamID and KeyID. A control plane that predates it
+	// refuses the keys, and one that decodes them without converging the
+	// provider ([CapabilityConvergesIdentitySocialApple]) would fail the
+	// instance's whole pass: so a declaration that carries one is REFUSED to
+	// a reader that does not name both
+	// ([BundleReader.CheckIdentitySocialApple]), never sent without it.
+	BundleFeatureIdentitySocialApple = "shape-identity-social-apple"
 	// BundleFeatureControlPlaneSecretObject is ShapeControlPlaneSecret.Object:
 	// an admin_jwks delivery written as a ConfigMap. A control plane that
 	// predates it refuses the key, and one that decodes it without writing the
@@ -1004,6 +1012,15 @@ const CapabilityConvergesIdentityClientApps = "converges-identity-client-apps"
 // control plane adds it by hand, in the change that implements it.
 const CapabilityConvergesIdentityUserIDFormat = "converges-identity-user-id-format"
 
+// CapabilityConvergesIdentitySocialApple is advertised beside the bundle
+// features by a control plane that CONVERGES an apple ShapeIdentitySocial: it
+// gives the instance the team id, key id and private key, and its public
+// /idps/callback route accepts the POST Apple answers with (Google and GitHub
+// answer with a GET). Like [CapabilityConvergesIdentityUserIDFormat] it is not
+// in [BundleDocFeatures]: a control plane adds it by hand, in the change that
+// implements it.
+const CapabilityConvergesIdentitySocialApple = "converges-identity-social-apple"
+
 // ResourceFeatureStaticSiteWellKnown is named in a control plane's
 // DeployService/GetCapabilities `resourceFeatures` (NOT its
 // bundleDocumentFeatures) when it accepts StaticSite.spec.wellKnown AND serves
@@ -1021,7 +1038,7 @@ const ResourceFeatureStaticSiteWellKnown = "static-site-well-known"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureUptimeCheckDefaultAlerts, BundleFeatureIdentityClientApps, BundleFeatureUptimeCheckBackend, BundleFeatureStatusPageTheme, BundleFeatureIdentityUserIDFormat, BundleFeatureSigningRegistryCredentials, BundleFeatureQueryComponent, BundleFeatureControlPlaneSecretObject, BundleFeatureChangePublic, BundleFeatureReleaseHealthQuiet, BundleFeatureRemediation}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureUptimeCheckDefaultAlerts, BundleFeatureIdentityClientApps, BundleFeatureUptimeCheckBackend, BundleFeatureStatusPageTheme, BundleFeatureIdentityUserIDFormat, BundleFeatureSigningRegistryCredentials, BundleFeatureQueryComponent, BundleFeatureControlPlaneSecretObject, BundleFeatureChangePublic, BundleFeatureReleaseHealthQuiet, BundleFeatureRemediation, BundleFeatureIdentitySocialApple}
 }
 
 // BundleReader is what the backend a bundle is recorded in decodes: the
@@ -1431,6 +1448,11 @@ func (r *BundleReader) limitIdentity(id ShapeIdentity) ShapeIdentity {
 		// (or a browse-only reader).
 		id.UserIDFormat = ""
 	}
+	if !r.Supports(BundleFeatureIdentitySocialApple) && slices.ContainsFunc(id.Social, isAppleSocial) {
+		// Reached only by a caller that skipped CheckIdentitySocialApple (or
+		// a browse-only reader).
+		id.Social = slices.DeleteFunc(slices.Clone(id.Social), isAppleSocial)
+	}
 	if !r.Supports(BundleFeatureIdentityClientApps) {
 		// Reached only by a caller that skipped CheckIdentityClientApps (or
 		// a browse-only reader): every producer refuses the declaration
@@ -1678,6 +1700,37 @@ func (r *BundleReader) CheckIdentityUserIDFormat(s Shape) error {
 	return RefuseUnlessRollback(fmt.Errorf("this env's identity %s declares user_id_format, and this control plane cannot honour it "+
 		"(it does not advertise %q), so accounts would be created with the identity provider's own ids. "+
 		"Nothing was sent. Upgrade the control plane, or drop user_id_format until it is",
+		strings.Join(names, ", "), missing))
+}
+
+func isAppleSocial(s ShapeIdentitySocial) bool { return s.Type == IdentitySocialApple }
+
+// CheckIdentitySocialApple refuses a shape whose identity declares Sign in
+// with Apple to a reader that does not both decode it
+// ([BundleFeatureIdentitySocialApple]) and converge it
+// ([CapabilityConvergesIdentitySocialApple]). Stripped, people would lose the
+// button while the declaration read as converged: fail closed, naming the fix.
+// A shape with none, and the nil reader (this forge's own machine ledger),
+// always pass. Callers run it before anything is written.
+func (r *BundleReader) CheckIdentitySocialApple(s Shape) error {
+	if r.Supports(BundleFeatureIdentitySocialApple) && r.Supports(CapabilityConvergesIdentitySocialApple) {
+		return nil
+	}
+	var names []string
+	for _, i := range s.AllIdentities() {
+		if slices.ContainsFunc(i.Social, isAppleSocial) {
+			names = append(names, i.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	missing := CapabilityConvergesIdentitySocialApple
+	if !r.Supports(BundleFeatureIdentitySocialApple) {
+		missing = BundleFeatureIdentitySocialApple
+	}
+	return RefuseUnlessRollback(fmt.Errorf("this env's identity %s declares Sign in with Apple, and this control plane cannot set it up "+
+		"(it does not advertise %q). Nothing was sent. Upgrade the control plane, or drop forge.IdentityApple until it is",
 		strings.Join(names, ", "), missing))
 }
 

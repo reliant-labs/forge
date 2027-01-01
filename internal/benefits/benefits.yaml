@@ -742,6 +742,12 @@ benefits:
           `ADD PRIMARY KEY` on a table that may hold rows builds its index under
           an `ACCESS EXCLUSIVE` lock, blocking reads and writes for the whole
           build (a warning: lint cannot see the table's size)
+      - id: killed-run-needs-repair
+        lane: --migration-safety
+        bug_class: >-
+          A new migration that leaves the schema marked dirty when its run is
+          killed (a `DO` block, its own `BEGIN`), so a person has to find out
+          whether it was applied (a warning; `lint.rules` makes it gate)
       - id: enum-value-used-before-commit
         lane: --migration-safety
         bug_class: >-

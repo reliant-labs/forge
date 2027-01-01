@@ -177,8 +177,12 @@ type golangciToolchain struct {
 	pin      string
 	// notify receives the one line printed when forge lints with its own
 	// build instead of the one on PATH, so neither a minute-long first
-	// build nor the switch itself goes unexplained.
+	// build nor the switch itself goes unexplained, and the one saying the
+	// binary that ran is not the pin (golangci_pin_note.go).
 	notify func(msg string)
+	// reportedVersion asks a binary its release, for one whose build info
+	// does not state it. Nil asks nothing.
+	reportedVersion func(path string) (ver, goVersion string)
 	// moduleGOROOT reports the GOROOT of the toolchain `go` selects for
 	// the module at dir. Nil leaves golangci-lint's PATH as it is.
 	moduleGOROOT func(ctx context.Context, dir string) (string, error)
@@ -194,6 +198,7 @@ func productionGolangciToolchain() golangciToolchain {
 		cacheDir:        golangciCacheDir,
 		pin:             templates.GolangciLintVersion,
 		notify:          func(msg string) { fmt.Fprintln(os.Stderr, msg) },
+		reportedVersion: golangciReportedVersion,
 		moduleGOROOT:    moduleToolchainGOROOT,
 	}
 }
@@ -206,6 +211,8 @@ type golangciMemo struct {
 	mu       sync.Mutex
 	resolved bool
 	res      golangciResolution
+	// offPinNoted is set once the off-pin line is printed.
+	offPinNoted bool
 	// retryMu serializes the export-data-skew retry of passes running at
 	// once (golangci_passes.go): the first replaces the binary, and the
 	// rest rerun with its replacement instead of each building one.

@@ -377,6 +377,7 @@ func TestExplainForgeError(t *testing.T) {
 		{exitRefused, cloud.ReasonClaimableClaimed, "", "login && ", "no", "claimed"},
 		{exitUndetermined, ReasonNoControlPlaneCredential, "", "env deploy prod --claimable", "no", "no Reliant credential"},
 		{exitWrong, cloud.ReasonClientUpgradeRequired, "", "npx -y @reliantlabs/forge@latest", "no", "older"},
+		{exitNeedsHuman, reasonAccessPersonRequired, "", "", "no", "a person's act"},
 		{exitWrong, "", "Error: forge.yaml not found in current directory", "project new --in-place --kind site", "no", "not a forge project"},
 		{exitTimedOut, "", "", "obs check prod --wait", "later", "still progressing"},
 		{exitQueued, "", "", "", "no", "action URL"},

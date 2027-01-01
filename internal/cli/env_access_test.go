@@ -264,7 +264,16 @@ func TestWriteAccessList_States(t *testing.T) {
 
 // A refusal of the credential's kind exits 9 with the commands a person runs.
 func TestEnvAccess_SoftwareIsToldWhoRunsIt(t *testing.T) {
-	refused := &cloud.Error{Code: cloud.CodePermissionDenied, Message: accessPersonOnly}
+	t.Run("by the reason, whatever the message", func(t *testing.T) {
+		softwareIsToldWhoRunsIt(t, &cloud.Error{Code: cloud.CodePermissionDenied, Reason: reasonAccessPersonRequired, Message: "reworded"})
+	})
+	t.Run("by the message of a control plane that sends no reason", func(t *testing.T) {
+		softwareIsToldWhoRunsIt(t, &cloud.Error{Code: cloud.CodePermissionDenied, Message: accessPersonOnly})
+	})
+}
+
+func softwareIsToldWhoRunsIt(t *testing.T, refused *cloud.Error) {
+	t.Helper()
 	for _, tc := range []struct{ args, retry []string }{
 		{[]string{"share", "staging", "https://shop.example/a?b=1&c=2", "--for", "3d"}, []string{"forge env access share staging 'https://shop.example/a?b=1&c=2' --for 72h0m0s"}},
 		{[]string{"token", "create", "staging", "--name", "e2e in CI"}, []string{"forge env access token create staging --name 'e2e in CI' --for 90d"}},
@@ -279,7 +288,7 @@ func TestEnvAccess_SoftwareIsToldWhoRunsIt(t *testing.T) {
 		if exitCodeForError(err) != exitNeedsHuman {
 			t.Fatalf("%q: exit %d, %v", tc.args, exitCodeForError(err), err)
 		}
-		for _, want := range append(tc.retry, accessPersonOnly, "standalone forge", "their own terminal", "  forge login\n", "sign out again afterwards: forge logout") {
+		for _, want := range append(tc.retry, refused.Message, "standalone forge", "their own terminal", "  forge login\n", "sign out again afterwards: forge logout") {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%q: no %q in:\n%v", tc.args, want, err)
 			}
@@ -297,6 +306,7 @@ func TestEnvAccess_OtherRefusals(t *testing.T) {
 			exit int
 		}{
 			{&cloud.Error{Code: cloud.CodePermissionDenied, Message: "you need deploy:write"}, "you need deploy:write", exitNeedsHuman},
+			{&cloud.Error{Code: cloud.CodePermissionDenied, Reason: "scope_missing", Message: accessPersonOnly}, accessPersonOnly, exitNeedsHuman},
 			{&cloud.Error{Code: cloud.CodeInvalidArgument, Message: "url must be https"}, "url must be https", exitWrong},
 			{&cloud.Error{Code: cloud.CodeUnimplemented}, "older control plane", exitWrong},
 		} {

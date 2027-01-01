@@ -167,7 +167,7 @@ migration state are left alone, so there is nothing to re-migrate afterwards.
 It does NOT repair a broken migration state. reset seeds, and seeding requires
 a fully-migrated schema, so on a database with pending or dirty migrations it
 refuses exactly as 'seed apply' does — clear that first with
-'forge db migrate up' or 'forge db migrate force <version>'.
+'forge db migrate up', or for a dirty one as 'forge db migrate force --help' says.
 
 The wipe is a TRUNCATE ... CASCADE of every seeded table: it empties those
 tables outright — rows you or your application created included — and

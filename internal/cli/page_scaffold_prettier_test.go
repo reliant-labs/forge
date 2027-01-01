@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/generator"
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
@@ -54,7 +55,7 @@ func renderPageScaffolds(t *testing.T, projectDir string) []string {
 					t.Fatal(err)
 				}
 				rel := filepath.Join("frontends", "web", "src", dir+"-"+shape+"-"+kind+".tsx")
-				wrote, err := renderPageScaffoldIfMissing(tmpl, page, projectDir, rel)
+				wrote, err := renderPageScaffoldIfMissing(tmpl, page, projectDir, rel, generator.SharedImports{})
 				if err != nil || !wrote {
 					t.Fatalf("%s/%s/%s: wrote=%v err=%v", dir, shape, kind, wrote, err)
 				}

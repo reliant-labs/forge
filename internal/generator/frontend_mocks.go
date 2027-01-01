@@ -123,6 +123,12 @@ func EmitFrontendMockSurface(root, feRel string, services []codegen.ServiceDef, 
 	}
 
 	var mockFileCount int
+	// The fixtures and dispatch rows import the protobuf modules from the
+	// same place the scenario types do.
+	var imports SharedImports
+	if len(apiImportBase) > 0 && apiImportBase[0] != "@/gen" {
+		imports.API = apiImportBase[0]
+	}
 
 	// Generate per-entity mock data files
 	for _, entity := range entities {
@@ -140,7 +146,7 @@ func EmitFrontendMockSurface(root, feRel string, services []codegen.ServiceDef, 
 
 		slug := mockFixtureSlug(entity)
 		rel := filepath.Join(mocksRel, slug+"_gen.ts")
-		if _, err := WriteGeneratedFileTier1(root, rel, buf.Bytes(), cs, true); err != nil {
+		if _, err := WriteGeneratedFileTier1(root, rel, imports.Repoint(buf.Bytes()), cs, true); err != nil {
 			return 0, fmt.Errorf("write mock data file %s: %w", rel, err)
 		}
 		mockFileCount++
@@ -174,7 +180,7 @@ func EmitFrontendMockSurface(root, feRel string, services []codegen.ServiceDef, 
 		if err := os.MkdirAll(filepath.Join(root, entitiesRel), 0o755); err != nil {
 			return 0, fmt.Errorf("create mock entities directory: %w", err)
 		}
-		if _, err := WriteGeneratedFileTier1(root, filepath.Join(entitiesRel, slug+"_gen.ts"), dbuf.Bytes(), cs, true); err != nil {
+		if _, err := WriteGeneratedFileTier1(root, filepath.Join(entitiesRel, slug+"_gen.ts"), imports.Repoint(dbuf.Bytes()), cs, true); err != nil {
 			return 0, fmt.Errorf("write mock dispatch rows for %s: %w", slug, err)
 		}
 	}

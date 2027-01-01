@@ -8,6 +8,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/generator"
 )
 
 // A field added after the owned pages were born reaches every other layer
@@ -30,7 +31,7 @@ func TestOwnedPagesMissingANewFieldAreReported(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			w, err := renderPageScaffoldIfMissing(tmpl, p, projectDir, rel(kind))
+			w, err := renderPageScaffoldIfMissing(tmpl, p, projectDir, rel(kind), generator.SharedImports{})
 			if err != nil {
 				t.Fatal(err)
 			}

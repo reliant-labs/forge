@@ -12,5 +12,6 @@
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true
   },
-  "include": ["portable-globals.d.ts", "portable-guard.ts", "src/**/*.ts"]
+  "files": ["portable-globals.d.ts", "portable-guard.ts"],
+  "include": ["src/**/*.ts"]
 }

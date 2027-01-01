@@ -313,3 +313,31 @@ func TestFrontendCore_AdvisoriesOfferThePackagesToAnEarlierWorkspace(t *testing.
 		t.Errorf("the advisory pass wrote packages/core unasked: %v", err)
 	}
 }
+
+// upgrade prints one --force command per file, so adoption can stop halfway,
+// before package.json. The rest must still be offered.
+func TestFrontendCore_AHalfAdoptedPackageKeepsItsRows(t *testing.T) {
+	dir := t.TempDir()
+	if err := WriteFrontendWorkspaceFiles(dir, "demo", true); err != nil {
+		t.Fatal(err)
+	}
+	base := config.ProjectConfig{Name: "demo", ModulePath: "example.com/demo"}
+	base.Frontends = append(base.Frontends, config.FrontendConfig{Name: "web", Type: "nextjs", Output: config.FrontendOutputScaffoldDefault}.WithDir(filepath.Join("frontends", "web")))
+	cfg := base.WithFrontendWorkspaces(true)
+
+	files := coreFiles(NewFrontendWorkspaceLayout("demo"))
+	last := files[0]
+	if last.rel != "package.json" {
+		t.Fatalf("coreFiles starts with %s; this test adopts package.json last", last.rel)
+	}
+	for _, f := range append(files[1:], last) {
+		path := filepath.FromSlash("packages/core/" + f.rel)
+		results := inspect(t, dir, &cfg, ForcePaths(path), false)
+		if r, ok := results[path]; !ok || !r.Adopted {
+			t.Fatalf("%s was not offered for adoption (listed %v)", path, ok)
+		}
+	}
+	if got := consumableCorePackage(dir, NewFrontendWorkspaceLayout("demo")); got != "@demo/core" {
+		t.Errorf("the adopted package is not consumable: %q", got)
+	}
+}

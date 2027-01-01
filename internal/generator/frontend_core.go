@@ -3,6 +3,7 @@ package generator
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -153,7 +154,7 @@ func corePackageBlocker(projectDir string, layout FrontendWorkspaceLayout) strin
 	dir := filepath.Join(projectDir, filepath.FromSlash(corePackageRel))
 	body, err := os.ReadFile(filepath.Join(dir, "package.json"))
 	if os.IsNotExist(err) {
-		if entries, readErr := os.ReadDir(dir); readErr == nil && len(entries) > 0 {
+		if holdsOtherFiles(dir, coreFiles(layout)) {
 			return "the directory holds files but no package.json"
 		}
 		if other := packageNamed(projectDir, layout.CorePackage); other != "" {
@@ -184,6 +185,29 @@ func corePackageBlocker(projectDir string, layout FrontendWorkspaceLayout) strin
 		return "its package.json exports no " + strings.Join(missing, ", ")
 	}
 	return ""
+}
+
+// holdsOtherFiles reports whether dir holds a file that is not one of files.
+// Some of packages/core without its package.json is an adoption done one
+// `--force` at a time, and the rest still has to be offered.
+func holdsOtherFiles(dir string, files []seededFile) bool {
+	seeded := map[string]bool{}
+	for _, f := range files {
+		seeded[f.rel] = true
+	}
+	other := false
+	// A directory that is not there holds nothing.
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || strings.HasPrefix(d.Name(), ".") {
+			return nil
+		}
+		if rel, relErr := filepath.Rel(dir, path); relErr != nil || !seeded[filepath.ToSlash(rel)] {
+			other = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return other
 }
 
 // packageNamed returns the packages/<dir> whose package.json is named name.

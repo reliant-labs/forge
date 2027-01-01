@@ -231,20 +231,40 @@ bundle. Keep it that way, and import by subpath
 `forge scaffold frontend` adds it (the new app uses it; run `pnpm install`).
 To adopt it in apps you already have:
 
-1. `forge project upgrade` lists the `packages/core` files, and the
-   `packages/hooks` typecheck files if yours predate them, as available. Take
-   them by name, one `--force` per file: every `packages/core` file, and the
-   three hooks files together.
+1. List what is on offer. `--all` matters: the report shows only the first
+   few files of each group.
 
    ```bash
-   forge project upgrade --force packages/core/package.json --force packages/core/tsconfig.json # … each file listed
+   forge project upgrade --check --all
    ```
 
-2. Add `"@<scope>/core": "workspace:*"` to each app's `dependencies`.
-3. Run `pnpm install` at the root and commit the lockfile.
-4. Run `forge project upgrade` again: each app's `src/lib` files now compare
-   against the facades. `--force` the ones you never edited, and merge the
-   others by hand.
+2. Take every `packages/core/…` file it lists as absent. If your
+   `packages/hooks` predates the DOM-free typecheck, take its three files in
+   the same command. Paths go after one `--force`:
+
+   ```bash
+   forge project upgrade --force packages/core/package.json packages/core/tsconfig.json # … and the rest
+
+   forge project upgrade --force packages/hooks/tsconfig.json \
+     packages/hooks/portable-globals.d.ts packages/hooks/portable-guard.ts
+   ```
+
+   `packages/hooks/tsconfig.json` is listed as carrying lines of its own even
+   if you never edited it, because it is an older forge template. The new one
+   needs both `portable-*` files: without them the typecheck fails with
+   `File '…/portable-globals.d.ts' not found`.
+
+   This run ends by saying `packages/core`'s typecheck did not run: it has no
+   `node_modules` until the next step.
+
+3. Add `"@<scope>/core": "workspace:*"` to each app's `dependencies`, then run
+   `pnpm install` at the root and commit the lockfile.
+4. Run `forge project upgrade --check --all` again: each app's `src/lib` files
+   now compare against the facades (`events.ts`, `use-event.ts`,
+   `format-utils.ts`, `query-client.ts`). An unedited one is listed as
+   carrying lines of its own too, so use `git log -- <file>` to tell whether
+   you changed it. `--force` the ones you did not, and merge the others by
+   hand. Files you do not force are never changed.
 
 A `packages/core` of your own under another name is left alone, and new apps
 then keep their own copies under `src/lib`.

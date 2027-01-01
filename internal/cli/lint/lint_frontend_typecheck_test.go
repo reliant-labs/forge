@@ -778,3 +778,19 @@ func TestFrontendTypecheck_PortablePackagesAreTargets(t *testing.T) {
 		t.Errorf("typecheck targets = %q, want %q", got, want)
 	}
 }
+
+// An error about the program as a whole has no file position. It is still the
+// line that says what to fix, so it must not be filed as transcript.
+func TestTSCOutputToFindings_ErrorWithoutAPosition(t *testing.T) {
+	const missing = `error TS6053: File '/p/packages/hooks/portable-globals.d.ts' not found.`
+	findings := tscOutputToFindings("$ tsc --noEmit\n"+missing+"\n  Part of 'files' list in tsconfig.json\n", "packages/hooks", lintSevError)
+	var errs []lintJSONFinding
+	for _, f := range findings {
+		if f.Severity == lintSevError {
+			errs = append(errs, f)
+		}
+	}
+	if len(errs) != 1 || errs[0].Message != missing || errs[0].File != filepath.Join("packages", "hooks", "tsconfig.json") {
+		t.Errorf("want the TS6053 line as the one error, got %+v", errs)
+	}
+}

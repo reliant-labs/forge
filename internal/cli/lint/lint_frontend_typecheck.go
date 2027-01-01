@@ -456,11 +456,18 @@ func isCommandNotFound(runErr error, output string) bool {
 // native format is part of owning the check.
 var reTSCDiagnostic = regexp.MustCompile(`^(\S[^(]*)\((\d+),(\d+)\):\s*(.+)$`)
 
+// reTSCGlobalDiagnostic matches an error tsc reports about the program as a
+// whole, with no source position: `error TS6053: File '…' not found.` It is
+// about what the tsconfig names, and is often the only line that says what
+// is wrong.
+var reTSCGlobalDiagnostic = regexp.MustCompile(`^error TS\d+: .+$`)
+
 // tscOutputToFindings normalizes captured compiler output into findings.
 //
 // Located diagnostics become file-scoped findings at `severity`, anchored
 // at the project-relative source path so a consumer can open them from
-// the project root. Every OTHER line — npm's `> dashboard@0.1.0
+// the project root. An error with no position is anchored at the package's
+// tsconfig.json. Every OTHER line — npm's `> dashboard@0.1.0
 // typecheck` banner, tsc's indented elaborations, summary lines — is
 // preserved verbatim (sub-tool output is never silently dropped) but at
 // INFO severity: it is transcript, not a defect. Emitting it at error
@@ -486,6 +493,15 @@ func tscOutputToFindings(output, feDir, severity string) []lintJSONFinding {
 				Severity: severity,
 				Rule:     ruleFrontendTypecheck,
 				Message:  m[4],
+			})
+			continue
+		}
+		if reTSCGlobalDiagnostic.MatchString(line) {
+			out = append(out, lintJSONFinding{
+				File:     filepath.Join(feDir, "tsconfig.json"),
+				Severity: severity,
+				Rule:     ruleFrontendTypecheck,
+				Message:  line,
 			})
 			continue
 		}

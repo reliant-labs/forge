@@ -20,3 +20,13 @@ lint-rule forge-graph-adopted-roots v1.65.0
 lint-rule forge-delivery-policy-not-recorded v1.66.0
 codemod clickstack-bootstrap-timeout v1.66.0
 codemod clickstack-supervisor-check v1.66.0
+lint-rule killed-run-needs-repair v1.72.0
+codemod devlog-test-jwt-literal v1.72.0
+codemod go-toolchain-patched v1.72.0
+codemod jest-watchman-off v1.72.0
+codemod mobile-jsdom-parse5 v1.72.0
+codemod web-jsdom-27 v1.72.0
+codemod workspace-ci-lockfile v1.72.0
+codemod workspace-jest-generated-imports v1.72.0
+codemod workspace-next-single-react v1.72.0
+codemod workspace-vitest-shared-packages v1.72.0

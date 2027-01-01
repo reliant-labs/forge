@@ -85,7 +85,7 @@ func TestErrorTextRemovesCredentials(t *testing.T) {
 // Hints only save work: with every pattern run, the result is the same.
 func FuzzHintsNeverHideAMatch(f *testing.F) {
 	for _, s := range []string{
-		"dial postgres://app:hunter2@db/x", "app:pw@tcp(db)/x", "app:pw@unix(/s)/x", "-----BEGIN PRIVATE KEY-----\nabc",
+		"dial postgres://app:hunter2@db/x", "app:pw@tcp(db)/x", "app:pw@unix(/s)/x", "-----BEGIN " + "PRIVATE KEY-----\nabc",
 		"https://a.test/claim#abc", "Cookie: a=b", "curl --cookie a=b", "secret_key " + awsSecret, "--db-password x",
 		"PASSPHRASE=x", "passwd=x", "account_key=x", "a\u017fecret=x", "api_\u212aey=x", "Basic abc123", "x BEARER abc123",
 		"token \t\n= x", `"api-key" : "x"`, "access-key_id=x", "secret token: x", "tokentoken'=x", "set-cookie: a=b",

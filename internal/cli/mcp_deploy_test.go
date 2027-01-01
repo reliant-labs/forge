@@ -490,6 +490,26 @@ func TestClaimableResultSaysLiveOnlyWhenVerified(t *testing.T) {
 	}
 }
 
+// The agent that deployed reads the tool's result, not forge's stderr, so the
+// platform's vulnerability warning must reach it there.
+func TestClaimableToolResultCarriesTheVulnerabilityWarning(t *testing.T) {
+	const warning = "Release v1 has a known vulnerability to fix: CVE-1 in npm."
+	doc, ok := lastDeployDocument(`{"ok":true,"vulnerability_warning":"` + warning + `"}`)
+	if !ok || doc.VulnerabilityWarning != warning {
+		t.Fatalf("lastDeployDocument = %+v, %v", doc, ok)
+	}
+	for _, tc := range []struct{ warning, want string }{{warning, "Warning:    " + warning + "\n"}, {"", ""}} {
+		out := claimableToolResult(&claimableDeployResult{OK: true, State: "live", VulnerabilityWarning: tc.warning})
+		text := out.Content[0].(*mcp.TextContent).Text
+		if got := strings.Contains(text, "Warning:"); got != (tc.want != "") || !strings.Contains(text, tc.want) {
+			t.Errorf("warning %q: text is\n%s", tc.warning, text)
+		}
+		if _, got := out.StructuredContent.(map[string]any)["vulnerability_warning"]; got != (tc.want != "") {
+			t.Errorf("warning %q: structured content is %v", tc.warning, out.StructuredContent)
+		}
+	}
+}
+
 func TestLastDeployDocument(t *testing.T) {
 	out := "cut v1.2.3\n{\n  \"ok\": false,\n  \"exit_code\": 4,\n  \"error_reason\": \"claimable_throttled\",\n" +
 		"  \"next_actions\": [\"forge env deploy prod --claimable\"],\n  \"claim\": null\n}\n"

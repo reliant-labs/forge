@@ -486,6 +486,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 		})
 		if writeErr == nil {
 			plan.FloorsRaised = floorsRaisedBy(ctx, ledger, env, plan.Recorded)
+			plan.VulnerabilityWarning = recordedVulnWarning(ledger, plan)
 			if opts.Promoted != nil {
 				opts.Promoted()
 			}

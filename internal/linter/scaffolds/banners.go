@@ -262,6 +262,7 @@ func isSkippedTemplate(noTmpl string) bool {
 		// The test-runner configs render the project's layout into an
 		// otherwise verbatim file; like next.config.ts they are its from birth.
 		"vitest.config.ts",
+		"jest.config.cjs",
 		"reliant.md":
 		return true
 	}

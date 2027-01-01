@@ -23,6 +23,13 @@ module.exports = {
   preset: "jest-expo",
   setupFiles: ["<rootDir>/tests/setup/expo-fetch.ts"],
   transformIgnorePatterns,
+{{- if .Workspaces}}
+  // The generated clients in packages/api import each other as "./x_pb.js"
+  // while only x_pb.ts exists. TypeScript and Metro (metro.config.js) accept
+  // that and Jest does not, so drop the extension: a real .js file still
+  // resolves without it.
+  moduleNameMapper: { "^(\\.{1,2}/.*_pb)\\.js$": "$1" },
+{{- end}}
   testMatch: ["<rootDir>/tests/**/*.test.[jt]s?(x)"],
   watch: false,
   maxWorkers: 2,

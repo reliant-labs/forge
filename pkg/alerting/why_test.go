@@ -73,7 +73,7 @@ func TestWhyRidesTheInstanceTheEventsAndTheNotification(t *testing.T) {
 	if len(ch.Events) != 0 || string(only(t, st).Why) != `{"observed":7}` {
 		t.Fatalf("refresh: events %v why %s", ch.Events, only(t, st).Why)
 	}
-	alerts, _ := alertsFor(st, time.Minute, t0.Add(time.Minute))
+	alerts, _ := alertsFor(st, time.Minute, 0, t0.Add(time.Minute))
 	if len(alerts) != 1 || string(alerts[0].Why) != `{"observed":7}` {
 		t.Fatalf("alert why = %+v", alerts)
 	}

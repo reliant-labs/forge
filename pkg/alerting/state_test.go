@@ -91,7 +91,7 @@ func TestPendingThatClearsIsDroppedSilently(t *testing.T) {
 	if tr := transitions(ch); len(tr) != 1 || tr[0] != TransitionInactive {
 		t.Fatalf("events = %v", tr)
 	}
-	if alerts, _ := alertsFor(st, time.Minute, t0); len(alerts) != 0 {
+	if alerts, _ := alertsFor(st, time.Minute, 0, t0); len(alerts) != 0 {
 		t.Fatal("nothing was ever sent for a pending alert, so nothing may be sent for its clearing")
 	}
 }
@@ -109,7 +109,7 @@ func TestFlapDampingHoldsResolutionOneEvaluation(t *testing.T) {
 	if len(ch.Events) != 0 {
 		t.Fatalf("first miss must record no transition: %v", transitions(ch))
 	}
-	if alerts, _ := alertsFor(st, time.Minute, t0.Add(time.Minute)); len(alerts) != 1 || alerts[0].EndsAt.Before(t0.Add(time.Minute)) {
+	if alerts, _ := alertsFor(st, time.Minute, 0, t0.Add(time.Minute)); len(alerts) != 1 || alerts[0].EndsAt.Before(t0.Add(time.Minute)) {
 		t.Fatal("a held alert must keep being re-sent")
 	}
 
@@ -140,7 +140,7 @@ func TestResolvesOnSecondConsecutiveMissAndIsSentOnce(t *testing.T) {
 	}
 
 	now := t0.Add(2 * time.Minute)
-	alerts, delivered := alertsFor(st, time.Minute, now)
+	alerts, delivered := alertsFor(st, time.Minute, 0, now)
 	if len(alerts) != 1 || !alerts[0].EndsAt.Equal(now) || len(delivered) != 1 {
 		t.Fatalf("resolution must be sent once, ending now: %+v", alerts)
 	}
@@ -166,7 +166,7 @@ func TestUndeliveredResolutionIsRetried(t *testing.T) {
 	if got := only(t, st); got.State != StateResolved {
 		t.Fatalf("state = %v", got.State)
 	}
-	if alerts, _ := alertsFor(st, time.Minute, t0.Add(3*time.Minute)); len(alerts) != 1 {
+	if alerts, _ := alertsFor(st, time.Minute, 0, t0.Add(3*time.Minute)); len(alerts) != 1 {
 		t.Fatal("an undelivered resolution must be retried")
 	}
 }
@@ -216,7 +216,7 @@ func TestInstancesAreIndependent(t *testing.T) {
 func TestFiringAlertEndsThreeIntervalsOut(t *testing.T) {
 	var st []Instance
 	step(t, rule(0), &st, []series{ser(1, "api")}, t0)
-	alerts, _ := alertsFor(st, 2*time.Minute, t0)
+	alerts, _ := alertsFor(st, 2*time.Minute, 0, t0)
 	if len(alerts) != 1 || !alerts[0].EndsAt.Equal(t0.Add(6*time.Minute)) {
 		t.Fatalf("alerts = %+v", alerts)
 	}
@@ -257,7 +257,7 @@ func TestKeepFiringForHoldsResolutionPastTheNextMiss(t *testing.T) {
 			t.Fatalf("minute %d: resolved inside keep_firing_for: %+v", m, got)
 		}
 	}
-	if alerts, _ := alertsFor(st, time.Minute, t0.Add(5*time.Minute)); len(alerts) != 1 || !alerts[0].EndsAt.After(t0.Add(5*time.Minute)) {
+	if alerts, _ := alertsFor(st, time.Minute, 0, t0.Add(5*time.Minute)); len(alerts) != 1 || !alerts[0].EndsAt.After(t0.Add(5*time.Minute)) {
 		t.Fatal("a held alert must keep being re-sent")
 	}
 	// the hold ends 5m after the FIRST miss (t0+1m).

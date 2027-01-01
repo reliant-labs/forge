@@ -101,7 +101,8 @@ type Alert struct {
 	Annotations map[string]string
 	StartsAt    time.Time
 	// EndsAt is when the receiver should consider the alert resolved if it is
-	// not refreshed: now+3×interval while firing, now once resolved.
+	// not refreshed: now+FiringValidFor while firing, now once resolved (a few
+	// seconds earlier with EvaluatorDeps.FiringHold).
 	EndsAt time.Time
 	// Why is the instance's why-fired payload (see Why): structured evidence
 	// that rides with the alert but is not part of its identity. The
@@ -110,7 +111,8 @@ type Alert struct {
 	Why json.RawMessage
 }
 
-// Notifier delivers alerts.
+// Notifier delivers alerts. One that delivers to several receivers returns a
+// *PartialDeliveryError when only some of them took the alerts.
 type Notifier interface {
 	Notify(ctx context.Context, alerts []Alert) error
 }

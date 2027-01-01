@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -73,6 +74,7 @@ type Evaluator struct {
 	notifier Notifier
 	store    StateStore
 	limits   Limits
+	hold     time.Duration
 	logger   *slog.Logger
 	now      func() time.Time
 }
@@ -83,7 +85,14 @@ type EvaluatorDeps struct {
 	Notifier Notifier
 	Store    StateStore
 	Limits   Limits
-	Logger   *slog.Logger
+	// FiringHold keeps a firing alert valid at the receiver for at least this
+	// long after its last post, so that a pause of the evaluator (its database
+	// is away, say) does not end it there: Alertmanager reports an alert nobody
+	// posts any more as resolved. Zero leaves three of the rule's intervals. An
+	// alert that is over is still ended at once, by a post of its own. With
+	// several Alertmanager replicas, also set AlertmanagerNotifier.ReportPartial.
+	FiringHold time.Duration
+	Logger     *slog.Logger
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 }
@@ -104,7 +113,7 @@ func NewEvaluator(d EvaluatorDeps) (*Evaluator, error) {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Evaluator{querier: d.Querier, notifier: d.Notifier, store: d.Store, limits: d.Limits.withDefaults(), logger: d.Logger, now: d.Now}, nil
+	return &Evaluator{querier: d.Querier, notifier: d.Notifier, store: d.Store, limits: d.Limits.withDefaults(), hold: max(d.FiringHold, 0), logger: d.Logger, now: d.Now}, nil
 }
 
 // EffectiveInterval is the interval a rule is evaluated at.
@@ -245,11 +254,22 @@ func (e *Evaluator) commit(ctx context.Context, rule Rule, after []Instance, ch 
 }
 
 func (e *Evaluator) post(ctx context.Context, rule Rule, after []Instance, interval time.Duration, now time.Time, markDelivered bool) []Instance {
-	alerts, delivered := alertsFor(after, interval, now)
+	alerts, delivered := alertsFor(after, interval, e.hold, now)
 	if len(alerts) == 0 {
 		return after
 	}
-	if err := e.notifier.Notify(ctx, alerts); err != nil {
+	err := e.notifier.Notify(ctx, alerts)
+	var partial *PartialDeliveryError
+	switch {
+	case errors.As(err, &partial):
+		// A replica that missed an end holds the alert until the hold is over,
+		// so the end is owed until then. Firing alerts are re-sent anyway.
+		ends := len(delivered)
+		delivered = slices.DeleteFunc(delivered, func(in Instance) bool { return now.Sub(in.ResolvedAt) < e.hold })
+		if len(delivered) < ends {
+			e.logger.WarnContext(ctx, "not every alertmanager replica took a resolution; retrying next evaluation", "rule", rule.String(), "error", err)
+		}
+	case err != nil:
 		e.logger.WarnContext(ctx, "alertmanager rejected a notification; retrying next evaluation", "rule", rule.String(), "error", err)
 		return after
 	}
@@ -271,6 +291,30 @@ func (e *Evaluator) post(ctx context.Context, rule Rule, after []Instance, inter
 		e.logger.WarnContext(ctx, "recording a delivered resolution failed; it will be sent again", "rule", rule.String(), "error", err)
 	}
 	return after
+}
+
+// endUnevaluated ends, at the receiver alone, what a rule that is declared but no
+// longer evaluated (Overflow) had firing or had still to end, and reports whether
+// every replica has it. The stored state stays: whether a condition cleared is
+// unknown, and once the rule is evaluated again its alerts are posted again. An
+// explicit end is the only way: Alertmanager keeps the later of two ends, so a
+// firing post with a shorter one would change nothing.
+func (e *Evaluator) endUnevaluated(ctx context.Context, rule Rule, prev []Instance) bool {
+	now := e.now()
+	var alerts []Alert
+	for _, in := range prev {
+		if in.State == StateFiring || (in.State == StateResolved && !in.ResolveSent) {
+			alerts = append(alerts, Alert{Labels: in.Labels, Annotations: in.Annotations, StartsAt: in.FiringAt, EndsAt: endAt(in.FiringAt, now, e.hold), Why: in.Why})
+		}
+	}
+	if len(alerts) == 0 {
+		return true
+	}
+	if err := e.notifier.Notify(ctx, alerts); err != nil {
+		e.logger.WarnContext(ctx, "ending the alerts of a rule that is not evaluated failed; retrying next tick", "rule", rule.String(), "error", err)
+		return false
+	}
+	return true
 }
 
 // StoreError is a failed write to the StateStore. The caller's in-memory copy of
@@ -295,4 +339,6 @@ type ownerState struct {
 	due map[RuleKey]time.Time
 	// overCap is, per env, what was last logged and posted about its overflow.
 	overCap map[string]*overCapState
+	// dropped is the rules the cap leaves out, while FiringHold is set.
+	dropped map[RuleKey]droppedRule
 }

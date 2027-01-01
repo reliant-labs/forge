@@ -642,7 +642,8 @@ A non-main worktree is **removable** only if all hold:
   `.forge/tmp`, `.forge/generate-cache.json`, …). An entry is path segments
   matched anywhere in the path, or, with a leading `/`, only from the
   worktree's root: the defaults `/.tools` (pinned tools) and `/tmp` (scratch)
-  are root-anchored, so `web/tmp` is not covered. `data/`, `.env*`, `.forge/hostinfra/`, `*.db`, `*.sqlite` and `secrets/` are
+  are root-anchored, so `web/tmp` is not covered. `data/`, `.env*`, `.forge/hostinfra/`,
+  `.forge/audit/`, `*.db`, `*.sqlite` and `secrets/` are
   never rebuildable, even if a policy lists them. Git reports a wholly ignored
   directory as one path, so a rebuildable directory is looked inside for those
   names, except one only a tool fills: installed packages (`node_modules`,

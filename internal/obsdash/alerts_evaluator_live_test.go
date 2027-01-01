@@ -19,6 +19,11 @@ import (
 
 // dockerQuerier is an alerting.Querier that runs inside the ClickHouse container
 // with the evaluator's own guard settings, as `forge obs alerts check` does.
+//
+// The server enforces max_execution_time from those settings; the evaluator's
+// client-side deadline (MaxExecutionTime+5s) is not applied to the docker exec,
+// whose start-up alone can outlast it on a loaded host ("signal: killed" on a
+// query over a few dozen rows).
 type dockerQuerier struct{ container string }
 
 func (q dockerQuerier) Query(ctx context.Context, _ string, query string, opts alerting.QueryOptions) ([]alerting.Row, error) {
@@ -30,7 +35,7 @@ func (q dockerQuerier) Query(ctx context.Context, _ string, query string, opts a
 	for k, v := range opts.Settings() {
 		args = append(args, fmt.Sprintf("--%s=%v", k, v))
 	}
-	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	out, err := exec.CommandContext(context.WithoutCancel(ctx), "docker", args...).CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("%v: %s", err, out)
 	}

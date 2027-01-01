@@ -90,7 +90,8 @@ var defaultWorktreeRebuildable = []string{
 	// pre-commit's hook clones): `task tools` puts them back.
 	"/.tools",
 	// The checkout's scratch directory. A repository inside it is still a
-	// nested repository, and data under it is still data (the never-list wins).
+	// nested repository, and data under it is still data (the never-list
+	// wins, and dataJudge looks inside).
 	"/tmp",
 }
 
@@ -98,6 +99,24 @@ var defaultWorktreeRebuildable = []string{
 // held no matter what the policy says.
 var worktreeNeverRebuildable = []string{
 	"data", ".env", ".env.*", ".forge/hostinfra", "*.db", "*.sqlite", "secrets",
+}
+
+// worktreeToolOnlyDirs are the rebuildable directories dataJudge does not look
+// inside: only a tool puts files there, and a never-listed name in one is the
+// tool's own, not anybody's data. Keep it in step with toolOnlyDirs in
+// reliant's internal/worktreereclaim.
+var worktreeToolOnlyDirs = []string{
+	// Installed packages, which ship their own data/ and .env, and are too
+	// many to read.
+	"node_modules", ".venv", "venv", "/.tools/pre-commit",
+	// Caches a tool keeps for itself. Next copies the project's .env into
+	// .next/standalone.
+	".gocache", ".gradle", ".turbo", ".vite", ".next", ".next-prod",
+	"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+	// Playwright's HTML report keeps its attachments in data/.
+	"playwright-report", "playwright-report-*",
+	// Directories named after the project's proto packages.
+	"/gen/forge_descriptor",
 }
 
 // DefaultWorktreeRebuildable returns a copy of the built-in allowlist.
@@ -471,7 +490,7 @@ func (r Runner) classifyWorktree(ctx context.Context, e worktreeEntry, rules wor
 	if err != nil {
 		return HoldUnchecked, err.Error(), false
 	}
-	dirty, data := r.classifyStatus(e.path, rules.source, string(b))
+	dirty, data, unchecked := r.classifyStatus(e.path, rules.source, string(b))
 	if dirty {
 		return HoldDirty, "", false
 	}
@@ -483,6 +502,9 @@ func (r Runner) classifyWorktree(ctx context.Context, e worktreeEntry, rules wor
 			detail += " (not in " + rules.source + ", or different there)"
 		}
 		return HoldData, detail, false
+	}
+	if unchecked != "" {
+		return HoldUnchecked, "its ignored files could not all be checked: " + unchecked, false
 	}
 	// Edits to skip-worktree / assume-unchanged files are invisible to status
 	// and to `git worktree remove`'s own check.
@@ -872,9 +894,10 @@ func (r Runner) pushed(ctx context.Context, worktree, head, base string) bool {
 }
 
 // classifyStatus splits `git status --porcelain -z --ignored` into whether
-// anything is modified or untracked, and the ignored paths that are the user's
-// data (see dataJudge). source is the repository's main checkout, "" if none.
-func (r Runner) classifyStatus(worktree, source, porcelain string) (dirty bool, data []string) {
+// anything is modified or untracked, the ignored paths that are the user's
+// data, and what could not be looked at, if anything (see dataJudge). source is
+// the repository's main checkout, "" if none.
+func (r Runner) classifyStatus(worktree, source, porcelain string) (dirty bool, data []string, unchecked string) {
 	judge := dataJudge{checkout: worktree, source: source, allow: r.rebuildable()}
 	for _, entry := range strings.Split(porcelain, "\x00") {
 		entry = strings.TrimRight(entry, "\n")
@@ -885,9 +908,9 @@ func (r Runner) classifyStatus(worktree, source, porcelain string) (dirty bool, 
 			dirty = true
 			continue
 		}
-		data = append(data, judge.visit(strings.TrimPrefix(entry, "!! "))...)
+		judge.visit(strings.TrimPrefix(entry, "!! "))
 	}
-	return dirty, data
+	return dirty, judge.out, judge.unchecked
 }
 
 func splitSegments(p string) []string {
@@ -896,6 +919,16 @@ func splitSegments(p string) []string {
 		return nil
 	}
 	return strings.Split(p, "/")
+}
+
+func matchesAny(p string, patterns []string) bool {
+	segments := splitSegments(p)
+	for _, pattern := range patterns {
+		if matchesRun(segments, pattern) {
+			return true
+		}
+	}
+	return false
 }
 
 func matchesRun(segments []string, pattern string) bool {
@@ -925,16 +958,7 @@ func matchesRun(segments []string, pattern string) bool {
 // rebuildablePath reports whether an ignored path is recreated by a build.
 // The never-list is checked first so a policy cannot make data deletable.
 func rebuildablePath(p string, allow []string) bool {
-	if neverRebuildablePath(p) {
-		return false
-	}
-	segments := splitSegments(p)
-	for _, pattern := range allow {
-		if matchesRun(segments, pattern) {
-			return true
-		}
-	}
-	return false
+	return !neverRebuildablePath(p) && matchesAny(p, allow)
 }
 
 // worktreeActivity is the newest sign of life in a worktree: its directory,

@@ -643,7 +643,12 @@ A non-main worktree is **removable** only if all hold:
   matched anywhere in the path, or, with a leading `/`, only from the
   worktree's root: the defaults `/.tools` (pinned tools) and `/tmp` (scratch)
   are root-anchored, so `web/tmp` is not covered. `data/`, `.env*`, `.forge/hostinfra/`, `*.db`, `*.sqlite` and `secrets/` are
-  never rebuildable, even if a policy lists them. An ignored path that is not
+  never rebuildable, even if a policy lists them. Git reports a wholly ignored
+  directory as one path, so a rebuildable directory is looked inside for those
+  names, except one only a tool fills: installed packages (`node_modules`,
+  `.venv`), tool caches (`.gocache`, `.gradle`, `.next`, …), Playwright's
+  reports and `gen/forge_descriptor`. One that cannot be read, or holds more
+  than 500,000 entries, keeps the worktree (`could not be checked`). An ignored path that is not
   on the allowlist is still not data (so does not hold the worktree) when it is
   a regular file that is a **generated** file (first line `Code generated … DO NOT
 EDIT.`, unless the never-list names the path) or a **byte-identical copy of

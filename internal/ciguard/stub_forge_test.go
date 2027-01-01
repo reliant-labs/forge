@@ -3,6 +3,7 @@ package ciguard
 import (
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -36,6 +37,19 @@ fi
 exit "${STUB_EXIT:-0}"
 `
 
+// writeExecutable writes a program a test then runs. No fork while it is open
+// for writing: a parallel test's child would inherit that descriptor, and
+// running the program then fails with "Text file busy".
+func writeExecutable(t *testing.T, path, content string) {
+	t.Helper()
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(path, []byte(content), 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // installStubForge copies scripts/ci-forge.sh into root/scripts and writes
 // stubForge beside it, returning the environment entry that selects it.
 func installStubForge(t *testing.T, root string) string {
@@ -47,12 +61,8 @@ func installStubForge(t *testing.T, root string) string {
 	if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "scripts", "ci-forge.sh"), wrapper, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, filepath.Join(root, "scripts", "ci-forge.sh"), string(wrapper))
 	stub := filepath.Join(root, "stub-forge")
-	if err := os.WriteFile(stub, []byte(stubForge), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeExecutable(t, stub, stubForge)
 	return "CI_FORGE=" + stub
 }

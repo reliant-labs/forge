@@ -145,6 +145,9 @@ type KCLEntities struct {
 	// SecretChecks is Bundle.secret_checks: "declared" keeps the deploy's
 	// checks off Secret objects; empty reads them ("live").
 	SecretChecks string `json:"secret_checks,omitempty"`
+	// HelmChartOrder is Bundle.helm_chart_order: "per_cluster" applies charts
+	// for different clusters at the same time; empty is the declared order.
+	HelmChartOrder string `json:"helm_chart_order,omitempty"`
 
 	// FluxDelivery is the resolved self-hosted delivery of an
 	// `applier = "flux"` env; nil for every other env.
@@ -306,7 +309,8 @@ type KCLEntities struct {
 	MLStacks []MLStackOutput `json:"-"`
 	// MLRemediation are the env's declared remediation policies
 	// (output.ml_remediation), read for the remediation alert defaults and
-	// their routes (env_alerts.go).
+	// their routes (env_alerts.go) and recorded in the shape
+	// (shapeRemediationOf).
 	MLRemediation []MLRemediationOutput `json:"-"`
 	// Models are the env's declared models (output.models), which a release
 	// cut records by digest (release_models.go).
@@ -2224,6 +2228,7 @@ type kclRenderRaw struct {
 	PGO                      *PGOConfig                                `json:"pgo,omitempty"`
 	Applier                  string                                    `json:"applier,omitempty"`
 	SecretChecks             string                                    `json:"secret_checks,omitempty"`
+	HelmChartOrder           string                                    `json:"helm_chart_order,omitempty"`
 	FluxDelivery             *FluxDeliveryEntity                       `json:"flux_delivery,omitempty"`
 	DeliveryUnits            []deliveryUnitRaw                         `json:"delivery_units,omitempty"`
 	HubConverges             *[]string                                 `json:"hub_converges,omitempty"`
@@ -2735,6 +2740,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		PGO:                      raw.PGO,
 		Applier:                  raw.Applier,
 		SecretChecks:             raw.SecretChecks,
+		HelmChartOrder:           raw.HelmChartOrder,
 		FluxDelivery:             raw.FluxDelivery,
 		DeliveryUnits:            deliveryUnitsOf(raw.DeliveryUnits),
 		ReleaseManifestConsumers: raw.ReleaseManifestConsumers,

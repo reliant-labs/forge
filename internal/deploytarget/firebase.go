@@ -473,6 +473,7 @@ type buildOnlyPlan struct {
 	Name        string
 	FrontendDir string // absolute frontend source dir
 	InstallCmd  []string
+	LockWarning string // package.json and the lockfile disagree; see frontendLockWarning
 	BuildCmd    []string
 	BuildEnv    map[string]string
 	EmittedDir  string // absolute build-output dir the build is expected to emit
@@ -502,6 +503,7 @@ func (p FirebaseProvider) buildOnlyPlanFor(fe BuildOnlyFrontend) (buildOnlyPlan,
 		Name:        fe.Name,
 		FrontendDir: frontendDir,
 		InstallCmd:  installCmd,
+		LockWarning: frontendLockWarning(fe.Name, frontendDir, fe.DevRunner, installCmd),
 		BuildCmd:    buildCmd,
 		BuildEnv:    buildTimeEnv(fe.BuildEnv),
 		EmittedDir:  emitted,
@@ -524,6 +526,7 @@ func (p FirebaseProvider) BuildOnly(ctx context.Context, fes []BuildOnlyFrontend
 			continue
 		}
 		fmt.Printf("  [build-only] %s: building (%s) in %s...\n", plan.Name, planCmd(plan.BuildCmd), plan.FrontendDir)
+		printLockWarning(os.Stderr, plan.LockWarning)
 		if err := runFrontendBuild(ctx, p.runner(), plan.Name, plan.FrontendDir, plan.InstallCmd, plan.BuildCmd, fe.BuildEnv); err != nil {
 			return err
 		}
@@ -544,6 +547,7 @@ func printBuildOnlyPlan(w io.Writer, plan buildOnlyPlan) {
 	_, _ = fmt.Fprintf(w, "  [DRY-RUN] build-only plan for frontend %q:\n", plan.Name)
 	_, _ = fmt.Fprintf(w, "    build dir:    %s\n", plan.FrontendDir)
 	_, _ = fmt.Fprintf(w, "    [DRY-RUN] would exec: %s\n", planCmd(plan.InstallCmd))
+	printLockWarning(w, plan.LockWarning)
 	if len(plan.BuildEnv) > 0 {
 		_, _ = fmt.Fprintf(w, "    build env:    %s\n", formatBuildEnv(plan.BuildEnv))
 	}

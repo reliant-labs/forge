@@ -28,6 +28,10 @@ import (
 // deleting them on the way out would leave the developer with a message about
 // a file they can no longer open.
 func TestMain(m *testing.M) {
+	if err := writeStubForge(); err != nil {
+		fmt.Fprintf(os.Stderr, "templates: write the stub forge: %v\n", err)
+		os.Exit(1)
+	}
 	code := m.Run()
 	stopKCLWorkers()
 	if code == 0 && os.Getenv("FORGE_KEEP_TEST_TREES") == "" {

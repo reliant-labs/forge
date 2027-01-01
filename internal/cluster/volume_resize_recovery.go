@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -150,7 +149,6 @@ func applyWithVolumeResizeRecovery(
 		if cErr != nil {
 			return stdout, stderr, fmt.Errorf("converging the volumes of StatefulSet %s/%s: %w", desired.Namespace, desired.Name, cErr)
 		}
-		fmt.Printf("[deploy]   %s\n", plan)
 		recreated = recreated || plan.Recreate
 	}
 	if !recreated {
@@ -239,8 +237,7 @@ func (k kubectlStatefulSets) ResizeClaim(ctx context.Context, namespace, name st
 		return err
 	}
 	cmd := kubectlCmd(ctx, k.kctx, "patch", "persistentvolumeclaim", name, "-n", namespace, "--type=merge", "-p", string(patch))
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout, cmd.Stderr = applyOutput(ctx)
 	return cmd.Run()
 }
 
@@ -251,8 +248,7 @@ func (k kubectlStatefulSets) ResizeClaim(ctx context.Context, namespace, name st
 func (k kubectlStatefulSets) OrphanStatefulSet(ctx context.Context, namespace, name string) error {
 	cmd := kubectlCmd(ctx, k.kctx, "delete", "statefulset", name, "-n", namespace,
 		"--cascade=orphan", "--ignore-not-found=true", "--wait=true")
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout, cmd.Stderr = applyOutput(ctx)
 	if err := cmd.Run(); err != nil {
 		return err
 	}

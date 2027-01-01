@@ -1250,6 +1250,9 @@ func (s *hostedStore) Append(ctx context.Context, p release.Promotion, guard app
 		// off the write itself, so the deploy knows at once — with no
 		// extra call, even under --no-wait.
 		Holds []deploytarget.HostedHold `json:"holds,omitempty"`
+		// DeliveryPolicy is what the promotion did about a release whose
+		// delivery policy is looser than the env's stored one.
+		DeliveryPolicy *deploytarget.PolicyOutcome `json:"deliveryPolicy"`
 	}
 	// A vuln_gate_unscanned refusal whose scans are still running on the
 	// control plane is retried within the scan wait's budget
@@ -1262,6 +1265,7 @@ func (s *hostedStore) Append(ctx context.Context, p release.Promotion, guard app
 		}
 		return release.Promotion{}, err
 	}
+	resp.DeliveryPolicy.Print(ctx, s.warn)
 	written, err := s.promotionFromWire(p.Env, resp.Promotion)
 	if err == nil {
 		s.remember(ctx, p.Env, written, true)

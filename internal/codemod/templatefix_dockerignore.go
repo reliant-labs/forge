@@ -64,7 +64,7 @@ func dockerfileCopiesIgnored(dir string) string {
 	if err != nil {
 		return ""
 	}
-	for _, in := range dockerfileInstructions(string(src)) {
+	for _, in := range DockerfileInstructions(string(src)) {
 		if dockerignoreCopy.MatchString(in) && !dockerignoreFromStage.MatchString(in) && dockerignoreExcluded.MatchString(in) {
 			return in
 		}
@@ -76,10 +76,10 @@ func dockerfileCopiesIgnored(dir string) string {
 // the top of a Dockerfile, that makes ` the line continuation instead of \.
 var dockerfileBacktickEscape = regexp.MustCompile("(?i)\\A(?:[ \\t]*#.*\n)*?[ \\t]*#[ \\t]*escape[ \\t]*=[ \\t]*`")
 
-// dockerfileInstructions is a Dockerfile's instructions, each on one line as
+// DockerfileInstructions is a Dockerfile's instructions, each on one line as
 // docker reads it: continued lines joined, and comments and empty lines
 // dropped, also between continued lines.
-func dockerfileInstructions(src string) []string {
+func DockerfileInstructions(src string) []string {
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	escape := `\`
 	if dockerfileBacktickEscape.MatchString(src) {

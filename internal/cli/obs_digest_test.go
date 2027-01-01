@@ -411,6 +411,21 @@ func TestObsDigestWorkflowPublishesHealthFileByPullRequest(t *testing.T) {
 	if wf.Inputs["publish"].Default != "issue" || wf.Inputs["health_path"].Default != "ops/HEALTH.md" {
 		t.Errorf("inputs publish / health_path = %+v / %+v, want defaults issue and ops/HEALTH.md", wf.Inputs["publish"], wf.Inputs["health_path"])
 	}
+	// A digest names production errors: a public repository gets it only when
+	// the user says so. The scenarios (*_files_nothing) prove the paths.
+	if wf.Inputs["allow_public"].Default != false {
+		t.Errorf("input allow_public = %+v, want default false", wf.Inputs["allow_public"])
+	}
+	for _, e := range wf.Edges {
+		for _, c := range e.Cases {
+			if slices.Contains(c.To, "find") && (e.From != "audience" || c.Condition != "nodes.audience.may_file == true") {
+				t.Errorf("find is reached from %s if %s, not only when the repository may be written to", e.From, c.Condition)
+			}
+		}
+		if e.Default == "find" {
+			t.Errorf("find is reached from %s by default", e.From)
+		}
+	}
 	var publish, prCreate int
 	for _, n := range wf.Nodes {
 		if n.Type == "git_publish" {

@@ -1,6 +1,13 @@
 package deploytarget
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"sync"
+)
 
 // LOOSENING AN ENV'S DELIVERY POLICY NEEDS A PERSON, AN ADMIN AND A REASON.
 //
@@ -73,4 +80,53 @@ func ensureRequest(ctx context.Context, spec map[string]any, declares bool) map[
 		req["policyChangeReason"] = reason
 	}
 	return req
+}
+
+// PolicyOutcome is what the control plane did about a declaration, or a
+// promoted release, that is looser than the env's stored delivery policy and
+// was not refused (DeliveryPolicyOutcome, in EnsureDeployEnvironmentResponse
+// and PromoteReleaseResponse). Nil when nothing was looser, and from a control
+// plane that predates the field.
+type PolicyOutcome struct {
+	Result string `json:"result"`
+	// Message says what happened and, where the policy stays, the command that
+	// loosens it: the control plane's own text, printed as it is.
+	Message string `json:"message"`
+}
+
+// policyKept is the result of a policy that stays although a looser one was
+// declared.
+const policyKept = "DELIVERY_POLICY_RESULT_KEPT"
+
+// policyOutcomesKey carries the outcomes one command has printed.
+type policyOutcomesKey struct{}
+
+// WithPolicyOutcomesOnce returns ctx under which Print writes an identical line
+// once. A deploy declares the release's shape before the promotion and again
+// with the publish, and gets the same answer both times. Per command, not per
+// process: `forge mcp` runs several commands in one.
+func WithPolicyOutcomesOnce(ctx context.Context) context.Context {
+	return context.WithValue(ctx, policyOutcomesKey{}, &sync.Map{})
+}
+
+// Print writes o to w (nil is os.Stderr), a warning when the policy stays: the
+// command goes on and succeeds, so nothing else says that it was not loosened.
+func (o *PolicyOutcome) Print(ctx context.Context, w io.Writer) {
+	if o == nil || strings.TrimSpace(o.Message) == "" {
+		return
+	}
+	if w == nil {
+		w = os.Stderr
+	}
+	prefix := "note"
+	if o.Result == policyKept {
+		prefix = "warning"
+	}
+	line := prefix + ": " + strings.TrimSpace(o.Message)
+	if printed, ok := ctx.Value(policyOutcomesKey{}).(*sync.Map); ok {
+		if _, again := printed.LoadOrStore(line, true); again {
+			return
+		}
+	}
+	fmt.Fprintln(w, line)
 }

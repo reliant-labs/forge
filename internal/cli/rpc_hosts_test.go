@@ -11,6 +11,24 @@ import (
 	"github.com/reliant-labs/forge/internal/obsbackend"
 )
 
+// rrCollectorDockerfile builds an OpenTelemetry collector from the modules
+// beside it and nothing of the project's own.
+const rrCollectorDockerfile = `# Built from this directory alone (https://example.com/docs).
+ARG GOLANG_IMAGE=docker.io/library/golang@sha256:1111111111111111111111111111111111111111111111111111111111111111
+ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian12@sha256:2222222222222222222222222222222222222222222222222222222222222222
+
+FROM ${GOLANG_IMAGE} AS builder
+ARG OCB_VERSION=v0.100.0
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go install go.opentelemetry.io/collector/cmd/builder@${OCB_VERSION}
+COPY quota ./quota
+RUN builder --config=manifest.yaml
+
+FROM ${RUNTIME_IMAGE}
+COPY --from=builder /src/_build/otel /otel
+ENTRYPOINT ["/otel"]
+`
+
 // rrHostsProject is a checkout of github.com/acme/shop with the directories
 // the build contexts below name.
 func rrHostsProject(t *testing.T) string {
@@ -20,13 +38,16 @@ func rrHostsProject(t *testing.T) string {
 		"go.mod":                     "module github.com/acme/shop\n\ngo 1.24\n",
 		"cmd/shop/main.go":           "package main\n",
 		"tools/registry/go.mod":      "module github.com/acme/shop/tools/registry\n",
+		"tools/registry/Dockerfile":  "FROM alpine\n",
+		"frontends/ssr/Dockerfile":   "FROM node\n",
+		"services/node/Dockerfile":   "FROM node\n",
 		"tools/gateway/go.mod":       "module github.com/acme/shop/tools/gateway\n\nrequire github.com/acme/shop v1.0.0\n",
 		"frontends/web/go.mod":       "module github.com/acme/shop/frontends/web\n",
 		"frontends/web/Dockerfile":   "FROM node\n",
 		"frontends/ssr/package.json": "{}\n",
 		"services/node/package.json": "{}\n",
 		"tools/otel/manifest.yaml":   "dist:\n  module: github.com/acme/shop/tools/otel/dist\nprocessors:\n  - gomod: github.com/acme/shop/tools/otel/quota v0.0.0\n",
-		"tools/otel/Dockerfile":      "FROM golang\n",
+		"tools/otel/Dockerfile":      rrCollectorDockerfile,
 		"tools/otel/.dockerignore":   "_build\n",
 		"tools/otel/README.md":       "# github.com/acme/shop\n",
 		"tools/otel/quota/go.mod":    "module github.com/acme/shop/tools/otel/quota\n",
@@ -45,6 +66,7 @@ func rrHostsProject(t *testing.T) string {
 		"tools/pulls/builder.yml":    "extensions:\n  - gomod: github.com/acme/shop v1.2.0\n",
 		"tools/files/manifest.yaml":  "dist: {}\n",
 		"deploy/image/Dockerfile":    "FROM scratch\n",
+		"deploy/server.Dockerfile":   "FROM reg/shop:server\n",
 	} {
 		p := filepath.Join(root, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -70,37 +92,45 @@ func TestRPCHostsMayServe(t *testing.T) {
 		opt  func(*WorkloadEntity)
 		want bool
 	}{
-		"a GoBuild":                                  {pgoGo("./cmd/shop", nil), true},
-		"the project Dockerfile":                     {pgoDocker(DockerBuild{}), true},
-		"an image without provenance":                {image("docker.io/library/registry:3"), true},
-		"a project image under an unrelated name":    {image("docker.io/operations/api:v1"), true},
-		"an image beside the ones forge builds":      {image("reg/sidecar:v1"), true},
-		"an image of the module's owner":             {image("ghcr.io/acme/tools:v1"), true},
-		"an image named after the project":           {image("quay.io/x/shop-server:v1"), true},
-		"a context that is its own Go module":        {pgoDocker(DockerBuild{Dockerfile: "tools/registry/Dockerfile", Context: "tools/registry"}), false},
-		"a context of separate modules":              {pgoDocker(DockerBuild{Context: "tools/plugins"}), false},
-		"separate modules beside a Dockerfile":       {pgoDocker(DockerBuild{Context: "tools/otel"}), true},
-		"separate modules and a directory of others": {pgoDocker(DockerBuild{Context: "tools/bindir"}), true},
-		"separate modules and build output":          {pgoDocker(DockerBuild{Context: "tools/output"}), true},
-		"separate modules and a hidden directory":    {pgoDocker(DockerBuild{Context: "tools/hidden"}), true},
-		"separate modules and a loose binary":        {pgoDocker(DockerBuild{Context: "tools/binary"}), true},
-		"separate modules and a loose Go file":       {pgoDocker(DockerBuild{Context: "tools/loose"}), true},
-		"a manifest that names the project's module": {pgoDocker(DockerBuild{Context: "tools/pulls"}), true},
-		"a context with only a manifest":             {pgoDocker(DockerBuild{Context: "tools/files"}), true},
-		"a module that requires this one":            {pgoDocker(DockerBuild{Context: "tools/gateway"}), true},
-		"a frontend built from its own directory":    {pgoDocker(DockerBuild{Dockerfile: "frontends/web/Dockerfile", Context: "frontends/web"}), false},
-		"a frontend's Dockerfile, root context":      {pgoDocker(DockerBuild{Dockerfile: "frontends/ssr/Dockerfile"}), false},
-		"a Node service":                             {pgoDocker(DockerBuild{Context: "services/node"}), false},
-		"a context with only a Dockerfile":           {pgoDocker(DockerBuild{Context: "deploy/image"}), true},
-		"a context that resolves to the root":        {pgoDocker(DockerBuild{Context: "tools/.."}), true},
-		"a context above the project":                {pgoDocker(DockerBuild{Context: ".."}), true},
-		"a Node context handed other build contexts": {pgoDocker(DockerBuild{Context: "services/node", BuildContexts: map[string]config.BuildContext{"src": {Path: "."}}}), true},
-		"a stack recipe of another language":         {pgoDocker(DockerBuild{Stack: "django"}), false},
-		"the Go stack recipe":                        {pgoDocker(DockerBuild{Stack: "go"}), true},
-		"another repository's image":                 {pgoDocker(DockerBuild{ContextSource: &config.GitSource{Repo: "https://github.com/acme/other.git", Ref: "main"}}), false},
-		"this repository, pinned":                    {pgoDocker(DockerBuild{ContextSource: &config.GitSource{Repo: "git@github.com:Acme/shop", Ref: "main"}}), true},
-		"a repository on another host":               {pgoDocker(DockerBuild{ContextSource: &config.GitSource{Repo: "git.acme.dev/shop", Ref: "main"}}), true},
-		"a shell command":                            {build(BuildConfigEntity{Type: "shell", Shell: &ShellBuild{Cmd: "make"}}), true},
+		"a GoBuild":                                       {pgoGo("./cmd/shop", nil), true},
+		"the project Dockerfile":                          {pgoDocker(DockerBuild{}), true},
+		"an image without provenance":                     {image("docker.io/library/registry:3"), true},
+		"a project image under an unrelated name":         {image("docker.io/operations/api:v1"), true},
+		"an image beside the ones forge builds":           {image("reg/sidecar:v1"), true},
+		"an image of the module's owner":                  {image("ghcr.io/acme/tools:v1"), true},
+		"an image named after the project":                {image("quay.io/x/shop-server:v1"), true},
+		"a context that is its own Go module":             {pgoDocker(DockerBuild{Dockerfile: "tools/registry/Dockerfile", Context: "tools/registry"}), false},
+		"a context of separate modules":                   {pgoDocker(DockerBuild{Context: "tools/plugins", Dockerfile: "deploy/image/Dockerfile"}), false},
+		"separate modules beside a Dockerfile":            {pgoDocker(DockerBuild{Context: "tools/otel", Dockerfile: "tools/otel/Dockerfile"}), false},
+		"a selected server Dockerfile outside context":    {pgoDocker(DockerBuild{Context: "tools/otel", Dockerfile: "deploy/server.Dockerfile"}), true},
+		"a server recipe outside a separate module":       {pgoDocker(DockerBuild{Context: "tools/registry", Dockerfile: "deploy/server.Dockerfile"}), true},
+		"a server recipe outside a foreign project":       {pgoDocker(DockerBuild{Context: "services/node", Dockerfile: "deploy/server.Dockerfile"}), true},
+		"an unavailable selected Dockerfile":              {pgoDocker(DockerBuild{Context: "tools/otel", Dockerfile: "deploy/missing.Dockerfile"}), true},
+		"the unavailable default Dockerfile":              {pgoDocker(DockerBuild{Context: "tools/otel"}), true},
+		"a separately sourced Dockerfile":                 {pgoDocker(DockerBuild{Context: "tools/otel", DockerfileSource: &config.GitSource{Repo: "https://github.com/acme/images", Ref: "main", Subdir: "Dockerfile"}}), true},
+		"an external Dockerfile beside a foreign project": {pgoDocker(DockerBuild{Context: "services/node", DockerfileSource: &config.GitSource{Repo: "https://github.com/acme/images", Ref: "main", Subdir: "Dockerfile"}}), true},
+		"that Dockerfile, handed build arguments":         {pgoDocker(DockerBuild{Context: "tools/otel", Dockerfile: "tools/otel/Dockerfile", BuildArgs: map[string]string{"RUNTIME_IMAGE": "reg/shop"}}), true},
+		"separate modules and a directory of others":      {pgoDocker(DockerBuild{Context: "tools/bindir"}), true},
+		"separate modules and build output":               {pgoDocker(DockerBuild{Context: "tools/output"}), true},
+		"separate modules and a hidden directory":         {pgoDocker(DockerBuild{Context: "tools/hidden"}), true},
+		"separate modules and a loose binary":             {pgoDocker(DockerBuild{Context: "tools/binary"}), true},
+		"separate modules and a loose Go file":            {pgoDocker(DockerBuild{Context: "tools/loose"}), true},
+		"a manifest that names the project's module":      {pgoDocker(DockerBuild{Context: "tools/pulls"}), true},
+		"a context with only a manifest":                  {pgoDocker(DockerBuild{Context: "tools/files"}), true},
+		"a module that requires this one":                 {pgoDocker(DockerBuild{Context: "tools/gateway"}), true},
+		"a frontend built from its own directory":         {pgoDocker(DockerBuild{Dockerfile: "frontends/web/Dockerfile", Context: "frontends/web"}), false},
+		"a frontend's Dockerfile, root context":           {pgoDocker(DockerBuild{Dockerfile: "frontends/ssr/Dockerfile"}), false},
+		"a Node service":                                  {pgoDocker(DockerBuild{Context: "services/node", Dockerfile: "services/node/Dockerfile"}), false},
+		"a context with only a Dockerfile":                {pgoDocker(DockerBuild{Context: "deploy/image"}), true},
+		"a context that resolves to the root":             {pgoDocker(DockerBuild{Context: "tools/.."}), true},
+		"a context above the project":                     {pgoDocker(DockerBuild{Context: ".."}), true},
+		"a Node context handed other build contexts":      {pgoDocker(DockerBuild{Context: "services/node", BuildContexts: map[string]config.BuildContext{"src": {Path: "."}}}), true},
+		"a stack recipe of another language":              {pgoDocker(DockerBuild{Stack: "django"}), false},
+		"the Go stack recipe":                             {pgoDocker(DockerBuild{Stack: "go"}), true},
+		"another repository's image":                      {pgoDocker(DockerBuild{ContextSource: &config.GitSource{Repo: "https://github.com/acme/other.git", Ref: "main"}}), false},
+		"this repository, pinned":                         {pgoDocker(DockerBuild{ContextSource: &config.GitSource{Repo: "git@github.com:Acme/shop", Ref: "main"}}), true},
+		"a repository on another host":                    {pgoDocker(DockerBuild{ContextSource: &config.GitSource{Repo: "git.acme.dev/shop", Ref: "main"}}), true},
+		"a shell command":                                 {build(BuildConfigEntity{Type: "shell", Shell: &ShellBuild{Cmd: "make"}}), true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := &KCLEntities{Workloads: []WorkloadEntity{clusterWL("api", "x", "ns"), clusterWL("w", "x", "ns", tc.opt)}}
@@ -114,6 +144,55 @@ func TestRPCHostsMayServe(t *testing.T) {
 			// A handler not found in this checkout may be anyone's.
 			if !rules.mayServe(hosts[1], "") {
 				t.Error("an rpc without a handler here is ruled out")
+			}
+		})
+	}
+}
+
+// A Dockerfile beside separate modules says whose code its image holds only
+// when everything it takes in is known to be somebody else's.
+func TestRPCHostsCodelessDockerfile(t *testing.T) {
+	for name, tc := range map[string]struct {
+		dockerfile string
+		want       bool // brings none of the project's code
+	}{
+		"a collector":                        {rrCollectorDockerfile, true},
+		"scratch":                            {"FROM golang:1.27 AS build\nFROM scratch\nCOPY --from=build /x /x\n", true},
+		"a stage by number":                  {"FROM golang\nFROM alpine:3\nCOPY --from=0 /x /x\n", true},
+		"an earlier stage as a base":         {"FROM --platform=$BUILDPLATFORM debian AS Base\nFROM base\n", true},
+		"an image named by a default":        {"ARG V\nFROM ${V:-alpine}\n", true},
+		"the project's server image":         {"FROM reg/shop:server\nCOPY quota /plugins/quota\n", false},
+		"it in a stage that is not the last": {"FROM reg/shop AS shop\nFROM scratch\nCOPY --from=shop /server /server\n", false},
+		"it copied out of":                   {"FROM scratch\nCOPY --from=reg/shop:v1 /server /server\n", false},
+		"it in a mount":                      {"FROM alpine\nRUN --mount=type=bind,from=reg/shop,target=/s cp /s/server /\n", false},
+		"it as an argument's default":        {"ARG BASE=reg/shop\nFROM $BASE\n", false},
+		"an argument without a default":      {"ARG BASE\nFROM $BASE\n", false},
+		"an argument of an earlier stage":    {"FROM alpine\nARG BASE=alpine\nFROM $BASE\n", false},
+		"an image of an unknown owner":       {"FROM quay.io/other/base\n", false},
+		"a name that only looks official":    {"FROM reg/golang\n", false},
+		"an official image that is a server": {"FROM nginx\n", false},
+		"the project's module installed":     {"FROM golang\nRUN go install github.com/acme/shop/cmd/shop@v1\n", false},
+		"a download":                         {"FROM alpine\nADD https://dl.example.com/server /server\n", false},
+		"a scheme-less wget download":        {"FROM alpine\nRUN wget -O /server downloads.example.com/server\nENTRYPOINT [\"/server\"]\n", false},
+		"a scheme-less curl download":        {"FROM alpine\nRUN curl -o /server downloads.example.com/server\nENTRYPOINT [\"/server\"]\n", false},
+		"a scheme-less git clone":            {"FROM alpine\nRUN git clone host.example.com:server\n", false},
+		"an unproven registry library path":  {"FROM registry.acme.com/library/alpine:shop\n", false},
+		"an unproven mirror":                 {"FROM registry.example.com/dockerhub/library/golang\n", false},
+		"canonical Docker Hub":               {"FROM docker.io/library/alpine:3\n", true},
+		"canonical Docker Hub index":         {"FROM index.docker.io/library/debian:stable\n", true},
+		"a continued FROM":                   {"FROM \\\n  reg/shop\n", false},
+		"no FROM":                            {"# empty\n", false},
+		"a lone continuation":                {"\\\n\\\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := rrHostsProject(t)
+			if err := os.WriteFile(filepath.Join(root, "tools/otel/Dockerfile"), []byte(tc.dockerfile), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			w := clusterWL("w", "x", "ns", pgoDocker(DockerBuild{Context: "tools/otel", Dockerfile: "tools/otel/Dockerfile"}))
+			host := rpcHostsOf(&KCLEntities{Workloads: []WorkloadEntity{w}})[0]
+			if got := !newRPCHostRules(root).mayServe(host, "internal/handlers/item"); got != tc.want {
+				t.Errorf("ruled out = %v, want %v:\n%s", got, tc.want, tc.dockerfile)
 			}
 		})
 	}
@@ -210,7 +289,7 @@ func TestRPCHostsOfRawManifests(t *testing.T) {
 		}
 	}
 	want := []string{"api=:cmd/shop", "admin=Deployment/admin:cmd/shop", "backoffice=StatefulSet/named:cmd/shop", "sidecar=DaemonSet/sidecar:cmd/shop",
-		"init=Job/init:cmd/shop", "nightly=CronJob/nightly:", "Pod/api=Pod/api:cmd/shop", "listed=Deployment/listed:cmd/shop", "gateway=StatefulSet/gateway:", "delayed=Deployment/delayed:cmd/shop"}
+		"init=Job/init:cmd/shop", "nightly=CronJob/nightly:", "Pod/api=Pod/api:cmd/shop", "listed=Deployment/listed:cmd/shop", "delayed=Deployment/delayed:cmd/shop"}
 	if !slices.Equal(got, want) {
 		t.Errorf("hosts = %q\nwant    %q", got, want)
 	}

@@ -98,6 +98,19 @@ runs with the machine's forge credential, which needs `obs:read`; the GitHub
 writes are the activation's (the Reliant bot by default). Change the cron in
 `triggers:` for another schedule.
 
+### Public repositories
+
+The digest and the issues name your production errors, so the workflow writes
+only to a repository GitHub says, in that run, is private or internal. For a
+public one, or one whose visibility cannot be read, it files nothing in either
+`publish` mode: the report is the run's output, a regressed env still ends the
+run failed in your Inbox, and so does a visibility that could not be read. To
+file in a public repository anyway, set the input `allow_public` to `true`.
+
+A copy printed before this check has no such input and keeps filing wherever it
+is pointed. Print it again to get the check (your edits are in your copy, so
+compare the two first), or turn the automation off.
+
 ### The report as a file in the repo: `publish: pr`
 
 A team that wants the report committed sets the input `publish` to `pr`

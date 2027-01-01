@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.72.1] - 2027-01-01
+
+### Fixed
+
+- **lint:** say when the golangci-lint that judged is not forge's pin ([#4312](https://github.com/reliant-labs/forge/pull/4312))
+- **db:** a database query waits for the same person's running query instead of failing ([#4316](https://github.com/reliant-labs/forge/pull/4316))
+
 ## [v1.72.0] - 2027-01-01
 
 ### Added
@@ -11622,7 +11629,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.72.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.72.1...HEAD
+[v1.72.1]: https://github.com/reliant-labs/forge/compare/v1.72.0...v1.72.1
 [v1.72.0]: https://github.com/reliant-labs/forge/compare/v1.71.0...v1.72.0
 [v1.71.0]: https://github.com/reliant-labs/forge/compare/v1.70.0...v1.71.0
 [v1.70.0]: https://github.com/reliant-labs/forge/compare/v1.69.0...v1.70.0

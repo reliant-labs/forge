@@ -1,6 +1,6 @@
 ---
 name: observability/product-events/cli
-description: Events from a command-line program — pkg/observe/cliev (an anonymous install id, a one-time notice, DO_NOT_TRACK / <APP>_TELEMETRY=off opt-out, always off in CI, `<app> telemetry on|off|status`, a 300 ms batch at exit), the first-run event, and the native ingest key a CLI sends with.
+description: Events from a command-line program — pkg/observe/cliev (a random install id, a one-time notice, DO_NOT_TRACK / <APP>_TELEMETRY=off opt-out, always off in CI, `<app> telemetry on|off|status`, a 300 ms batch at exit), the first-run event, and the native ingest key a CLI sends with.
 ---
 
 # Events from a CLI: `pkg/observe/cliev`

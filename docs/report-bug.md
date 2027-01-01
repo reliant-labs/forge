@@ -3,11 +3,13 @@
 **forge sends no bug report unless someone runs `forge report-bug`.** There is no automatic
 crash or error reporting. Nothing on this page happens on its own.
 
-forge's only other sending is its anonymous usage events (`forge telemetry --help`): the
+forge also sends usage events with a random install id (`forge telemetry --help`): the
 first run of an install, and a claimable deploy forge itself refused (its reason, from a
-fixed list). They carry a random install id and never code, paths, names or error
-messages, and `DO_NOT_TRACK=1`, `FORGE_TELEMETRY=off` or `forge telemetry off` stops them;
-a CI runner never sends them.
+fixed list). They never carry code, paths, names or error messages, and `DO_NOT_TRACK=1`,
+`FORGE_TELEMETRY=off` or `forge telemetry off` stops them; a CI runner never sends them.
+
+When forge calls the control plane it names its version and the coding agent running it
+(`forge telemetry --help`).
 
 ## Filing a report
 

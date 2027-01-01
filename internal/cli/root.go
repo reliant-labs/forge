@@ -355,7 +355,8 @@ path from an empty directory to authored protos, in one call.`,
 	// `report-bug` files a defect in forge itself with the Reliant team. It
 	// is the only way forge ever sends a report (internal/bugreport).
 	rootCmd.AddCommand(newReportBugCmd())
-	// `telemetry` turns forge's anonymous usage events on or off (telemetry.go).
+	// `telemetry` turns forge's usage events with a random install id on or
+	// off (telemetry.go).
 	rootCmd.AddCommand(newTelemetryCmd())
 	rootCmd.AddCommand(newVersionCmd())
 	rootCmd.AddCommand(newProtocGenForgeCmd())

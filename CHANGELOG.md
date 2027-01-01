@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.71.0] - 2027-01-01
+
+### Added
+
+- **env:** forge env access tells a refused kind of login by the control plane's reason ([#4276](https://github.com/reliant-labs/forge/pull/4276))
+- **deploy:** print what the control plane will refuse later in a promoted release ([#4283](https://github.com/reliant-labs/forge/pull/4283))
+
+### Changed
+
+- **nightly:** run web-runtime's browser smoke test ([#4280](https://github.com/reliant-labs/forge/pull/4280))
+- clarify native styling platform choices ([#4281](https://github.com/reliant-labs/forge/pull/4281))
+- **frontend:** guard filled button color roles across web and native ([#4282](https://github.com/reliant-labs/forge/pull/4282))
+
 ## [v1.70.0] - 2027-01-01
 
 ### Added
@@ -11575,7 +11588,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.70.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.71.0...HEAD
+[v1.71.0]: https://github.com/reliant-labs/forge/compare/v1.70.0...v1.71.0
 [v1.70.0]: https://github.com/reliant-labs/forge/compare/v1.69.0...v1.70.0
 [v1.69.0]: https://github.com/reliant-labs/forge/compare/v1.68.0...v1.69.0
 [v1.68.0]: https://github.com/reliant-labs/forge/compare/v1.67.0...v1.68.0

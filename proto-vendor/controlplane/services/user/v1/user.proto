@@ -1,0 +1,260 @@
+syntax = "proto3";
+
+// EXPERIMENTAL: controlplane.v1 is unstable. Field numbers, RPC names, and
+// service shapes may change without notice until the package is declared
+// stable. Consumers should pin to a specific control-plane commit.
+//
+// See proto/controlplane/v1/README.md for stability/versioning policy.
+
+package controlplane.v1;
+
+import "controlplane/v1/shared.proto";
+import "forge/v1/forge.proto";
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/reliant-labs/control-plane/gen/services/user/v1;userv1";
+
+// === UserService ===
+
+service UserService {
+  // forge:lint-disable-next-line forge-idempotency-read-undeclared: writes as it reads: creates the user row on first sign-in
+  rpc GetCurrentUser(GetCurrentUserRequest) returns (GetCurrentUserResponse) {
+    option (forge.v1.method) = {auth_required: true};
+  }
+  rpc UpdateProfile(UpdateProfileRequest) returns (UpdateProfileResponse) {
+    option (forge.v1.method) = {
+      auth_required: true
+      activity: {none: "personal account and billing self-service, not org activity; audit_log records it"}
+    };
+  }
+  rpc CompleteOnboarding(CompleteOnboardingRequest) returns (CompleteOnboardingResponse) {
+    option (forge.v1.method) = {
+      auth_required: true
+      activity: {none: "personal account and billing self-service, not org activity; audit_log records it"}
+    };
+  }
+
+  // PreviewAccountDeletion reports whether the caller's control-plane account
+  // can be deleted, and what they must resolve first if not. Changes nothing.
+  rpc PreviewAccountDeletion(PreviewAccountDeletionRequest) returns (PreviewAccountDeletionResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (forge.v1.method) = {
+      auth_required: true
+      activity: {none: "personal account and billing self-service, not org activity; audit_log records it"}
+    };
+  }
+
+  // DeleteCurrentUserAccount tombstones the caller's control-plane account:
+  // it settles the prepaid wallet (paid credit refunded to the card that paid
+  // for it, promotional credit forfeited), cancels the free compute plan,
+  // tears down active daemons, and scrubs + tombstones the user row so the
+  // auth bridge refuses every subsequent request from that identity.
+  //
+  // The row is NOT removed. Billing records (usage, wallet ledger, invoices)
+  // reference it and are retained as financial records; the tombstone is also
+  // what makes the lockout work, since the auth bridge recreates a MISSING
+  // user row on the deleted user's very next request.
+  //
+  // Refuses while the caller has a paid subscription — nothing is destroyed
+  // in that case, and the response names the blocker so the client can link
+  // to the remedy. A wallet balance never blocks deletion.
+  //
+  // UNAVAILABLE means a refund's outcome could not be confirmed with Stripe:
+  // nothing else was deleted, and retrying is safe (it replays the same
+  // refund rather than issuing another).
+  rpc DeleteCurrentUserAccount(DeleteCurrentUserAccountRequest) returns (DeleteCurrentUserAccountResponse) {
+    option (forge.v1.method) = {
+      auth_required: true
+      activity: {none: "personal account and billing self-service, not org activity; audit_log records it"}
+    };
+  }
+
+  // SendFeedback stores one message from the Help menu's "Send feedback" box
+  // (internal/feedback). Success means stored: it never waits on delivery,
+  // which a worker does later (to the CRM workflow at FEEDBACK_WEBHOOK_URL).
+  //
+  // The sender's email, name and id come from the caller's own account,
+  // never the request. A temporary (anonymous) account may send; it has no
+  // email. Sending the same client_id again (Try again) succeeds and stores
+  // nothing twice. RESOURCE_EXHAUSTED: more than 10 messages in an hour or 30
+  // in a day; a repeat of a stored client_id is never limited.
+  rpc SendFeedback(SendFeedbackRequest) returns (SendFeedbackResponse) {
+    option (forge.v1.method) = {
+      auth_required: true
+      activity: {none: "a person's own feedback to Reliant, not org activity; the message is personal and is never logged"}
+    };
+  }
+}
+
+message GetCurrentUserRequest {}
+
+message GetCurrentUserResponse {
+  User user = 1;
+}
+
+message UpdateProfileRequest {
+  string name = 1;
+  string avatar_url = 2;
+}
+
+message UpdateProfileResponse {
+  User user = 1;
+}
+
+message CompleteOnboardingRequest {
+  google.protobuf.Struct onboarding_data = 1;
+}
+
+message CompleteOnboardingResponse {}
+
+// AccountDeletionBlocker is one reason deletion cannot proceed yet. The reason
+// is machine-readable so the client can render the specific remedy and link to
+// it, rather than showing a generic error.
+message AccountDeletionBlocker {
+  // Machine-readable reason: "paid_subscription",
+  // "sole_owner_of_shared_org" (the caller is the only owner of an org with
+  // other members; they make someone else an owner, or leave, first), or
+  // "suspended_org" (the caller belongs to a suspended org; it ends with the
+  // suspension, and the detail says whom to write to).
+  string reason = 1;
+  // Human-readable sentence the UI may render verbatim.
+  string detail = 2;
+}
+
+// WalletRefundDestination is money going back to one card.
+message WalletRefundDestination {
+  // Empty when the card could not be determined; render "your original
+  // payment method" rather than a blank.
+  string card_brand = 1;
+  string card_last4 = 2;
+  int64 amount_cents = 3;
+}
+
+// AccountDeletionWalletQuote is what deleting the account would do to the
+// caller's prepaid wallet. Every amount is computed by the server — the client
+// renders these numbers and never derives one from another.
+message AccountDeletionWalletQuote {
+  // Refunded automatically, split across destinations (newest payment
+  // first). Includes the top-up service fee only when includes_service_fee.
+  int64 refund_cents = 1;
+  repeated WalletRefundDestination destinations = 2;
+  // Paid credit no card payment can take back automatically. NOT forfeited:
+  // support refunds it by hand after deletion.
+  int64 unrefundable_cents = 3;
+  // Promotional (coupon) credit that deletion forfeits.
+  int64 forfeited_promo_cents = 4;
+  bool includes_service_fee = 6;
+}
+
+// AccountDeletionWalletSettlement is what deletion did to the wallet.
+message AccountDeletionWalletSettlement {
+  // Accepted by Stripe, to destinations.
+  int64 refunded_cents = 1;
+  repeated WalletRefundDestination destinations = 2;
+  // Could not be refunded automatically; support will refund it.
+  int64 refund_owed_cents = 3;
+  int64 forfeited_promo_cents = 4;
+}
+
+message PreviewAccountDeletionRequest {}
+
+message PreviewAccountDeletionResponse {
+  // Empty when the account can be deleted.
+  repeated AccountDeletionBlocker blockers = 1;
+  // How many active daemons deletion would tear down. Not a blocker — a
+  // running daemon is a resource, not a commitment.
+  int32 daemon_count = 2;
+  // What deletion would refund and forfeit. Unset only when the server
+  // cannot settle wallets, in which case deletion itself will refuse.
+  AccountDeletionWalletQuote wallet = 3;
+}
+
+// AccountDeletionConfirmed is a Connect error detail. control-plane attaches it
+// to the PermissionDenied refusal of a deleted account (reason
+// "account_deleted", message "this account has been deleted") when it has
+// VERIFIED the deletion: the caller's users row carries the tombstone that
+// DeleteCurrentUserAccount writes as its last step, after the wallet was
+// settled, the daemons torn down and the sign-in identity removed.
+//
+// The same refusal is also sent WITHOUT this detail, as a precaution, when
+// control-plane could not tell: the lookup of the tombstone failed, so it
+// refused rather than risk admitting a deleted account. A client must treat
+// the platform account as deleted only when this detail is present. reliant's
+// DeleteAccount resumes its local purge on it; an ambiguous refusal is a
+// failure the user retries.
+//
+// It may be sent on any RPC, because the refusal comes from the auth layer
+// before a handler runs. Empty today; a field added later is additive.
+message AccountDeletionConfirmed {}
+
+message DeleteCurrentUserAccountRequest {}
+
+message DeleteCurrentUserAccountResponse {
+  // Populated when deletion was REFUSED; nothing was destroyed. Empty on
+  // success.
+  repeated AccountDeletionBlocker blockers = 1;
+  // Set on success: what happened to the wallet.
+  AccountDeletionWalletSettlement wallet = 2;
+  // True when the account is deleted but a refund could not be issued
+  // automatically. Support refunds it by hand and the deletion is finalized
+  // then; the user needs to do nothing.
+  bool refund_pending = 3;
+}
+
+// FeedbackApp is the app a feedback message was sent from.
+enum FeedbackApp {
+  FEEDBACK_APP_UNSPECIFIED = 0;
+  FEEDBACK_APP_WEB = 1;
+  FEEDBACK_APP_DESKTOP = 2;
+}
+
+// FeedbackPage is the kind of page a feedback message was sent from: a fixed
+// set, never a URL, title or id. The CRM sees it lower-case, without the
+// prefix (FEEDBACK_PAGE_CHAT is "chat"). A value this server does not know
+// is stored as "other".
+enum FeedbackPage {
+  FEEDBACK_PAGE_UNSPECIFIED = 0;
+  // Home, the start page.
+  FEEDBACK_PAGE_HOME = 1;
+  // A chat or one of its threads, and a new chat.
+  FEEDBACK_PAGE_CHAT = 2;
+  // The projects list and a project's pages.
+  FEEDBACK_PAGE_PROJECTS = 3;
+  // The inbox.
+  FEEDBACK_PAGE_INBOX = 4;
+  // Workflows: runs, the library, automations, the builder.
+  FEEDBACK_PAGE_WORKFLOWS = 5;
+  // Sandboxes (machines).
+  FEEDBACK_PAGE_SANDBOXES = 6;
+  // Connectors and MCP servers.
+  FEEDBACK_PAGE_CONNECTORS = 7;
+  // An app's console: overview, services, data, auth, releases, settings.
+  FEEDBACK_PAGE_APP = 8;
+  // Observability: an app's or the org's issues, alerts, dashboards, views.
+  FEEDBACK_PAGE_OBSERVABILITY = 9;
+  // GTM.
+  FEEDBACK_PAGE_GTM = 10;
+  // Usage and billing.
+  FEEDBACK_PAGE_BILLING = 11;
+  // Settings.
+  FEEDBACK_PAGE_SETTINGS = 12;
+  // Anywhere else.
+  FEEDBACK_PAGE_OTHER = 13;
+}
+
+message SendFeedbackRequest {
+  // A UUID the app makes once per message and sends again on Try again.
+  string client_id = 1;
+  // 1 to 5000 characters once leading and trailing space is trimmed.
+  string message = 2;
+  // Required.
+  FeedbackApp app = 3;
+  // The app's version, e.g. "1.83.0": at most 64 characters of letters,
+  // digits and . - + _ (may be empty).
+  string app_version = 4;
+  // Required.
+  FeedbackPage page = 5;
+}
+
+// SendFeedbackResponse is empty: success means the message is stored.
+message SendFeedbackResponse {}

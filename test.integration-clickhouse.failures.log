@@ -1,0 +1,8 @@
+### failures: every one's own output (each up to 5000 lines), from the whole of /home/workspace/.cache/main-gate/forge/logs/751695da6626-2746118/lanes/forge-gate.Qymday/integration-clickhouse.log
+=== FAIL go TestCronAlertsThroughTheEvaluator (integration-clickhouse.log)
+--- FAIL: TestCronAlertsThroughTheEvaluator (243.17s)
+    alerts_evaluator_live_test.go:218: cron-missed-schedule: alerting: query for t/env-1/CronMissedSchedule: signal: killed: 
+=== FAIL go package github.com/reliant-labs/forge/internal/obsdash (integration-clickhouse.log)
+FAIL
+coverage: 91.4% of statements
+FAIL	github.com/reliant-labs/forge/internal/obsdash	592.390s

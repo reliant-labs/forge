@@ -1,0 +1,24 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/751695da6626-2746118/lanes/forge-gate.Qymday/integration-clickhouse.log
+=== FAIL go TestCronAlertsThroughTheEvaluator (integration-clickhouse.log)
+--- FAIL: TestCronAlertsThroughTheEvaluator (243.17s)
+    alerts_evaluator_live_test.go:218: cron-missed-schedule: alerting: query for t/env-1/CronMissedSchedule: signal: killed: 
+=== FAIL go package github.com/reliant-labs/forge/internal/obsdash (integration-clickhouse.log)
+FAIL
+coverage: 91.4% of statements
+FAIL	github.com/reliant-labs/forge/internal/obsdash	592.390s
+### /home/workspace/.cache/main-gate/forge/logs/751695da6626-2746118/lanes/forge-gate.Qymday/integration-clickhouse.log: its last bytes
+skipping quarantined tests: ^(TestHostedSecretBeforeFirstDeploy|TestRun_AdminListenerDrainsInFlightCallOnShutdown|TestTwoRunnersOnPostgresFireOncePerTick)$
+--- FAIL: TestCronAlertsThroughTheEvaluator (243.17s)
+    alerts_evaluator_live_test.go:218: cron-missed-schedule: alerting: query for t/env-1/CronMissedSchedule: signal: killed: 
+coverage: 89.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting	384.572s	coverage: 89.7% of statements
+coverage: 91.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/obsquery	549.529s	coverage: 91.6% of statements
+FAIL
+coverage: 91.4% of statements
+FAIL	github.com/reliant-labs/forge/internal/obsdash	592.390s
+coverage: 98.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/obsbuiltin	597.003s	coverage: 98.4% of statements
+skipped: 1 test. Add -v to see which and why.
+forge test capture: lane integration-clickhouse: scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/751695da6626-2746118/lanes/forge-gate.Qymday/runs/integration-clickhouse/integration-clickhouse)
+

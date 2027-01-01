@@ -30,6 +30,10 @@ case $lane in
     KUBEBUILDER_ASSETS="$(go run sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.2 use -p path 1.37.0)"
     export KUBEBUILDER_ASSETS
     export RUN_CLICKSTACK_CONTRACT=1
+    # What a rerun of one of these tests needs beside the build tags (the record's
+    # capture.json has those), as NAME=value lines: control-plane's main gate
+    # reads it before it runs a failed test again (main-gate.sh).
+    printf '%s\n' "KUBEBUILDER_ASSETS=$KUBEBUILDER_ASSETS" RUN_CLICKSTACK_CONTRACT=1 >"$run/$lane/rerun.env"
     scripts/ci-forge.sh test capture --run "$run" --lane "$lane" -- \
       scripts/ci-go-test.sh -tags=integration -json -coverprofile="$run/$lane/cover.out" -timeout=25m ${skip[@]+"${skip[@]}"} \
       -run '^(TestServiceDockerBuild_ReproducibleImageID|TestSmoke_UploadedJWKSLogsInToARealOpenBao|TestSmoke_WriterPathAgainstARealOpenBao|TestProjectImportSupabase_EndToEnd|TestDBSquash_FromDSN_AdoptsTheGooseDatabaseItWasCutFrom|TestDBSquash_BaselineAndTheNextMigrationApplyInOneMigratekitRun|TestDBSquash_TheDatabaseItsHistoryBuiltAdoptsTheBaseline|TestDBSquash_IsByteForByteReproducible|TestGeneratedProjectDeliversTelemetryToClickStack|TestClickstackLoopFindsTheRunningSupervisor|TestDockerfile_ProductionLoadLocation|TestProfilePGOEdgesFromExporterRows|TestProfilePGOEdgesMatchGoPreprofile|TestScaffoldedMinIOReconcilesAnonymousAccess|TestWhyRoundTripsThroughInstancesAndEvents|TestMigrateAddsTheWhyColumnToAnOlderSchema|TestS3AgainstMinIO|TestConcurrentRunsBehindASessionModePgBouncer|TestConcurrentRunsOverCreateIndexConcurrentlyBehindASessionModePgBouncer|TestARunCutInAnIndexDropBehindASessionModePgBouncerIsFinishedByTheNext|TestAKilledMigratorBehindASessionModePgBouncerNeedsNoRepair|TestSlowSkipsInTheIntegrationLane|TestObsCheckJudgesFromADeclaredPrometheus|TestRunDeploy_DeclaredSecretChecksNeedNoSecretRead)$' \

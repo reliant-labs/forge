@@ -47,6 +47,10 @@ const (
 	// accessLinkParam is the query parameter a share link carries it in.
 	accessLinkParam = "__reliant_bypass"
 
+	// reasonAccessPersonRequired is the control plane's reason for refusing
+	// software a new token or link.
+	reasonAccessPersonRequired = "protection_person_login_required"
+
 	// accessTokenDefaultFor is how long a token lives unless --for says
 	// otherwise. The control plane's own default is no end, which forge sends
 	// only for an explicit --for never.
@@ -387,9 +391,12 @@ func callAccess(ctx context.Context, env, flagToken, proc, what string, retry []
 }
 
 // accessNeedsPerson reports a refusal of the credential's kind rather than of
-// the person's rights. The control plane sends no reason for it, so its
-// message decides; an unrecognized one is shown as it is.
+// the person's rights. The control plane's reason decides; its message only
+// where it sends none, as an older one does.
 func accessNeedsPerson(err error) bool {
+	if reason := hostedErrorReason(err); reason != "" {
+		return reason == reasonAccessPersonRequired
+	}
 	return hostedErrorHasCode(err, cloud.CodePermissionDenied) && strings.Contains(appCallMessage(err), "is a person's act")
 }
 

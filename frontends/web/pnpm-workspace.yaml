@@ -1,0 +1,61 @@
+# pnpm settings for the web frontend. It is its own pnpm workspace root, so
+# these apply here and nowhere else (pnpm reads them from this file, never from
+# package.json or .npmrc).
+
+# The web app consumes @reliantlabs/sdk from the sibling package as a workspace
+# member, so the SDK and the app share one copy of @connectrpc/connect and
+# @bufbuild/protobuf. @reliantlabs/engine (sdk/ts/engine) is a member so its
+# dependencies install here and the web lane typechecks and tests it; the app
+# does not import it.
+packages:
+  - "."
+  - "../../sdk/ts"
+  - "../../sdk/ts/engine"
+  - "../../packages/app-core"
+# Refuse to install on a Node outside package.json's engines.node (or outside
+# a dependency's own engines), before any install script runs. Without it pnpm
+# only warns, and an unsupported Node fails later, in a build or a test, with
+# an error that never names the Node version.
+engineStrict: true
+# Install scripts pnpm may run; an unlisted one fails the install
+# (ERR_PNPM_IGNORED_BUILDS) rather than being skipped silently.
+#   esbuild: verifies its platform binary.
+#   protobufjs: its postinstall only prints a version warning.
+allowBuilds:
+  esbuild: true
+  protobufjs: false
+minimumReleaseAgeExclude:
+  # jest-dom 8.0.0 is the first release whose matcher types reach vitest 5
+  # (vitest 5 no longer reads the global jest.Matchers that 6.x/7.x augment).
+  # Published 2026-11-19; drop this line once it is past the release-age window.
+  - '@testing-library/jest-dom@8.0.0'
+  - '@reliantlabs/forge-web-runtime@0.13.19 || 0.14.16 || 0.14.17'
+# Dependency versions forced past what a package pins.
+#   monaco-editor pins dompurify exactly (3.4.15 in 0.57.0); keep its copy on
+#   the same patched release as ours.
+#   cross-spawn below 7.1.0 is vulnerable (GHSA-ghv9-86vm-4v8m); every
+#   dependent's ^7 range accepts the fixed release. Held to 7.x: '>=7.1.0'
+#   would pull 8.x, a new major that needs Node >=22.13.
+overrides:
+  monaco-editor>dompurify: ^3.4.17
+  cross-spawn@<7.1.0: ^7.1.0
+  # Held below the releases that need more than Node 22.12.0, our floor
+  # (package.json engines.node), which engineStrict refuses. Newer ones of
+  # stylelint's cache need hashery 3 or hookified 3 (Node >=22.18), and
+  # eslint-visitor-keys 5 needs >=22.13. All can go once the floor is >=22.18.
+  file-entry-cache@^11: 11.1.5
+  flat-cache@^6: 6.1.23
+  cacheable@^2: 2.5.0
+  '@cacheable/memory@^2': 2.2.0
+  '@cacheable/utils@^2': 2.5.0
+  '@typescript-eslint/visitor-keys>eslint-visitor-keys': ^4.2.1
+# Fixes applied to a dependency until upstream ships them (`pnpm patch`).
+#   @monaco-editor/loader: makeCancelable left a .then(onFulfilled) uncaught,
+#   so a Monaco CDN script that failed to load raised an unhandled rejection
+#   (a DOM Event) on every desktop page load. And its default `paths.vs`, a
+#   jsDelivr URL, is blanked: the app hands the loader its bundled Monaco
+#   (lib/monacoManager.ts) and ships no CDN reference
+#   (lib/__tests__/noCdnRuntime.guard.test.ts). Drop the patch only when an
+#   upstream release fixes makeCancelable AND the guard passes without it.
+patchedDependencies:
+  '@monaco-editor/loader@1.7.0': patches/@monaco-editor__loader@1.7.0.patch

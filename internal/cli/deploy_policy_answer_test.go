@@ -12,7 +12,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
-// policyAnswerCaller answers a promote with a fixed deliveryPolicy.
+// policyAnswerCaller answers a promote with fixed fields beside the promotion.
 type policyAnswerCaller struct{ policy string }
 
 func (c policyAnswerCaller) Call(_ context.Context, proc string, _, out any) error {

@@ -595,6 +595,10 @@ type promotePlan struct {
 	// release's SBOMs and findings (GetCapabilities.vulnerability_features,
 	// hosted_vuln.go). Nil for an env whose ledger is not a control plane.
 	Vulnerabilities *promotePlanVulns `json:"vulnerabilities,omitempty"`
+	// VulnerabilityWarning is what the control plane will refuse later in
+	// this release although it promoted it now: its own sentences, from the
+	// Promote response. The envelope stays ok.
+	VulnerabilityWarning string `json:"vulnerability_warning,omitempty"`
 	// Evals are the env's declared eval suites and their eval:<suite>
 	// gates: shown on every plan, blocking only where the env names them in
 	// delivery_policy.required_gates (planEvalGates). Absent when the env

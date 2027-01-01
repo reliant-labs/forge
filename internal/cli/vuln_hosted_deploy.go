@@ -252,6 +252,24 @@ func (s *hostedStore) promoteRetryingPendingScan(ctx context.Context, env, versi
 	}
 }
 
+// vulnWarningReader is a ledger that knows what its control plane said about a
+// promotion's vulnerabilities; hostedStore satisfies it, a file ledger has no
+// control plane to say anything.
+type vulnWarningReader interface {
+	VulnerabilityWarning(promotionID string) string
+}
+
+// recordedVulnWarning is what the control plane will refuse later in the
+// release this command just promoted, read off the Promote response, for the
+// --json document: Append already printed it.
+func recordedVulnWarning(ledger envLedger, plan promotePlan) string {
+	reader, ok := ledger.Bindings.(vulnWarningReader)
+	if !ok || plan.Recorded == nil {
+		return ""
+	}
+	return reader.VulnerabilityWarning(plan.Recorded.ID)
+}
+
 // notePendingScan remembers that release version was still being scanned
 // when this process stopped waiting for it.
 func (s *hostedStore) notePendingScan(version string, pending []string, waited time.Duration) {

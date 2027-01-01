@@ -62,6 +62,7 @@ import (
 	"sync"
 
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/generator"
 )
 
 // Rule ids contributed by this lane. New rules on the existing finding
@@ -200,10 +201,22 @@ func frontendTypecheckScopeFile(scope *lintScope, dir string) string {
 	return ""
 }
 
+// typecheckTargets is every directory the typecheck lane checks: the frontends,
+// and the shared packages whose tsconfig refuses browser-only globals
+// (generator.PortablePackages). Nothing else typechecks those packages under
+// their own tsconfig: an app that imports one compiles it with the DOM in.
+func typecheckTargets(cfg *config.ProjectConfig) []frontendTarget {
+	targets := frontendTypecheckTargets(cfg)
+	for _, dir := range generator.PortablePackages(".") {
+		targets = append(targets, frontendTarget{name: dir, dir: dir})
+	}
+	return targets
+}
+
 // frontendTypecheckTargetsForRun narrows execution BEFORE Ensure can install
 // dependencies. scopeByFile alone only narrows findings AFTER collection.
 func frontendTypecheckTargetsForRun(rc *lintRunCtx) []frontendTarget {
-	targets := frontendTypecheckTargets(rc.cfg)
+	targets := typecheckTargets(rc.cfg)
 	if rc.scope == nil {
 		return targets
 	}

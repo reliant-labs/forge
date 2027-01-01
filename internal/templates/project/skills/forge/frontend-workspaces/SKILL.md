@@ -23,8 +23,8 @@ Reach for it when:
 
 - You have **two or more frontends** (web + mobile is the canonical
   case).
-- You want **one place** for the generated TS clients, hooks, or
-  cross-frontend utilities.
+- You want **one place** for the generated TS clients, hooks, and the
+  logic every app needs (formatting, events, query behaviour).
 - You're OK adopting **pnpm** as the package manager (pnpm is required
   — it's the only manager that handles `workspace:*` resolution
   cleanly).
@@ -40,8 +40,9 @@ forge detects the layout from it, so there is no `frontend:` block in
 `forge.yaml` to set. To adopt the layout in an existing project, add the root
 `pnpm-workspace.yaml` (`packages: ["packages/*", "frontends/*"]`); the next
 `forge generate` emits `packages/api` and `packages/hooks` without disturbing
-your existing frontend's code. Delete the file to go back to the per-frontend
-layout.
+your existing frontend's code. `packages/core` arrives with the next
+`forge scaffold frontend`, or as below. Delete the file to go back to the
+per-frontend layout.
 
 ## Resulting layout
 
@@ -66,6 +67,15 @@ layout.
           users-hooks_gen.ts
           orders-hooks_gen.ts
           index.ts
+    core/                      # @<project>/core — DOM-free logic every app shares
+      package.json             # one export per module, no barrel
+      portable-globals.d.ts    # the globals shared code may use
+      src/
+        format.ts              # formatters, createStatusVariants()
+        query-key.ts           # bigint-safe query-key hashing
+        query-policy.ts        # retry and mutation-toast policy
+        event-bus.ts           # EventBus<Events>
+        event-hooks.ts         # createEventHooks()
     ui-web/                    # @<project>/ui-web — shared web components
       package.json
       src/
@@ -78,13 +88,13 @@ layout.
   frontends/
     web/                       # Next.js
       package.json             # declares "@<project>/api": "workspace:*"
-                               # plus "@<project>/ui-web": "workspace:*"
+                               # "@<project>/core" and "@<project>/ui-web" too
       tsconfig.json            # paths: "@/components/ui/*" → ui-web
       src/
         lib/connect.ts         # builds Transport, calls setApiTransport()
         ...
     mobile/                    # Expo / React Native
-      package.json             # api+hooks deps; NOT ui-web (web-only)
+      package.json             # api, hooks, core; NOT ui-web (web-only)
       ...
 ```
 
@@ -147,14 +157,20 @@ and names the file otherwise.
 
 ## How the pieces fit together
 
-The `@<project>/hooks` package is intended to be usable from both
-Next.js and React Native. Its `tsconfig.json` omits the `DOM` lib but
-includes `WebWorker` types for shared APIs such as `AbortSignal`. This is
-not a portability guarantee: for example, TypeScript accepts `location`
-and `indexedDB` with those types even though a native runtime may not
-provide them. Keep platform-specific globals and behavior in frontend-owned
-adapters, and verify shared code on each target rather than relying on
-typechecking alone.
+`packages/hooks` and `packages/core` run in Next.js, Vite and React Native.
+Their `tsconfig.json` loads no browser lib (`lib: ["ES2022"]`, `types: []`):
+`portable-globals.d.ts` declares the runtime globals they may use (`fetch`,
+`AbortSignal`, `URL`, timers and a few more). So `window`, `document`,
+`location` or `indexedDB` fails `pnpm run typecheck` and `forge lint`, even
+though every app would bundle it. Keep such code in the app, or pass what it
+needs in as an argument.
+
+- Add a declaration to `portable-globals.d.ts` only for something the browser,
+  React Native and Node all have.
+- `portable-guard.ts` fails the typecheck if a dependency's types bring the DOM
+  back. `forge lint` typechecks the packages whose `tsconfig.json` includes it.
+- A global that exists but behaves differently per runtime still passes. Test
+  shared code on each target.
 
 Because the hooks package can't construct its own fetch-based
 Transport (that's frontend-specific), it exposes a tiny `transport.ts`
@@ -187,6 +203,51 @@ After that, every hook in `@my-app/hooks/generated` resolves its
 Connect client against whichever Transport is registered. The hook
 files themselves don't import from frontend-specific paths, so they
 work identically in every workspace member.
+
+## The `core` package
+
+`packages/core` holds pure functions and factories. Whatever has state is
+created by each app, so two apps never share an instance or a type:
+
+| In `packages/core` | In each app's `src/lib` |
+| ------------------ | ----------------------- |
+| `formatValue` and the other formatters, `createStatusVariants()` | the status registry (`format-utils.ts`) |
+| `EventBus<Events>` | `EventMap`, the `EventBus` subclass and its instance (`events.ts`) |
+| `createEventHooks()` | the React context and the `useEvent` hooks (`use-event.ts`) |
+| query-key hashing, `createQueryPolicy()` | the `QueryClient` and `mutationMeta` (`query-client.ts`) |
+
+Apps keep importing `@/lib/…`: those files are thin facades over core. Each app
+still merges its own events with `declare module "@/lib/events"`.
+
+core imports no library at run time: React, Connect and web-runtime functions
+are passed into its factories, so it cannot add a second copy of one to a
+bundle. Keep it that way, and import by subpath
+(`@<scope>/core/format`); there is no barrel.
+
+### Adding core to an existing workspace project
+
+`forge generate` never writes `packages/core`: a new workspace member that
+`pnpm-lock.yaml` does not record fails `pnpm install --frozen-lockfile`.
+`forge scaffold frontend` adds it (the new app uses it; run `pnpm install`).
+To adopt it in apps you already have:
+
+1. `forge project upgrade` lists the `packages/core` files, and the
+   `packages/hooks` typecheck files if yours predate them, as available. Take
+   them by name, one `--force` per file: every `packages/core` file, and the
+   three hooks files together.
+
+   ```bash
+   forge project upgrade --force packages/core/package.json --force packages/core/tsconfig.json # … each file listed
+   ```
+
+2. Add `"@<scope>/core": "workspace:*"` to each app's `dependencies`.
+3. Run `pnpm install` at the root and commit the lockfile.
+4. Run `forge project upgrade` again: each app's `src/lib` files now compare
+   against the facades. `--force` the ones you never edited, and merge the
+   others by hand.
+
+A `packages/core` of your own under another name is left alone, and new apps
+then keep their own copies under `src/lib`.
 
 ## The `ui-web` package
 
@@ -277,7 +338,7 @@ point of giving every project its own forkable design system.
 ## Adding a new shared package
 
 You can add your own shared packages alongside the forge-generated
-`packages/api/`, `packages/hooks/`, and `packages/ui-web/`. Common
+`packages/api/`, `packages/hooks/`, `packages/core/` and `packages/ui-web/`. Common
 examples:
 
 - `packages/types/` — shared TypeScript types not derived from protos.
@@ -301,8 +362,7 @@ cd frontends/web
 pnpm add @my-app/ui   # resolves to workspace:*
 ```
 
-Forge will never touch your own packages — only `packages/api/` and
-`packages/hooks/` are managed.
+Forge will never touch your own packages.
 
 ## What forge owns vs you
 
@@ -314,7 +374,9 @@ Forge will never touch your own packages — only `packages/api/` and
 | `packages/api/src/gen/` | forge | every run (buf) |
 | `packages/hooks/package.json` | forge (initial), you (after) | only if missing |
 | `packages/hooks/src/use-api-*.ts` | forge (initial), you (after) | only if missing |
+| `packages/hooks/tsconfig.json`, `portable-*` | forge (initial), you (after) | only with a new `tsconfig.json` |
 | `packages/hooks/src/generated/` | forge | every run |
+| `packages/core/` | forge (initial), you (after) | never; `forge scaffold frontend` writes what is missing |
 | `packages/ui-web/package.json` | forge (initial), you (after) | only if missing |
 | `packages/ui-web/tsconfig.json` | forge (initial), you (after) | only if missing |
 | `packages/ui-web/src/components/ui/*.tsx` | forge (initial), you (after) | only if missing |

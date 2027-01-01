@@ -36,10 +36,7 @@ export function createEventHooks<Events extends object, Bus extends EventSource<
   /**
    * Subscribe to an event with automatic cleanup on unmount.
    */
-  function useEvent<K extends keyof Events>(
-    event: K,
-    handler: (payload: Events[K]) => void,
-  ): void {
+  function useEvent<K extends keyof Events>(event: K, handler: (payload: Events[K]) => void): void {
     const bus = useEventBus();
 
     // The ref holds the LATEST handler so the subscription below does not have

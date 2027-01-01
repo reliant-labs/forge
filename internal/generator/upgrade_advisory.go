@@ -398,7 +398,7 @@ func frontendAdvisoryFiles(projectDir string, cfg *config.ProjectConfig) ([]Advi
 		}
 	}
 	if workspaces {
-		out = append(out, coreAdvisoryFiles(projectDir, layout)...)
+		out = append(out, sharedPackageAdvisoryFiles(projectDir, layout, len(cfg.Frontends) > 0)...)
 	}
 	return out, nil
 }

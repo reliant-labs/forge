@@ -1,0 +1,14 @@
+# {{.CorePackage}}
+
+Logic every app in this workspace shares, with no DOM: it runs in a browser,
+in React Native and in Node.
+
+It holds pure functions and factories, never state. An app creates its own
+instances in its `src/lib/` and keeps importing them from `@/lib/…`.
+
+Import a module by its subpath (`{{.CorePackage}}/format`); there is no barrel,
+so an app bundles only what it names. These files are yours to edit.
+
+`typecheck` (run by `forge lint`) fails on `window`, `document`, `location`,
+`indexedDB` and every other browser-only global: `portable-globals.d.ts` is the
+list of what you may use.

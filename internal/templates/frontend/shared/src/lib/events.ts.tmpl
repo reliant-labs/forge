@@ -49,9 +49,6 @@ export class EventBus{{if .CoreModule}}<Events extends object>{{end}} {
  * with its own EventMap in src/lib/events.ts, and keeps its own instance.
  */
 
-// Neither the ES library nor React Native's types promise a console here.
-declare const console: { debug(...data: unknown[]): void };
-
 {{template "eventBus" .}}{{- else -}}
 /**
  * Forge Event Bus — typed pub/sub for imperative cross-cutting actions.

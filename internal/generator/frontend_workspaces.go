@@ -13,6 +13,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/templates"
 )
 
 // Frontend-workspaces emitters.
@@ -441,15 +442,16 @@ func writeHooksPackage(projectDir string, layout FrontendWorkspaceLayout) error 
 		return err
 	}
 
-	// Important: this tsconfig deliberately omits "DOM" from `lib`. The
-	// hooks package is DOM-free — it must be consumable from React
-	// Native (no document/window). If a contributor adds a DOM-only API,
-	// tsc will fail here, which is the intended guardrail. "WebWorker"
-	// supplies AbortSignal (the generated hooks take one per call) and the
-	// other fetch-era globals Hermes has, without document or window.
-	tsconfig := workspaceHooksTSConfig
-	if err := writeIfMissing(filepath.Join(hooksDir, "tsconfig.json"), tsconfig); err != nil {
-		return err
+	// The hooks package is DOM-free: its tsconfig loads no browser lib and
+	// declares, in portable-globals.d.ts, only what a browser, React Native
+	// and Node all have. The three files are one unit, written only with a
+	// tsconfig.json that is new: a project's own tsconfig is not changed, and
+	// would not read the other two (`forge project upgrade` offers all
+	// three).
+	if _, err := os.Stat(filepath.Join(hooksDir, "tsconfig.json")); os.IsNotExist(err) {
+		if err := writePackageFiles(hooksDir, hooksTypecheckFiles()); err != nil {
+			return err
+		}
 	}
 
 	// transport.ts holds the module-level Connect Transport that
@@ -981,7 +983,11 @@ export function connectClient<S extends DescService>(service: S) {
 }
 `
 
-const workspaceHooksTSConfig = `{
+// workspaceHooksWebWorkerTSConfig is the packages/hooks tsconfig forge wrote
+// before the portable-globals typecheck. The codemod that repairs the older
+// one without "WebWorker" still writes this: it must not tighten what a
+// project's hooks may name.
+const workspaceHooksWebWorkerTSConfig = `{
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
@@ -1065,6 +1071,9 @@ export function useApiMutation<TData, TVariables, TError = ConnectClientError>(
 }
 `
 
+// WorkspaceHooksWebWorkerTSConfig is workspaceHooksWebWorkerTSConfig.
+func WorkspaceHooksWebWorkerTSConfig() string { return workspaceHooksWebWorkerTSConfig }
+
 // WorkspaceHooksStarter is the text `forge generate` writes, if missing, for
 // each packages/hooks file that carries scaffold-once source, keyed by its path
 // below packages/hooks.
@@ -1073,6 +1082,16 @@ func WorkspaceHooksStarter() map[string]string {
 		"src/transport.ts":        workspaceHooksTransportTS,
 		"src/use-api-query.ts":    workspaceHooksUseAPIQuery,
 		"src/use-api-mutation.ts": workspaceHooksUseAPIMutation,
-		"tsconfig.json":           workspaceHooksTSConfig,
+		"tsconfig.json":           workspaceHooksTSConfigStarter(),
 	}
+}
+
+// workspaceHooksTSConfigStarter is the packages/hooks tsconfig a new package
+// is born with.
+func workspaceHooksTSConfigStarter() string {
+	body, err := templates.FrontendTemplates().Get("core/hooks/tsconfig.json")
+	if err != nil {
+		return ""
+	}
+	return string(body)
 }

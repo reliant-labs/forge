@@ -80,3 +80,20 @@ func TestFrontendLockLane_IsRegisteredAndGates(t *testing.T) {
 	}
 	t.Fatal("frontend lockfile lane is not registered in lintPipeline()")
 }
+
+// packages/core is a workspace member an app's frozen install reads, so its
+// drift is reported with the frontends'.
+func TestFrontendLockLane_PortablePackageDrift(t *testing.T) {
+	root := lockFixture(t, "^0.9.0")
+	writeLintFile(t, root, "packages/core/package.json", `{"name":"core","devDependencies":{"typescript":"^5.8.0"}}`)
+	writeLintFile(t, root, "packages/core/tsconfig.json", `{"include":["portable-guard.ts"]}`)
+	writeLintFile(t, root, "packages/core/package-lock.json",
+		`{"lockfileVersion":3,"packages":{"":{"name":"core","devDependencies":{"typescript":"^5.0.0"}}}}`)
+	fs, _, err := collectFrontendLockJSON(&lintRunCtx{cwd: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fs) != 1 || fs[0].File != "packages/core/package.json" {
+		t.Errorf("want the drift in packages/core, got %+v", fs)
+	}
+}

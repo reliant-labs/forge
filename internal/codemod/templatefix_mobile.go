@@ -278,7 +278,7 @@ var workspaceHooks = []workspaceHook{
 func workspaceHooksReady() bool {
 	starter := generator.WorkspaceHooksStarter()
 	return strings.Contains(starter["src/transport.ts"], "forwardingTransport") &&
-		strings.Contains(starter["tsconfig.json"], "WebWorker") &&
+		strings.Contains(generator.WorkspaceHooksWebWorkerTSConfig(), "WebWorker") &&
 		strings.Contains(starter["src/use-api-query.ts"], "forge-web-runtime/interceptors")
 }
 
@@ -351,6 +351,17 @@ func rewriteWorkspaceHooks(rel string, src []byte) (out []byte, note, next strin
 		current := []byte(generator.WorkspaceHooksStarter()[hook])
 		if bytes.Equal(src, current) {
 			return nil, "", ""
+		}
+		if hook == "tsconfig.json" {
+			// A config on the portable-globals typecheck already names what
+			// AbortSignal needs.
+			if bytes.Contains(src, []byte(`"portable-globals.d.ts"`)) {
+				return nil, "", ""
+			}
+			current = []byte(generator.WorkspaceHooksWebWorkerTSConfig())
+			if bytes.Equal(src, current) {
+				return nil, "", ""
+			}
 		}
 		if _, ok := h.old.match(src); ok {
 			if hook == "tsconfig.json" {

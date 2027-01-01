@@ -52,16 +52,20 @@ func TestFrontendCore_EveryWorkspaceAppKindConsumesIt(t *testing.T) {
 			t.Errorf("packages/core/package.json lacks %s:\n%s", want, manifest)
 		}
 	}
-	for _, m := range coreModules() {
-		body := mustRead(t, filepath.Join(dir, "packages", "core", filepath.FromSlash(m.rel())))
+	for _, name := range coreModuleNames() {
+		rel := "src/" + name + ".ts"
+		if !strings.Contains(manifest, `"./`+name+`": "./`+rel+`"`) {
+			t.Errorf("packages/core/package.json does not export ./%s", name)
+		}
+		body := mustRead(t, filepath.Join(dir, "packages", "core", filepath.FromSlash(rel)))
 		if strings.Contains(body, "{{") {
-			t.Errorf("packages/core/%s was not rendered:\n%s", m.rel(), body)
+			t.Errorf("packages/core/%s was not rendered:\n%s", rel, body)
 		}
 		// A module may import its siblings and React's types, nothing else:
 		// a value import could bring a second copy of a library into an app.
 		for _, line := range strings.Split(body, "\n") {
 			if strings.HasPrefix(line, "import ") && !strings.HasPrefix(line, "import type ") && !strings.Contains(line, `from "./`) {
-				t.Errorf("packages/core/%s imports a library: %s", m.rel(), line)
+				t.Errorf("packages/core/%s imports a library: %s", rel, line)
 			}
 		}
 	}
@@ -216,5 +220,96 @@ func TestFrontendCore_AdvisoriesFollowTheAppsDependency(t *testing.T) {
 		case r.Behind():
 			t.Errorf("%s reported %s (+%d/-%d)\n%s", path, r.Status, r.Missing, r.Local, r.Diff)
 		}
+	}
+}
+
+// The DOM-free typecheck is three files that only work together, so they are
+// written with a tsconfig.json that is new and never beside a project's own.
+func TestFrontendCore_HooksTypecheckComesWithANewTSConfigOnly(t *testing.T) {
+	for name, own := range map[string]bool{"a new package": false, "a project's own tsconfig": true} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			const mine = `{"compilerOptions":{"lib":["ES2022","DOM"]}}`
+			hooks := filepath.Join(dir, "packages", "hooks")
+			if own {
+				if err := os.MkdirAll(hooks, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(hooks, "tsconfig.json"), []byte(mine), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := WriteFrontendWorkspaceFiles(dir, "demo", true); err != nil {
+				t.Fatal(err)
+			}
+			for _, rel := range []string{"portable-globals.d.ts", "portable-guard.ts"} {
+				_, err := os.Stat(filepath.Join(hooks, rel))
+				if own != os.IsNotExist(err) {
+					t.Errorf("packages/hooks/%s: exists = %v, want %v", rel, err == nil, !own)
+				}
+			}
+			if own {
+				if got := mustRead(t, filepath.Join(hooks, "tsconfig.json")); got != mine {
+					t.Errorf("the project's tsconfig.json was rewritten:\n%s", got)
+				}
+			}
+		})
+	}
+}
+
+// Only a package whose tsconfig includes the guard is typechecked by
+// `forge lint`, so a workspace from before the check gains no new gate.
+func TestPortablePackages(t *testing.T) {
+	dir := t.TempDir()
+	scaffoldCoreWorkspace(t, dir, "web", "")
+	if got, want := strings.Join(PortablePackages(dir), " "), "packages/core packages/hooks"; got != want {
+		t.Errorf("fresh workspace: %q, want %q", got, want)
+	}
+	tsconfig := filepath.Join(dir, "packages", "hooks", "tsconfig.json")
+	if err := os.WriteFile(tsconfig, []byte(WorkspaceHooksWebWorkerTSConfig()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(PortablePackages(dir), " "), "packages/core"; got != want {
+		t.Errorf("with the earlier hooks tsconfig: %q, want %q", got, want)
+	}
+}
+
+// How an existing workspace learns of the shared packages: every file of
+// packages/core it could take and the hooks typecheck it has not got are
+// listed as absent, and none of them is written without being asked for.
+func TestFrontendCore_AdvisoriesOfferThePackagesToAnEarlierWorkspace(t *testing.T) {
+	dir := t.TempDir()
+	scaffoldCoreWorkspace(t, dir, "web", "")
+	if err := os.RemoveAll(filepath.Join(dir, "packages", "core")); err != nil {
+		t.Fatal(err)
+	}
+	hooks := filepath.Join(dir, "packages", "hooks")
+	if err := os.WriteFile(filepath.Join(hooks, "tsconfig.json"), []byte(WorkspaceHooksWebWorkerTSConfig()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"portable-globals.d.ts", "portable-guard.ts"} {
+		if err := os.Remove(filepath.Join(hooks, rel)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := config.ProjectConfig{Name: "demo", ModulePath: "example.com/demo"}
+	base.Frontends = append(base.Frontends, config.FrontendConfig{Name: "web", Type: "nextjs", Output: config.FrontendOutputScaffoldDefault}.WithDir(filepath.Join("frontends", "web")))
+	cfg := base.WithFrontendWorkspaces(true)
+
+	results := inspect(t, dir, &cfg, ForceNone(), false)
+	want := map[string]AdvisoryStatus{"packages/hooks/tsconfig.json": AdvisoryDiverged}
+	for _, f := range coreFiles(NewFrontendWorkspaceLayout("demo")) {
+		want["packages/core/"+f.rel] = AdvisoryAbsent
+	}
+	want["packages/hooks/portable-globals.d.ts"] = AdvisoryAbsent
+	want["packages/hooks/portable-guard.ts"] = AdvisoryAbsent
+	for path, status := range want {
+		r, ok := results[filepath.FromSlash(path)]
+		if !ok || r.Status != status {
+			t.Errorf("%s: status %q (listed %v), want %q", path, r.Status, ok, status)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "packages", "core")); !os.IsNotExist(err) {
+		t.Errorf("the advisory pass wrote packages/core unasked: %v", err)
 	}
 }

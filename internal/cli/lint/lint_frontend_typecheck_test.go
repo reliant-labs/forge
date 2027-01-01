@@ -753,3 +753,28 @@ func TestNodeModulesWalkNeverLeavesTheProjectRoot(t *testing.T) {
 		t.Errorf("walk left the project root and found tsc at %q", got)
 	}
 }
+
+// A workspace package forge set up to refuse browser globals is typechecked
+// like a frontend; one without that tsconfig is left as it was.
+func TestFrontendTypecheck_PortablePackagesAreTargets(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	for name, tsconfig := range map[string]string{
+		"core": `{"include":["portable-guard.ts","src/**/*.ts"]}`,
+		"old":  `{"include":["src/**/*.ts"]}`,
+	} {
+		dir := filepath.Join(root, "packages", name)
+		mustMkdirAll(t, dir)
+		mustWrite(t, filepath.Join(dir, "package.json"), `{"name":"`+name+`"}`)
+		mustWrite(t, filepath.Join(dir, "tsconfig.json"), tsconfig)
+	}
+	writeFrontend(t, root, frontendFixture{name: "web", tsconfig: true, tscExit: 0})
+
+	var dirs []string
+	for _, target := range typecheckTargets(nil) {
+		dirs = append(dirs, target.dir)
+	}
+	if got, want := strings.Join(dirs, " "), "frontends/web packages/core"; got != want {
+		t.Errorf("typecheck targets = %q, want %q", got, want)
+	}
+}

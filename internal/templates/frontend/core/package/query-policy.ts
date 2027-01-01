@@ -28,7 +28,12 @@ export interface QueryPolicyOptions {
 
 const FALLBACK_MESSAGE = "Something went wrong. Please try again.";
 
-export function createQueryPolicy({ Code, ConnectError, normalizeError, onToast }: QueryPolicyOptions) {
+export function createQueryPolicy({
+  Code,
+  ConnectError,
+  normalizeError,
+  onToast,
+}: QueryPolicyOptions) {
   /** Connect codes worth retrying — transient failures only. */
   const retryableCodes = new Set<number>([
     Code.Unavailable,

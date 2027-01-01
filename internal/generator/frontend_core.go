@@ -27,23 +27,54 @@ import (
 // corePackageRel is the package's directory below the project root.
 const corePackageRel = "packages/core"
 
-// coreModule is one module of packages/core. Where an app file can be the
-// module as it stands, both render from the same shared frontend template, so
-// they cannot drift; the factories, which take what the app file imports, live
-// under frontend/core/.
-type coreModule struct {
-	name     string // "format": exported as ./format from src/format.ts
+// seededFile is one file of a shared package forge seeds, rendered from a
+// frontend template. A module of packages/core whose app file can be the
+// module as it stands renders from that same shared template, so the two
+// cannot drift; everything else lives under frontend/core/.
+type seededFile struct {
+	rel      string // below the package directory
 	template string // below the frontend template category
+	data     templates.FrontendTemplateData
 }
 
-func coreModules() []coreModule {
-	return []coreModule{
-		{name: "event-bus", template: "shared/src/lib/events.ts.tmpl"},
-		{name: "event-hooks", template: "core/event-hooks.ts"},
-		{name: "format", template: "shared/src/lib/format-utils.ts.tmpl"},
-		{name: "query-key", template: "shared/src/lib/query-client.ts.tmpl"},
-		{name: "query-policy", template: "core/query-policy.ts"},
+func (f seededFile) render() ([]byte, error) {
+	return templates.FrontendTemplates().Render(f.template, f.data)
+}
+
+// coreModules is what packages/core exports: "./format" is src/format.ts.
+func coreModules() map[string]string {
+	return map[string]string{
+		"event-bus":    "shared/src/lib/events.ts.tmpl",
+		"event-hooks":  "core/package/event-hooks.ts",
+		"format":       "shared/src/lib/format-utils.ts.tmpl",
+		"query-key":    "shared/src/lib/query-client.ts.tmpl",
+		"query-policy": "core/package/query-policy.ts",
 	}
+}
+
+// coreModuleNames is coreModules' keys, sorted.
+func coreModuleNames() []string {
+	names := make([]string, 0, len(coreModules()))
+	for name := range coreModules() {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// coreFiles is everything forge seeds packages/core with.
+func coreFiles(layout FrontendWorkspaceLayout) []seededFile {
+	data := templates.FrontendTemplateData{CorePackage: layout.CorePackage}
+	var files []seededFile
+	for _, rel := range []string{"package.json.tmpl", "tsconfig.json", "portable-globals.d.ts", "portable-guard.ts", "README.md.tmpl"} {
+		files = append(files, seededFile{rel: strings.TrimSuffix(rel, ".tmpl"), template: "core/package/" + rel, data: data})
+	}
+	for _, name := range coreModuleNames() {
+		data := data
+		data.CoreModule = name
+		files = append(files, seededFile{rel: "src/" + name + ".ts", template: coreModules()[name], data: data})
+	}
+	return files
 }
 
 // coreFacadeTemplates are the shared templates whose app render imports from
@@ -53,15 +84,6 @@ var coreFacadeTemplates = map[string]bool{
 	"shared/src/lib/format-utils.ts.tmpl": true,
 	"shared/src/lib/query-client.ts.tmpl": true,
 	"shared/src/lib/use-event.ts.tmpl":    true,
-}
-
-func (m coreModule) rel() string { return "src/" + m.name + ".ts" }
-
-func (m coreModule) render(layout FrontendWorkspaceLayout) ([]byte, error) {
-	return templates.FrontendTemplates().Render(m.template, templates.FrontendTemplateData{
-		CorePackage: layout.CorePackage,
-		CoreModule:  m.name,
-	})
 }
 
 // renderFrontendTreeFile renders one file of a frontend's template tree. The
@@ -79,6 +101,24 @@ func renderFrontendTreeFile(templatePath string, data templates.FrontendTemplate
 	return content, nil
 }
 
+// writePackageFiles writes each file that is missing under dir.
+func writePackageFiles(dir string, files []seededFile) error {
+	for _, f := range files {
+		content, err := f.render()
+		if err != nil {
+			return fmt.Errorf("render %s: %w", f.rel, err)
+		}
+		dest := filepath.Join(dir, filepath.FromSlash(f.rel))
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			return err
+		}
+		if err := writeIfMissing(dest, string(content)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // writeCorePackage writes packages/core, each file only if missing. A project
 // whose layout cannot take it (see corePackageBlocker) is left untouched and
 // told why; the frontend being scaffolded then keeps its own copies under
@@ -88,78 +128,7 @@ func writeCorePackage(projectDir string, layout FrontendWorkspaceLayout) error {
 		fmt.Printf("ℹ️  %s is not used: %s. A new frontend keeps its own copies under src/lib.\n", corePackageRel, reason)
 		return nil
 	}
-	dir := filepath.Join(projectDir, filepath.FromSlash(corePackageRel))
-	if err := os.MkdirAll(filepath.Join(dir, "src"), 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", corePackageRel, err)
-	}
-
-	var exports []string
-	for _, m := range coreModules() {
-		exports = append(exports, fmt.Sprintf("    %q: %q", "./"+m.name, "./"+m.rel()))
-		content, err := m.render(layout)
-		if err != nil {
-			return fmt.Errorf("render %s/%s: %w", corePackageRel, m.rel(), err)
-		}
-		if err := writeIfMissing(filepath.Join(dir, filepath.FromSlash(m.rel())), string(content)); err != nil {
-			return err
-		}
-	}
-
-	pkg := fmt.Sprintf(`{
-  "name": "%s",
-  "version": "0.0.0",
-  "private": true,
-  "type": "module",
-  "prettier": {
-    "printWidth": 100
-  },
-  "exports": {
-%s
-  },
-  "scripts": {
-    "typecheck": "tsc --noEmit"
-  },
-  "devDependencies": {
-    "@types/react": "^19.1.0",
-    "typescript": "^5.8.0"
-  }
-}
-`, layout.CorePackage, strings.Join(exports, ",\n"))
-	if err := writeIfMissing(filepath.Join(dir, "package.json"), pkg); err != nil {
-		return err
-	}
-	if err := writeIfMissing(filepath.Join(dir, "tsconfig.json"), coreTSConfig); err != nil {
-		return err
-	}
-	return writeIfMissing(filepath.Join(dir, "README.md"), coreREADME(layout))
-}
-
-const coreTSConfig = `{
-  "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "lib": ["ES2022"],
-    "types": [],
-    "strict": true,
-    "noEmit": true,
-    "noUncheckedIndexedAccess": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "isolatedModules": true
-  },
-  "include": ["src/**/*.ts"]
-}
-`
-
-func coreREADME(layout FrontendWorkspaceLayout) string {
-	return fmt.Sprintf("# %[1]s\n\n"+
-		"Logic every app in this workspace shares, with no DOM: it runs in a\n"+
-		"browser, in React Native and in Node.\n\n"+
-		"It holds pure functions and factories, never state. An app creates its\n"+
-		"own instances in its `src/lib/` and keeps importing them from `@/lib/…`.\n\n"+
-		"Import a module by its subpath (`%[1]s/format`); there is no barrel, so an\n"+
-		"app bundles only what it names. These files are yours to edit.\n", layout.CorePackage)
+	return writePackageFiles(filepath.Join(projectDir, filepath.FromSlash(corePackageRel)), coreFiles(layout))
 }
 
 // consumableCorePackage is the package a frontend scaffolded now depends on:
@@ -206,13 +175,12 @@ func corePackageBlocker(projectDir string, layout FrontendWorkspaceLayout) strin
 		return fmt.Sprintf("it is named %q, not %q", manifest.Name, layout.CorePackage)
 	}
 	var missing []string
-	for _, m := range coreModules() {
-		if _, ok := manifest.Exports["./"+m.name]; !ok {
-			missing = append(missing, "./"+m.name)
+	for _, name := range coreModuleNames() {
+		if _, ok := manifest.Exports["./"+name]; !ok {
+			missing = append(missing, "./"+name)
 		}
 	}
 	if len(missing) > 0 {
-		sort.Strings(missing)
 		return "its package.json exports no " + strings.Join(missing, ", ")
 	}
 	return ""
@@ -256,21 +224,66 @@ func frontendDependsOn(feDir, name string) bool {
 	return manifest.Dependencies[name] != "" || manifest.DevDependencies[name] != ""
 }
 
-// coreAdvisoryFiles are the upgrade advisory rows for packages/core, so a
-// change to shared logic reaches a project that already has the package. A
-// packages/core that is not forge's (another name) gets none.
-func coreAdvisoryFiles(projectDir string, layout FrontendWorkspaceLayout) []AdvisoryFile {
-	dir := filepath.Join(projectDir, filepath.FromSlash(corePackageRel))
-	if frontendManifestName(filepath.Join(dir, "package.json")) != layout.CorePackage {
-		return nil
-	}
+// sharedPackageAdvisoryFiles are the upgrade advisory rows for the shared
+// packages, which is how an existing workspace project learns of, and adopts,
+// what a newer forge puts in them:
+//
+//   - packages/core: every file, whether the project has the package (as
+//     forge's) or could take it. A packages/core of the project's own, or a
+//     root that does not list it, gets no row.
+//   - packages/hooks: the DOM-free typecheck (tsconfig.json and the two
+//     portable-* files), for a hooks package under the name forge gives it.
+func sharedPackageAdvisoryFiles(projectDir string, layout FrontendWorkspaceLayout, hasFrontends bool) []AdvisoryFile {
 	var rows []AdvisoryFile
-	for _, m := range coreModules() {
-		rows = append(rows, AdvisoryFile{
-			Path:     filepath.Join(filepath.FromSlash(corePackageRel), filepath.FromSlash(m.rel())),
-			Render:   func() ([]byte, error) { return m.render(layout) },
-			Template: templates.FrontendTemplates().SourcePath(m.template),
-		})
+	add := func(pkgRel string, files []seededFile) {
+		for _, f := range files {
+			rows = append(rows, AdvisoryFile{
+				Path:     filepath.Join(filepath.FromSlash(pkgRel), filepath.FromSlash(f.rel)),
+				Render:   f.render,
+				Template: templates.FrontendTemplates().SourcePath(f.template),
+			})
+		}
+	}
+	if hasFrontends && corePackageBlocker(projectDir, layout) == "" {
+		add(corePackageRel, coreFiles(layout))
+	}
+	hooks := filepath.Join(projectDir, "packages", "hooks", "package.json")
+	if frontendManifestName(hooks) == layout.HooksPackage {
+		add("packages/hooks", hooksTypecheckFiles())
 	}
 	return rows
+}
+
+// hooksTypecheckFiles is packages/hooks' DOM-free typecheck: its own
+// tsconfig.json, and the globals and guard packages/core has too.
+func hooksTypecheckFiles() []seededFile {
+	return []seededFile{
+		{rel: "tsconfig.json", template: "core/hooks/tsconfig.json"},
+		{rel: "portable-globals.d.ts", template: "core/package/portable-globals.d.ts"},
+		{rel: "portable-guard.ts", template: "core/package/portable-guard.ts"},
+	}
+}
+
+// PortablePackages lists the packages/<dir> (slash-separated, relative to
+// projectDir) whose typecheck forge set up to refuse browser-only globals:
+// those whose tsconfig.json includes portable-guard.ts. `forge lint`
+// typechecks them; a package from before the check is not on the list.
+func PortablePackages(projectDir string) []string {
+	matches, err := filepath.Glob(filepath.Join(projectDir, "packages", "*", "tsconfig.json"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, path := range matches {
+		dir := filepath.Dir(path)
+		body, err := os.ReadFile(path)
+		if err != nil || !strings.Contains(string(body), `"portable-guard.ts"`) {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, "package.json")); err != nil {
+			continue
+		}
+		out = append(out, "packages/"+filepath.Base(dir))
+	}
+	return out
 }

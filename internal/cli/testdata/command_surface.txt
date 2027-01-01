@@ -168,6 +168,13 @@ forge domain show	cmd	allow-version-skew:bool env:string json:bool project-dir/C
 forge domain unbind	cmd	allow-version-skew:bool env:string project-dir/C:string token:string
 forge domain verify	cmd	allow-version-skew:bool env:string json:bool project-dir/C:string token:string
 forge env	group	allow-version-skew:bool project-dir/C:string
+forge env access	group	allow-version-skew:bool project-dir/C:string
+forge env access list	cmd	all:bool allow-version-skew:bool json:bool project-dir/C:string token:string
+forge env access revoke	cmd	allow-version-skew:bool json:bool project-dir/C:string token:string
+forge env access share	cmd	allow-version-skew:bool for:duration json:bool name:string project-dir/C:string
+forge env access token	group	allow-version-skew:bool project-dir/C:string
+forge env access token create	cmd	allow-version-skew:bool for:string json:bool name:string project-dir/C:string
+forge env access token rotate	cmd	allow-version-skew:bool grace:duration json:bool project-dir/C:string
 forge env build	cmd	allow-passed-migrations:bool allow-unmerged-migrations:bool allow-version-skew:bool base-promotion:string bundle-envs:string config-check:string debug:bool declare-at-build:bool docker:bool gate-json:string json:bool no-build:bool no-generate:bool no-run:bool no-sbom:bool no-vuln-db-pull:bool option/D:stringArray output/o:string parallel:bool plan:bool policy-change-reason:string project-dir/C:string push:bool rebuild:bool release:string run-id:string run-url:string snapshot-bootstrap:bool tag:string target-arch:string target/t:stringArray
 forge env config	cmd	allow-version-skew:bool json:bool project-dir/C:string show-secrets:bool strict:bool workload:string
 forge env delete	cmd	allow-version-skew:bool code-stdin:bool endpoint:string id:string keep-data:bool project-dir/C:string token:string yes:bool

@@ -2765,13 +2765,14 @@ _Enforced · Forge, on any infrastructure_
 
 ### Credentials redacted on the way out
 
-`pkg/redact` strips credential shapes and personal paths from text leaving the process, and `forge report-bug --dry-run` shows exactly what would be sent.
+`pkg/redact` strips known credential formats from error text on spans and logs, and personal paths too from a bug report, whose exact content `forge report-bug --dry-run` shows. Pattern-based: a backstop, not a guarantee.
 
 _Enforced · Forge, on any infrastructure_
 
 **Evidence:**
 
 - library [`pkg/redact`](../pkg/redact)
+- source [`pkg/observe/error_text.go`](../pkg/observe/error_text.go)
 - command `forge report-bug`
 - source [`docs/report-bug.md`](../docs/report-bug.md)
 

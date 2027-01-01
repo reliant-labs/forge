@@ -652,7 +652,7 @@ const ClaimableCanaryHeader = "X-Forge-Claimable-Canary"
 // control plane, even when the pass is set in the ambient environment.
 func claimableCanaryHeader(endpoint string) http.Header {
 	u, err := url.Parse(endpoint)
-	if err != nil || !claimableCanaryOrigin(u) {
+	if err != nil || !reliantCloudOrigin(u) {
 		return nil
 	}
 	token := strings.TrimSpace(os.Getenv(ClaimableCanaryTokenEnv))
@@ -662,7 +662,14 @@ func claimableCanaryHeader(endpoint string) http.Header {
 	return http.Header{ClaimableCanaryHeader: []string{token}}
 }
 
-func claimableCanaryOrigin(u *url.URL) bool {
+// IsReliantCloud reports whether endpoint is DefaultEndpoint's own HTTPS
+// origin, for a header that must reach no other control plane.
+func IsReliantCloud(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	return err == nil && reliantCloudOrigin(u)
+}
+
+func reliantCloudOrigin(u *url.URL) bool {
 	trusted, err := url.Parse(DefaultEndpoint)
 	return err == nil && u.User == nil && u.Scheme == "https" &&
 		strings.EqualFold(u.Hostname(), trusted.Hostname()) &&

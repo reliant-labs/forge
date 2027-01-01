@@ -34,6 +34,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/pkg/dbquery"
 )
 
@@ -76,6 +77,11 @@ type dbQueryActor struct {
 	User        string `json:"user,omitempty"`
 	Host        string `json:"host,omitempty"`
 	KubeContext string `json:"kube_context,omitempty"`
+	// Agent is the coding agent that ran the command (buildinfo.DetectAgent);
+	// the ids are Reliant's chat and thread (buildinfo.ReliantOrigin).
+	Agent         string `json:"agent,omitempty"`
+	AgentChatID   string `json:"agent_chat_id,omitempty"`
+	AgentThreadID string `json:"agent_thread_id,omitempty"`
 }
 
 // newDBQueryAuditID is a record id: random, so two machines' records of one
@@ -96,6 +102,8 @@ func dbQueryAuditPath(projectDir, env string) (string, error) {
 
 func currentDBQueryActor(kubeContext string) dbQueryActor {
 	a := dbQueryActor{KubeContext: kubeContext}
+	a.Agent, _ = buildinfo.DetectAgent(os.Getenv)
+	a.AgentChatID, a.AgentThreadID = buildinfo.ReliantOrigin(os.Getenv)
 	if u, err := user.Current(); err == nil {
 		a.User = u.Username
 	}

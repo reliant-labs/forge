@@ -3656,12 +3656,14 @@ benefits:
     category: security
     title: Credentials redacted on the way out
     claim: >-
-      `pkg/redact` strips credential shapes and personal paths from text leaving
-      the process, and `forge report-bug --dry-run` shows exactly what would be
-      sent.
+      `pkg/redact` strips known credential formats from error text on spans and
+      logs, and personal paths too from a bug report, whose exact content
+      `forge report-bug --dry-run` shows. Pattern-based: a backstop, not a
+      guarantee.
     availability: forge
     evidence:
       - library: pkg/redact
+      - path: pkg/observe/error_text.go
       - command: report-bug
       - path: docs/report-bug.md
 

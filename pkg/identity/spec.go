@@ -83,6 +83,8 @@ const (
 	IdPGoogle IdPType = "google"
 	// IdPGitHub is sign-in with GitHub.
 	IdPGitHub IdPType = "github"
+	// IdPApple is Sign in with Apple.
+	IdPApple IdPType = "apple"
 )
 
 // IdPNamePrefix marks the identity providers this library manages. An IdP
@@ -101,8 +103,15 @@ type IdP struct {
 	ClientID string
 	// ClientSecret is never readable back from Zitadel, so a digest of the
 	// last value applied is kept in the KeyStore to detect a rotation.
+	//
+	// For IdPApple it is the PEM private key (.p8) Apple issued: the issuer
+	// signs its short-lived client secrets with it, so none has to be renewed.
 	ClientSecret string `json:"-"`
 	Scopes       []string
+	// TeamID and KeyID are IdPApple's: the Apple Developer team and the key
+	// ClientSecret holds. Empty for every other type.
+	TeamID string
+	KeyID  string
 	// PassTokens marks the provider's LOGIN_POLICY entry so the app's login
 	// broker hands the provider's tokens from each sign-in to its
 	// server-side hook. It changes nothing at the issuer.
@@ -638,8 +647,11 @@ func (s Spec) Validate() error {
 			bad("identity provider", p.Name, "declared twice")
 		}
 		idps[p.Name] = true
-		if p.Type != IdPGoogle && p.Type != IdPGitHub {
-			bad("identity provider", p.Name, "type %q is not one of google, github", p.Type)
+		if idpProviderType[p.Type] == "" {
+			bad("identity provider", p.Name, "type %q is not one of google, github, apple", p.Type)
+		}
+		if p.Type == IdPApple && (len(p.TeamID) != 10 || len(p.KeyID) != 10) {
+			bad("identity provider", p.Name, "Apple needs its 10-character team id and key id")
 		}
 		if strings.TrimSpace(p.ClientID) == "" || p.ClientSecret == "" {
 			bad("identity provider", p.Name, "a client id and a client secret are required")

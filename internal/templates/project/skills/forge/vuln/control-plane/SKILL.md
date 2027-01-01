@@ -28,6 +28,12 @@ Not done for an anonymous (`--claimable`) deploy, an env whose `vuln_gate` is `o
 or a release whose SBOMs the control plane did not keep (the cut says why).
 Measured server-side: a scan takes p50 5s, p95 33s once it starts.
 
+**A promotion can succeed with a warning**, an anonymous one included: stderr
+prints `warning: Release …`, and `--json` has it as `vulnerability_warning`. These
+are the control plane's own sentences about a known vulnerability, a missing scan
+or a missing SBOM that it will refuse in a later release. Fix it in the next
+release. For an anonymous deploy, tell your user before they claim it.
+
 **Upload.** After a cut, forge uploads each SBOM to the control plane when it
 advertises the `vuln-sbom-upload` capability (or `vuln-findings`, which implies it);
 the machine ledger keeps its own copy whatever the control plane does with it, and

@@ -125,7 +125,7 @@ OTEL_COLLECTOR_IMAGE: str = "ghcr.io/open-telemetry/opentelemetry-collector-rele
 # where RemediationExecutor.image names an image, this one included
 # (`image = forge.ML_REMEDIATOR_IMAGE`), so pinning a new image starts no
 # executor anywhere.
-ML_REMEDIATOR_IMAGE: str = "ghcr.io/reliant-labs/forge-ml-remediator:v1.65.0@sha256:5b8362715d4434566e0e91deb7668dcee134d8b7341f193997be40226938d791"
+ML_REMEDIATOR_IMAGE: str = "ghcr.io/reliant-labs/forge-ml-remediator:v1.71.0@sha256:c53b0ac87cd3d765d45779f86ce0ea7265de9620ac9a877134a26dd2c008a81c"
 
 # The forge query component (cmd/forge-query): forge's own image, built,
 # signed and attested by forge's release
@@ -133,12 +133,12 @@ ML_REMEDIATOR_IMAGE: str = "ghcr.io/reliant-labs/forge-ml-remediator:v1.65.0@sha
 # `ghcr.io/reliant-labs/forge-query:<v>@sha256:<d>`. The release's bump PR
 # writes it (docs/releasing.md, "The forge-query image"). A QueryComponent that
 # names no image runs this one, except beside a control_plane.
-FORGE_QUERY_IMAGE: str = "ghcr.io/reliant-labs/forge-query:v1.65.0@sha256:109b9a4318b3c37eb10d0d0eaf815746ffa9f808d1a84be95da7fa1dc49ee37b"
+FORGE_QUERY_IMAGE: str = "ghcr.io/reliant-labs/forge-query:v1.71.0@sha256:9d2990982e2a77f0cc97b7e3b1232fcfe7b414473baed15e29cb45b98e889a28"
 
 # The restore drill (cmd/forge-dbdrill): forge's own image, published as the
 # one above is (.github/workflows/release-dbdrill-image.yml; docs/releasing.md,
-# "The forge-dbdrill image"). EMPTY until the first release publishes it.
-FORGE_DBDRILL_IMAGE: str = ""
+# "The forge-dbdrill image").
+FORGE_DBDRILL_IMAGE: str = "ghcr.io/reliant-labs/forge-dbdrill:v1.71.0@sha256:cfa5a4a141ac1b8d596a25e74a77829f59884b42d896e2c54eab2ee9dea6c5de"
 
 # The node-local Service the agent DaemonSet is reached through
 # (internalTrafficPolicy: Local), in `Observability.agent.namespace`.

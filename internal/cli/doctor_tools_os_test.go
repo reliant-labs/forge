@@ -77,6 +77,31 @@ func TestOldAirWarnsOnWindows(t *testing.T) {
 	}
 }
 
+// TestOldHelmWarns: helm renders an oci:// chart by default only from 3.8, and
+// helm 3.0 has no --include-crds either, so a render would fail on a helm that
+// doctor had passed.
+func TestOldHelmWarns(t *testing.T) {
+	helm := toolByName(t, defaultToolChecks("linux"), "helm")
+	helm.Required = requiredAlways
+	lookup := func(string) (string, error) { return "/usr/local/bin/helm", nil }
+	for _, tt := range []struct {
+		version string
+		want    doctor.Status
+	}{
+		{"v3.0.3+gac925eb", doctor.StatusWarn},
+		{"v3.1.0", doctor.StatusWarn},
+		{"v3.7.2", doctor.StatusWarn},
+		{"v3.8.0", doctor.StatusPass},
+		{"v4.0.0", doctor.StatusPass},
+	} {
+		banner := func(context.Context, string, []string) (string, error) { return tt.version + "\n", nil }
+		got := runToolChecks(context.Background(), []toolCheck{helm}, nil, t.TempDir(), lookup, banner)
+		if len(got) != 1 || got[0].Status != tt.want {
+			t.Errorf("helm %s: %+v, want %s", tt.version, got, tt.want)
+		}
+	}
+}
+
 func TestAirRequiredOnlyWithAnAirConfig(t *testing.T) {
 	dir := t.TempDir()
 	if requiredForAirConfig(nil, dir) {

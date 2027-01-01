@@ -167,6 +167,7 @@ func generateFrontendPages(cfg *config.ProjectConfig, services []codegen.Service
 		// a page added to a frontend that predates zod 4 is written for the
 		// zod 3 it still has.
 		formDialect, dialectWarnings := frontendFormDialect(filepath.Join(projectDir, feDir))
+		imports := generator.SharedImportsFor(cfg, filepath.Join(projectDir, feDir))
 
 		var pageCount, skipCount int
 		// Entities whose detail/edit pages are still the dynamic `[id]`
@@ -227,7 +228,7 @@ func generateFrontendPages(cfg *config.ProjectConfig, services []codegen.Service
 						continue
 					}
 					relPath := filepath.Join(feDir, k.rel)
-					wrote, err := renderPageScaffoldIfMissing(k.tmpl, entity, projectDir, relPath)
+					wrote, err := renderPageScaffoldIfMissing(k.tmpl, entity, projectDir, relPath, imports)
 					if err != nil {
 						return fmt.Errorf("render %s page for %s: %w", k.kind, entity.EntityName, err)
 					}
@@ -643,7 +644,7 @@ func loadPageTemplate(dir, name string) (*template.Template, error) {
 // Scaffold pages carry no certification marker, which is why the
 // stomp-guard reader *skips* them in the Tier-1 drift scan — they are
 // expected to drift from any prior render, that's the whole point.
-func renderPageScaffoldIfMissing(tmpl *template.Template, data codegen.PageTemplateData, projectDir, relPath string) (bool, error) {
+func renderPageScaffoldIfMissing(tmpl *template.Template, data codegen.PageTemplateData, projectDir, relPath string, imports generator.SharedImports) (bool, error) {
 	fullPath := filepath.Join(projectDir, relPath)
 
 	// Scaffold-once: skip both the file the user already has AND the one
@@ -674,7 +675,7 @@ func renderPageScaffoldIfMissing(tmpl *template.Template, data codegen.PageTempl
 	// can be canonical for every entity — the scaffold has to sort what it
 	// actually emitted. Same contract as the gofmt/goimports pass the Tier-1
 	// writer runs over .go renders.
-	wrote, err := checksums.WriteScaffoldIfMissing(projectDir, relPath, finalizeScaffoldTSX(templates.CanonicalTSImportOrder(buf.Bytes())))
+	wrote, err := checksums.WriteScaffoldIfMissing(projectDir, relPath, finalizeScaffoldTSX(templates.CanonicalTSImportOrder(imports.Repoint(buf.Bytes()))))
 	if wrote && err == nil {
 		// Born in the shape the project's own prettier expects; best-effort,
 		// and only ever on the file forge just created.

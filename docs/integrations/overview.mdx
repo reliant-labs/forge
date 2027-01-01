@@ -1,0 +1,156 @@
+---
+title: "Integrations"
+description: "Connect GitHub, Gmail, Slack, Twilio and any HTTP API so workflows can act on them and react to them"
+---
+
+An **integration** connects Reliant to an outside service. Once connected, a workflow can do two things with it: **act** (create an issue, send an email, post a message) and **listen** (start a run when an issue is opened or an email arrives). Integrations run on Reliant's servers, not on a [machine](/machines/overview), which is what lets them work in [no-machine runs](/automations/no-machine-runs).
+
+| Integration | Acts | Listens for |
+|-------------|------|-------------|
+| [GitHub](/integrations/github) | Issues, pull requests, repositories, code search, Actions | Issues, comments, pull requests, reviews, pushes, workflow runs |
+| [Gmail](/integrations/gmail) | Send, search and read email, list labels | New email in the inbox |
+| [Google Calendar](/integrations/google-calendar) | List calendars, find, create, change and delete events | Nothing yet |
+| [Google Sheets](/integrations/google-sheets) | Create spreadsheets, read, write, append to and clear ranges, add tabs | Nothing yet |
+| [Google Workspace](/integrations/google-workspace) | Agent tools for Drive, Docs, Slides, Tasks and Chat, through one Google connection | Nothing yet |
+| [Slack](/integrations/slack) | Post, reply, edit, react, read history, look up people and channels | Messages, @-mentions of the bot, reactions |
+| [Twilio](/integrations/twilio) | Send SMS, MMS and WhatsApp; read messages and numbers | Incoming messages |
+| [Reliant Cloud](/integrations/reliant-cloud) | Read your forge projects' issues, alerts, traces, releases, coverage and flaky tests | [Platform events](/automations/platform-events): releases, health verdicts, alerts, errors, tests, vulnerabilities |
+| [HTTP](/integrations/http) | Any request to a public URL | Nothing; use a [webhook](/automations/webhooks) |
+
+## Connecting an account
+
+A **connection** is an account you have authorised, such as your GitHub login or a Slack workspace. You make one without leaving what you are doing: the workflow builder has a **Connect** dialog when you add an integration step, and the **Enable** dialog for a workflow with integration triggers asks which connection they should listen through. You can also connect from the [**Connectors**](/integrations/connectors) page, where connections are called accounts: choose **Connect** beside the service, or open the row of one you already have and choose **Add another account**. That is the place to go when a workflow that runs on a schedule fails with an error such as "no slack connection", because nothing in its setup asks for one. Depending on the integration you either sign in through the service's own consent screen (GitHub, Gmail, Google, Google Calendar, Google Sheets, Slack) or paste credentials (Twilio's Account SID and Auth Token, or an API key for the HTTP integration). Reliant checks the connection works before saving it and labels it with the account's name, such as the Slack workspace or Gmail address.
+
+You can keep several connections to one integration, for example two Slack workspaces. A step names the one it wants with `connection:`; leave it out to use your default for that integration. An integration trigger only receives events that arrive through the connection it was enabled with.
+
+## Using an integration in a workflow
+
+An action is a step of type `action`. `uses:` names the integration, the action and a version, and `with:` holds its parameters:
+
+```yaml
+name: comment-on-issue
+entry: [comment]
+inputs:
+  issue_number:
+    type: integer
+    default: 1
+nodes:
+  - id: comment
+    type: action
+    uses: github/issue.comment@1
+    with:
+      owner: acme
+      repo: shopfront
+      issue_number: "{{ inputs.issue_number }}"
+      body: "Thanks for the report. We are looking into it."
+```
+
+A result is available to later steps as `nodes.<id>.<field>`. To start a run from an event, declare an integration trigger. Its `events` are the integration's event names, and `match` narrows by the attributes each integration lists:
+
+```yaml
+triggers:
+  - name: new-issue
+    integration:
+      integration: github
+      events: [issues.opened]
+      match:
+        repository: acme/shopfront
+```
+
+The event's data arrives as `trigger.payload`, with the provider's own payload under `trigger.payload.data`. Treat it as untrusted: it comes from an outside sender. See [Automations](/automations/overview) for filters, inputs and prompts.
+
+## Agents can use them too
+
+Actions are also offered to agents as tools. An agent can look up what exists with `search_integrations` and read an action's or trigger's exact parameters with `get_integration_schema`, which also prints a ready-to-paste `triggers:` entry. Load the workflow tools with `load_tool` (`tag:workflow`) in a chat, or ask the **workflow_builder** preset to do it for you. See [Improve Reliant itself](/guides/self-improvement).
+
+## Errors you can act on
+
+Each integration classifies the service's errors so a workflow can tell a retry from a dead end. Rate limits and server errors are retried; a revoked token tells you to reconnect; a missing permission or a missing repository tells you what to check. In a workflow step, an action that only reads is also tried once more after a `retryable` failure that isn't a rate limit. An action that writes is not.
+
+### When a write is cut off
+
+A step that writes can be cut off after its request went out and before the answer arrived. The write may or may not have gone through. Where sending it twice could post, create or send something twice, Reliant does not send it again by itself. What happens next depends on what cut the step off:
+
+- **The step's own `timeout` passed.** The step fails and the run pauses. The message in the chat says that the request may have gone through. Continuing the run, with **Resume** or with any message, sends the request again, so check with the service first, and stop the run if the write is there. A run nobody is attending, such as a scheduled one, ends instead. When the step belongs to a sub-agent, that agent stops and its parent is told; any message that resumes the agent sends the request again.
+- **The server running the step was lost.** The step ends with `is_error: true` and `error_code: outcome_unknown`, and the run goes on.
+- **The step was started again.** This happens when a run is paused or interrupted to send a message, and when a run goes on after every retry of the step had failed, for example because its server restarted each time. An unattended run goes on by itself after a short wait. If nothing was sent before, or the service had refused it, the step sends now. If the request may already be out, it is not sent a second time. Instead the run pauses, and the message in the chat says that the request may have gone through. Continuing the run sends it again. A run nobody is attending goes on instead, with `is_error: true` and `error_code: outcome_unknown`. In a [parallel loop](/workflows/patterns#parallel-loops) nobody is asked, attended or not, because pausing would cut off the writes of the other iterations. The step ends with `outcome_unknown` there too, also inside a loop or sub-workflow of the iteration, and the iteration goes on. That does not count as a failed iteration under any `on_failure`, so check `nodes.<step>.error_code == 'outcome_unknown'` in the loop body if someone has to look at it. A background agent that an iteration started is not part of the loop: it can go on after the loop has ended, for as long as the run does, and a pause resumes it like any other agent. Where the service had already confirmed the write, the step ends that way in every run. After about four weeks Reliant no longer knows whether a paused step had sent its request, and treats it as if it may have.
+
+A `timeout` shorter than the service needs is therefore not a way to repeat a slow write: it is sent once. If a workflow relied on that, change the step in one of these ways:
+
+- **Give it more time.** Raise the step's `timeout`, or leave it out. `http/request` also has a `timeout` of its own under `with:`, 30 seconds unless you set it. When only that one passes, the step ends with `is_error` and the workflow decides what to do.
+- **Make it safe to repeat.** Use `PUT`, or send an [`Idempotency-Key` header](/integrations/http#requests-that-write) if the service supports one. Reliant then retries the step as before. Use a key that stays the same when the run is continued, not one made from `now()`.
+
+This applies to writes that sending twice would make twice, or that could notify someone twice:
+
+| Service | Not sent again |
+| --- | --- |
+| GitHub | `issue.comment`, `issue.create`, `pr.create`, `pr.review.create`, `pr.review_comment.reply`, `ref.create`, `release.create`, `release.update`, `check_run.create`, `check_run.update`, `workflow.dispatch` |
+| Slack | `message.post`, `message.reply` |
+| Gmail | `message.send`, `draft.create` |
+| Google Calendar | `event.create`, `event.update` |
+| Google Sheets | `spreadsheet.create`, `values.append`, `sheet.add` |
+| Linear | `comment.create` |
+| Twilio | `message.send` |
+| Apollo | `organizations.search`, `people.enrich`, which spend credits |
+| Growth | `agent_run.create` |
+| `http/request`, `attio/request` | `POST` and `PATCH`, unless an `http/request` has an `Idempotency-Key` header |
+
+Every other action is retried as before, because sending it twice leaves the same result: reads, adding or removing a label, updating an issue, a pull request or a comment with new values, [creating a Linear issue](/integrations/linear) and merging a pull request. `http/request` and `attio/request` go by their `method`, so a `POST` that only runs a query counts as a write and is not made again. A `run` step that calls a service with a command of its own is not covered.
+
+To let a person decide, ask before repeating:
+
+```yaml
+nodes:
+  - id: order
+    type: action
+    args:
+      uses: http/request@1
+      with:
+        url: https://api.example.com/orders
+        method: POST
+        body: {item: "{{inputs.item}}"}
+  - id: check
+    type: approval
+    args:
+      title: "The order may or may not have been placed. Look it up at the shop. Place it again?"
+  - id: order_again
+    type: action
+    args:
+      uses: http/request@1
+      with:
+        url: https://api.example.com/orders
+        method: POST
+        body: {item: "{{inputs.item}}"}
+  - id: done
+    type: compute
+    outputs: {placed: "{{ true }}"}
+  - id: failed
+    type: compute
+    outcome: failure
+    outputs: {placed: "{{ false }}"}
+edges:
+  - from: order
+    cases:
+      - to: check
+        condition: nodes.order.error_code == 'outcome_unknown'
+      - to: failed
+        condition: nodes.order.is_error
+    default: done
+  - from: check
+    cases:
+      - to: order_again
+        condition: nodes.check.status == 'approved'
+    default: failed
+  - from: order_again
+    cases:
+      - to: failed
+        condition: nodes.order_again.is_error
+    default: done
+```
+
+## Related topics
+
+- [Connectors](/integrations/connectors): the page where you manage accounts and tools
+- [Automations](/automations/overview)
+- [No-machine runs](/automations/no-machine-runs)
+- [Webhooks](/automations/webhooks)

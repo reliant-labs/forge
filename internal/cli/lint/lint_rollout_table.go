@@ -63,6 +63,11 @@ type rolloutGroup struct {
 	Grace        *rolloutGrace
 	Fix          string
 	Rules        []string
+	// Advisory are those of Rules that never report an error. Grace softens
+	// errors alone, so the end of the window changes nothing for them, and
+	// `forge project upgrade` does not announce it. TestAdvisoryRulesNeverReportAnError
+	// reads what each rule reports from the source and holds this to it.
+	Advisory []string
 	// unreleased is set by resolveRows, never declared: the row says
 	// nextRelease and no release has recorded its rule.
 	unreleased bool
@@ -315,6 +320,7 @@ var newRules = []rolloutGroup{
 		IntroducedIn: nextRelease,
 		Grace:        &rolloutGrace{Reason: "A block that only spells out the defaults was never reported; warn for a release so each project can state a value of its own or drop the block"},
 		Rules:        []string{rulePolicyBlockNotRecorded},
+		Advisory:     []string{rulePolicyBlockNotRecorded},
 	},
 	// (forge.v1.admin_field).row_subject (forge skill load api-admin): a
 	// row list naming a subject no admin action declares, on a field that
@@ -362,7 +368,7 @@ var newRules = []rolloutGroup{
 	// lint.rules raise them.
 	{IntroducedIn: "v1.10.0", Grace: &rolloutGrace{Until: "v1.11.0", Reason: "A project that already declares telemetry may have dashboards naming series nothing collects; warn for a release before telemetry-dashboard-metric-uncollected gates"}, Rules: []string{
 		ruleTelemetryScrapeUnbounded, ruleTelemetryMetricUncollected, ruleTelemetryRateOnGauge, ruleTelemetryHighCardinality,
-	}},
+	}, Advisory: []string{ruleTelemetryScrapeUnbounded, ruleTelemetryRateOnGauge, ruleTelemetryHighCardinality}},
 	{
 		IntroducedIn: "v1.10.0",
 		Grace:        &rolloutGrace{Until: "v1.11.0", Reason: "CI that relied on implicit installs needs time to add an explicit install step"},
@@ -414,6 +420,7 @@ var newRules = []rolloutGroup{
 		IntroducedIn: "v1.14.0",
 		Grace:        &rolloutGrace{Until: "v1.15.0", Reason: "Every existing static site meets the SEO rules for the first time; its missing titles, foreign canonicals and stray noindex warn for a release before they gate"},
 		Rules:        seo.RuleIDs(),
+		Advisory:     seo.AdvisoryRuleIDs(),
 	},
 	{
 		IntroducedIn: "v1.10.0",
@@ -444,7 +451,7 @@ var newRules = []rolloutGroup{
 	// findings are warnings at any pin); the row is what lets lint.rules
 	// raise it, and the window applies only to a project that does. #2778
 	// merged after the v1.11.0 tag, so the rule ships in v1.12.0.
-	{IntroducedIn: "v1.12.0", Grace: &rolloutGrace{Until: "v1.13.0", Reason: "Every --auth-mode none project scaffolded before this release was born with auth_required: true on its CRUD rpcs; warn for a release so each author can publish them or say who calls them before a project that raises the rule sees it gate"}, Rules: []string{ruleAuthRequiredNoSignIn}},
+	{IntroducedIn: "v1.12.0", Grace: &rolloutGrace{Until: "v1.13.0", Reason: "Every --auth-mode none project scaffolded before this release was born with auth_required: true on its CRUD rpcs; warn for a release so each author can publish them or say who calls them before a project that raises the rule sees it gate"}, Rules: []string{ruleAuthRequiredNoSignIn}, Advisory: []string{ruleAuthRequiredNoSignIn}},
 	// forge lint --idempotency: a read whose response carries a secret or a
 	// per-call value never declares NO_SIDE_EFFECTS (lint_idempotency_secret.go).
 	{IntroducedIn: "v1.11.0", Grace: &rolloutGrace{Until: "v1.12.0", Reason: "Reads that return a token, a presigned URL or a one-time link already declare NO_SIDE_EFFECTS in existing protos, some because forge-idempotency-read-undeclared asked them to; warn for a release so each can move to forge:mutation with a reason before the rule gates"}, Rules: []string{ruleIdempotencySecretResponse}},
@@ -457,7 +464,7 @@ var newRules = []rolloutGroup{
 	// advisory. Projects can opt into a gate via lint.rules. It merged (#2979)
 	// after the v1.14.0 tag, while NEXT_VERSION still named v1.14.0, so it
 	// first ships in v1.15.0 and is keyed there.
-	{IntroducedIn: "v1.15.0", Grace: &rolloutGrace{Until: "v1.16.0", Reason: "Existing migrations can add primary keys by building indexes under a table lock; allow time to split the concurrent build from the attachment"}, Rules: []string{migrationlint.RuleBlockingPrimaryKeyBuild}},
+	{IntroducedIn: "v1.15.0", Grace: &rolloutGrace{Until: "v1.16.0", Reason: "Existing migrations can add primary keys by building indexes under a table lock; allow time to split the concurrent build from the attachment"}, Rules: []string{migrationlint.RuleBlockingPrimaryKeyBuild}, Advisory: []string{migrationlint.RuleBlockingPrimaryKeyBuild}},
 	// forge lint: a Kubernetes inventory declaration that steps into a list
 	// it names ships nothing (kubernetes_inventory.go). Validation refuses
 	// it only where lists nest; before that it validated, so the render
@@ -482,7 +489,7 @@ var newRules = []rolloutGroup{
 	// owner (lint_quarantine.go). quarantine-unowned is a warning at any
 	// pin; the row is what lets lint.rules raise it. It merged (#3639) after
 	// the v1.34.0 tag, so it first ships in v1.35.0 and is keyed there.
-	{IntroducedIn: "v1.35.0", Grace: &rolloutGrace{Until: "v1.36.0", Reason: "Quarantine entries were never judged by lint, and many projects hold entries already past their 48h expiry; warn for a release so each owner can delete or fix the test and remove its entry before an overdue entry fails forge lint"}, Rules: []string{ruleQuarantineOverdue, ruleQuarantineUnowned}},
+	{IntroducedIn: "v1.35.0", Grace: &rolloutGrace{Until: "v1.36.0", Reason: "Quarantine entries were never judged by lint, and many projects hold entries already past their 48h expiry; warn for a release so each owner can delete or fix the test and remove its entry before an overdue entry fails forge lint"}, Rules: []string{ruleQuarantineOverdue, ruleQuarantineUnowned}, Advisory: []string{ruleQuarantineUnowned}},
 	// forge lint --runbooks (docs/proposals/runbooks.md §7): runbook pages
 	// judged against the project. The two link rules are info at any pin;
 	// the row is what lets lint.rules raise them. It merged (#3438) after the
@@ -491,6 +498,7 @@ var newRules = []rolloutGroup{
 		IntroducedIn: "v1.33.0",
 		Grace:        &rolloutGrace{Until: "v1.34.0", Reason: "Runbook pages, the legacy docs/runbook.md included, were never checked against the project; warn for a release so each team can fix the stale commands, rpcs, alerts and bindings its pages name before the rules gate"},
 		Rules:        runbookRuleIDs(),
+		Advisory:     []string{ruleRunbookDanglingLink, ruleRunbookOrphan},
 	},
 	// forge lint: an env whose DockerBuild.context is a path `forge env build`
 	// refuses (lint_build_context.go). The rule reports it before a build.
@@ -507,7 +515,7 @@ var newRules = []rolloutGroup{
 	// error, so its end changes nothing here
 	// (TestKilledRunNeedsRepairStaysAWarningAtAnyPin); a release cut refuses a
 	// new rule without one.
-	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "A warning at any pin, before and after the window: some statements have to be as they are; only a project's lint.rules raises it"}, Rules: []string{migrationlint.RuleKilledRunNeedsRepair}},
+	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "A warning at any pin, before and after the window: some statements have to be as they are; only a project's lint.rules raises it"}, Rules: []string{migrationlint.RuleKilledRunNeedsRepair}, Advisory: []string{migrationlint.RuleKilledRunNeedsRepair}},
 }
 
 // rolloutLinkFixture is a grace row linked into a test build of the forge
@@ -536,6 +544,9 @@ func resolveRows(resolve func(kind, id, declared string) (string, bool), groups 
 		}
 		for _, r := range g.Rules {
 			row := rolloutGroup{Fix: g.Fix, Rules: []string{r}}
+			if slices.Contains(g.Advisory, r) {
+				row.Advisory = []string{r}
+			}
 			row.IntroducedIn, row.unreleased = resolve(releasekey.LintRule, r, nextRelease)
 			if g.Grace != nil {
 				row.Grace = &rolloutGrace{Until: releasekey.NextMinor(row.IntroducedIn), Reason: g.Grace.Reason}
@@ -580,7 +591,7 @@ func buildRollouts(groups ...[]rolloutGroup) map[string]ruleRollout {
 				gatesFrom = g.Grace.Until
 			}
 			for _, r := range g.Rules {
-				out[r] = ruleRollout{IntroducedIn: g.IntroducedIn, GatesFrom: gatesFrom, Fix: g.Fix}
+				out[r] = ruleRollout{IntroducedIn: g.IntroducedIn, GatesFrom: gatesFrom, Fix: g.Fix, Advisory: slices.Contains(g.Advisory, r)}
 			}
 		}
 	}

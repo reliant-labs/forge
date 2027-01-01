@@ -308,7 +308,8 @@ func TestSameBytes(t *testing.T) {
 func TestNeverRebuildablePath(t *testing.T) {
 	for p, want := range map[string]bool{
 		".env": true, "secrets/dev.yaml": true, "x/data/": true, "a.db": true,
-		"public/config.js": false, "node_modules/": false,
+		"tmp/repo/.forge/audit/prod.jsonl": true,
+		"public/config.js":                 false, "node_modules/": false,
 	} {
 		if got := neverRebuildablePath(p); got != want {
 			t.Errorf("neverRebuildablePath(%q) = %v, want %v", p, got, want)

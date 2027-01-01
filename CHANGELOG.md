@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.72.0] - 2027-01-01
+
+### Added
+
+- **observe:** error text on spans and logs has known credential formats removed and is cut to 1 KiB ([#4286](https://github.com/reliant-labs/forge/pull/4286))
+  - Agent: error text on spans (the status description and exception.message) is now cut to 1 KiB, where forge set no limit before, and known credential formats in error text on spans and logs read [redacted]. Put detail you need past 1 KiB in a log field of its own. An error issue can get a new signature once, when its log message or the text of an error with no type of its own held such a credential or an unbroken run of 40 or more characters: the old issue stops receiving events, and a new-issue alert or `forge obs check` may report the new one as new for this release. Stored history is not migrated; resolve the old issue.
+- **identity:** Sign in with Apple on a managed identity, with no client secret to renew ([#4285](https://github.com/reliant-labs/forge/pull/4285))
+- **lint:** warn about a new migration that a killed run leaves marked dirty ([#4295](https://github.com/reliant-labs/forge/pull/4295))
+- **migratekit:** record a stopped migration as applied only if it is still stopped (force --applied) ([#4297](https://github.com/reliant-labs/forge/pull/4297))
+- **frontend:** workspace apps share their DOM-free logic from packages/core ([#4304](https://github.com/reliant-labs/forge/pull/4304))
+
+### Changed
+
+- **telemetry:** say what forge sends with its calls to the control plane ([#4296](https://github.com/reliant-labs/forge/pull/4296))
+- **obsdash:** the ClickHouse evaluator tests docker exec is not killed by the evaluators client deadline ([#4298](https://github.com/reliant-labs/forge/pull/4298))
+- **deploy:** the cluster script tests leave no folders in /tmp ([#4300](https://github.com/reliant-labs/forge/pull/4300))
+- **integration:** leave the integration lane's variables for a rerun ([#4302](https://github.com/reliant-labs/forge/pull/4302))
+- **lint:** refuse a new rule without a warning window in the PR that adds it ([#4306](https://github.com/reliant-labs/forge/pull/4306))
+
+### Fixed
+
+- **migratekit:** commit a migration together with its version, so a killed run needs no repair ([#4257](https://github.com/reliant-labs/forge/pull/4257))
+- **frontend:** a workspace Next.js app bundles one copy of React Query ([#4288](https://github.com/reliant-labs/forge/pull/4288))
+- **frontend:** build workspace frontends that have entities ([#4287](https://github.com/reliant-labs/forge/pull/4287))
+- **deploy:** pin the component images of v1.71.0 ([#4293](https://github.com/reliant-labs/forge/pull/4293))
+- **storage:** the worktree clean-up looks inside ignored directories for data ([#4294](https://github.com/reliant-labs/forge/pull/4294))
+- **obsquery:** a metrics panel checks the number of filters like the other panels ([#4299](https://github.com/reliant-labs/forge/pull/4299))
+- **frontend:** a fresh workspace project passes its own tests, CI setup and lockfile lint ([#4303](https://github.com/reliant-labs/forge/pull/4303))
+- **migratekit:** retry a migration postgres cancelled to end a deadlock ([#4305](https://github.com/reliant-labs/forge/pull/4305))
+- **lint:** give killed-run-needs-repair the grace row a release cut asks for ([#4301](https://github.com/reliant-labs/forge/pull/4301))
+- **upgrade:** rules that only ever warn are not announced as starting to gate ([#4308](https://github.com/reliant-labs/forge/pull/4308))
+- **scaffold:** a fresh project passes its own CI ([#4309](https://github.com/reliant-labs/forge/pull/4309))
+- **codemod:** a comment naming GOTOOLCHAIN=auto does not set it ([#4310](https://github.com/reliant-labs/forge/pull/4310))
+
 ## [v1.71.0] - 2027-01-01
 
 ### Added
@@ -11588,7 +11622,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.71.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.72.0...HEAD
+[v1.72.0]: https://github.com/reliant-labs/forge/compare/v1.71.0...v1.72.0
 [v1.71.0]: https://github.com/reliant-labs/forge/compare/v1.70.0...v1.71.0
 [v1.70.0]: https://github.com/reliant-labs/forge/compare/v1.69.0...v1.70.0
 [v1.69.0]: https://github.com/reliant-labs/forge/compare/v1.68.0...v1.69.0

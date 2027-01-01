@@ -137,7 +137,8 @@ func newEnvAccessCmd() *cobra.Command {
 		Short: "Bypass tokens and share links for an environment behind an access gate",
 		Long: `Tokens and links that pass the access gate of a hosted environment
 (forge.Protection in its KCL; load the deploy/protection skill). They work on a
-gate whose modes include bypass_token, on that environment's hosts only.
+gate whose modes include bypass_token, on that environment's hosts only, and
+on all of them: a link starts at one page but is not limited to it.
 
   share        <env> <url>          a link for someone without an account (24h, at most 7 days)
   token create <env> --name "..."   a token for CI, tests or a webhook (90 days)
@@ -162,7 +163,7 @@ func newEnvAccessShareCmd() *cobra.Command {
 	var jsonOut bool
 	cmd := &cobra.Command{
 		Use:          "share <env> <url>",
-		Short:        "Make a link that lets anyone who has it open a gated page for a while",
+		Short:        "Make a link that lets anyone who has it past the access gate for a while",
 		Args:         cobra.ExactArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -194,8 +195,8 @@ func newEnvAccessShareCmd() *cobra.Command {
 			}
 			link := resp.Link.credential()
 			return showAccessSecret(cmd.OutOrStdout(), jsonOut, accessDocument{Schema: accessSchema, Env: env, Credential: link, URL: resp.URL},
-				fmt.Sprintf("%s\n\nAnyone with this link can open the page until %s. It is shown only once.\nEnd it sooner: %s env access revoke %s %s\n",
-					resp.URL, link.ends(), Name(), env, link.ID))
+				fmt.Sprintf("%s\n\nAnyone with this link can open this page and everything else behind the access gate of %s until %s. It is shown only once.\nEnd it sooner: %s env access revoke %s %s\n",
+					resp.URL, env, link.ends(), Name(), env, link.ID))
 		},
 	}
 	obsDurationVar(cmd.Flags(), &lifetime, "for", 0, "How long the link works, e.g. 48h or 3d; at most 7 days (default 24h)")
@@ -353,7 +354,8 @@ func newEnvAccessRevokeCmd() *cobra.Command {
 			if jsonOut {
 				return writeJSONDocument(cmd.OutOrStdout(), accessDocument{Schema: accessSchema, Env: env, Credential: gone})
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Revoked the %s %q (%s) on %s. It no longer opens anything, also in browsers it had already let in.\n",
+			fmt.Fprintf(cmd.OutOrStdout(), "Revoked the %s %q (%s) on %s. Every new request with it is refused, also from browsers it had already let in. "+
+				"What a browser has loaded stays there, and a connection that is already open lasts until it closes.\n",
 				gone.noun(), gone.label(), gone.Prefix, env)
 			return nil
 		},

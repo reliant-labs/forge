@@ -89,6 +89,11 @@ forge env access revoke <env> <id>                            # end one at once
 - A link works for 24 hours by default (`--for`, at most 7 days), a token for 90
   days (at most 365). `--for never` makes a token without an end: it keeps working
   after the person who made it loses their access. `list` marks those `NO END`.
+- A link starts at one page but is not limited to it: like a token, it opens
+  everything behind the env's gate until it ends.
+- `revoke` refuses every new request at once, also from browsers the link had let
+  in. What a browser has loaded stays there, and a connection that is already open
+  (a WebSocket) lasts until it closes.
 - The token or link is printed once, by the command that makes it. Put a token
   straight into the secret store of what uses it, never in KCL, code or a chat. It is
   sent as the `X-Reliant-Protection-Bypass` header.

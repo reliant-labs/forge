@@ -168,6 +168,23 @@ func TestEnvAccess_TheSecretIsPrintedOnceAndNowhereElse(t *testing.T) {
 	}
 }
 
+// What a link opens and what a revocation leaves open are said where they
+// matter.
+func TestEnvAccess_SaysHowFarItReaches(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"share", "staging", "https://shop.example/pricing"}, "everything else behind the access gate of staging"},
+		{[]string{"revoke", "staging", "pbt_1"}, "already open lasts until it closes"},
+	} {
+		out, err := runAccess(t, &fakeAppCaller{replies: accessReplies()}, tc.args...)
+		if err != nil || !strings.Contains(out, tc.want) {
+			t.Errorf("%q: err %v, no %q in:\n%s", tc.args, err, tc.want, out)
+		}
+	}
+}
+
 type brokenWriter struct{}
 
 func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }

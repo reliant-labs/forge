@@ -15,8 +15,8 @@ import (
 // release's standard library has vulnerabilities the project's code calls, so
 // `forge ci vuln-scan` failed a fresh project. The scaffold now adds a
 // `toolchain` line; go.mod is the project's, so this adds it to an existing
-// one, or raises an older one, and never lowers one. go.work gets it too: in workspace mode Go reads the workspace's lines,
-// not the module's.
+// one, or raises an older one, and never lowers one. go.work gets it too: in
+// workspace mode Go reads the workspace's lines, not the module's.
 
 // goToolchainFixMinimum is the Go minor the toolchain line patches. An older
 // `go` line belongs to an older forge, whose upgrade moves the line itself.

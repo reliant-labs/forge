@@ -99,6 +99,8 @@ var defaultWorktreeRebuildable = []string{
 // held no matter what the policy says.
 var worktreeNeverRebuildable = []string{
 	"data", ".env", ".env.*", ".forge/hostinfra", "*.db", "*.sqlite", "secrets",
+	// The local record of each `forge db query`.
+	".forge/audit",
 }
 
 // worktreeToolOnlyDirs are the rebuildable directories dataJudge does not look

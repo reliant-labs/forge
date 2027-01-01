@@ -30,7 +30,7 @@ const RuleKilledRunNeedsRepair = "killed-run-needs-repair"
 
 // KilledRunNeedsRepairRemediation is the fix text for a killed-run-needs-repair
 // finding; the finding's message names the statement.
-const KilledRunNeedsRepairRemediation = "write the migration so that it runs in one transaction: plain SQL in place of a DO block where it can be, no BEGIN or COMMIT of its own. Build or drop an index CONCURRENTLY with IF [NOT] EXISTS, alone in its file: it is then run again. If the statement has to be as it is, give it a migration file of its own, so that nothing else is in doubt with it, and mark the file with a \"-- forge:allow-killed-run-repair: <why>\" comment"
+const KilledRunNeedsRepairRemediation = "write the migration so that it runs in one transaction: no BEGIN, COMMIT or ROLLBACK of its own, in a DO block neither, and no CALL, EXECUTE or exception handler in a DO block. Build or drop an index CONCURRENTLY with IF [NOT] EXISTS, alone in its file: it is then run again. If the statement has to be as it is, give it a migration file of its own, so that nothing else is in doubt with it, and mark the file with a \"-- forge:allow-killed-run-repair: <why>\" comment"
 
 // allowKilledRunPragmaRe matches the in-file opt-out. It takes a reason: the
 // next person to find the schema dirty reads it there. The group is the pragma
@@ -101,7 +101,7 @@ func killedRunCause(w []string) string {
 	index := at(1, "index") && at(2, "concurrently") || at(1, "unique") && at(2, "index") && at(3, "concurrently")
 	switch {
 	case at(0, "do"):
-		return "a DO block can commit inside"
+		return "the DO block ends a transaction, or may hide that it does (CALL, EXECUTE, a handler, a body not in dollar quotes)"
 	case at(0, "call"):
 		return "a procedure can commit inside"
 	case at(0, "begin"), at(0, "start"), at(0, "commit"), at(0, "end"), at(0, "rollback"), at(0, "abort"), at(0, "savepoint"), at(0, "release"):

@@ -746,7 +746,7 @@ benefits:
         lane: --migration-safety
         bug_class: >-
           A new migration that leaves the schema marked dirty when its run is
-          killed (a `DO` block, its own `BEGIN`), so a person has to find out
+          killed (a `COMMIT` in a `DO` block, its own `BEGIN`), so a person has to find out
           whether it was applied (a warning; `lint.rules` makes it gate)
       - id: enum-value-used-before-commit
         lane: --migration-safety

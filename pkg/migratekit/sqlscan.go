@@ -36,6 +36,8 @@ const (
 type sqlTok struct {
 	kind tokKind
 	text string
+	// body is what a dollar-quoted constant holds; only doBlock reads it.
+	body string
 }
 
 func (t sqlTok) isWord(w string) bool { return t.kind == tokWord && t.text == w }
@@ -85,7 +87,7 @@ func splitStatements(src string) [][]sqlTok {
 			i = j
 		case c == '$':
 			if j, ok := dollarQuoteEnd(src, i); ok {
-				cur = append(cur, sqlTok{kind: tokOther})
+				cur = append(cur, sqlTok{kind: tokOther, body: dollarBody(src[i:j])})
 				i = j
 			} else {
 				cur = append(cur, sqlTok{kind: tokPunct, text: "$"})
@@ -177,6 +179,17 @@ func dollarQuoteEnd(src string, i int) (int, bool) {
 	return len(src), true
 }
 
+// dollarBody is what stands between the tags of a dollar-quoted constant, ""
+// for one that never closes.
+func dollarBody(quoted string) string {
+	tag := quoted[:strings.IndexByte(quoted[1:], '$')+2]
+	body, closed := strings.CutSuffix(quoted[len(tag):], tag)
+	if !closed {
+		return ""
+	}
+	return body
+}
+
 // A createIndexTarget is the index a CREATE INDEX CONCURRENTLY statement
 // builds: its name, and the table it is on exactly as written (qualified or
 // not), rendered so that to_regclass resolves it under postgres's own
@@ -196,6 +209,11 @@ type filePlan struct {
 	// commit, or runs outside a transaction block. Anything the scan cannot
 	// place is not atomic: the default is "not proven".
 	atomic bool
+	// whole is true when the file may run in one transaction with its version
+	// (wholefile.go): it is atomic, but for DO blocks that end no transaction
+	// (doBlock). Such a file is not atomic, because without a transaction
+	// block around it nothing but this scan says that it commits nothing.
+	whole bool
 	// creates is the one CREATE INDEX CONCURRENTLY a file consisting of
 	// nothing else builds. It is set only for such a lone statement: with
 	// anything around it the build would run in a different session state
@@ -217,7 +235,8 @@ func (p filePlan) retryable() bool { return p.atomic }
 // deliberately an allowlist: a statement it does not name (BEGIN/COMMIT,
 // CALL and DO, which may COMMIT inside, VACUUM, REINDEX, CLUSTER, ALTER SYSTEM,
 // CREATE DATABASE …) makes the file unproven, so the first lock timeout fails
-// the run and leaves the schema dirty for a human.
+// the run and leaves the schema dirty for a human. doBlock names the DO blocks
+// that are no reason for that.
 var atomicStatements = map[string]bool{
 	"create": true, "alter": true, "drop": true, "insert": true, "update": true,
 	"delete": true, "merge": true, "truncate": true, "comment": true,
@@ -256,9 +275,48 @@ func notAtomic(s []sqlTok) bool {
 	return false
 }
 
+// doBlock returns the statements of a DO block that ends no transaction, and
+// ok=false for any other statement. In a transaction block postgres refuses a
+// COMMIT or ROLLBACK in a DO block, and in a procedure it calls. A file with
+// one therefore keeps running outside a transaction block, and so does a file
+// with a block that may hide one: an EXECUTE or a DO inside it, an exception
+// handler, which can swallow the refusal, a body in quotes, another language.
+func doBlock(s []sqlTok) (body [][]sqlTok, ok bool) {
+	if !s[0].isWord("do") {
+		return nil, false
+	}
+	rest := s[1:]
+	plpgsql := func(t []sqlTok) bool { return len(t) == 2 && t[0].isWord("language") && t[1].isWord("plpgsql") }
+	switch {
+	case len(rest) == 3 && plpgsql(rest[:2]):
+		rest = rest[2:]
+	case len(rest) == 3 && plpgsql(rest[1:]):
+		rest = rest[:1]
+	}
+	if len(rest) != 1 || rest[0].body == "" {
+		return nil, false
+	}
+	body = splitStatements(rest[0].body)
+	for _, stmt := range body {
+		for i, t := range stmt {
+			var next sqlTok
+			if i+1 < len(stmt) {
+				next = stmt[i+1]
+			}
+			if t.isWord("commit") || t.isWord("rollback") || t.isWord("call") || t.isWord("execute") ||
+				t.isWord("exception") && next.isWord("when") ||
+				t.isWord("do") && (next.kind == tokOther || next.isWord("language")) { // not ON CONFLICT DO …
+				return nil, false
+			}
+		}
+	}
+	return body, true
+}
+
 func planFile(body []byte) filePlan {
 	stmts := splitStatements(string(body))
 	p := filePlan{atomic: len(stmts) > 0, index: indexFileOf(stmts)}
+	others := true // every statement but the DO blocks is atomic
 	for _, s := range stmts {
 		first := s[0]
 		concurrently := false
@@ -268,9 +326,13 @@ func planFile(body []byte) filePlan {
 				break
 			}
 		}
+		if _, ok := doBlock(s); ok {
+			p.atomic = false
+			continue
+		}
 		switch {
 		case first.kind != tokWord || !atomicStatements[first.text] || notAtomic(s):
-			p.atomic = false
+			p.atomic, others = false, false
 		case concurrently && createsIndex(s) && len(stmts) == 1:
 			// A lone CREATE INDEX CONCURRENTLY runs outside a transaction
 			// block; a timed-out build leaves only an INVALID index, which
@@ -280,12 +342,13 @@ func planFile(body []byte) filePlan {
 			if t, ok := createIndexOf(s); ok {
 				p.creates = []createIndexTarget{t}
 			} else {
-				p.atomic = false
+				p.atomic, others = false, false
 			}
 		case concurrently:
-			p.atomic = false
+			p.atomic, others = false, false
 		}
 	}
+	p.whole = len(stmts) > 0 && others && len(p.creates) == 0
 	if !p.atomic {
 		p.creates = nil
 	}

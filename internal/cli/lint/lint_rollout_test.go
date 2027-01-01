@@ -512,11 +512,14 @@ func TestRulesThisChangeAddsAreKeyedToNextVersion(t *testing.T) {
 // addedRulesOffNextVersion names each rule a change adds (in the tree, here,
 // but not in the base, carried) whose row says anything but nextRelease, or
 // whose nextRelease a release has already answered: a rule that shipped, was
-// reverted and comes back would gate on the window it had then.
+// reverted and comes back would gate on the window it had then. It also names
+// an added rule whose nextRelease row has no Grace: arrivalFindings refuses
+// every release that would be the first to ship it, so without this the row
+// merges and stops the releases after it (forge#4295, v1.72.0).
 func addedRulesOffNextVersion(groups []rolloutGroup, base string, here, carried map[string]bool) []string {
 	var out []string
 	for _, g := range groups {
-		if g.unreleased {
+		if g.unreleased && g.Grace != nil {
 			continue
 		}
 		var added []string
@@ -525,7 +528,14 @@ func addedRulesOffNextVersion(groups []rolloutGroup, base string, here, carried 
 				added = append(added, rule)
 			}
 		}
-		if len(added) > 0 {
+		switch {
+		case len(added) == 0:
+		case g.unreleased:
+			out = append(out, fmt.Sprintf("%s: this change adds the rule(s) (base %.12s does not carry them), "+
+				"but their nextRelease row grants no warning window, and the release cut refuses such a row: add Grace: &rolloutGrace{Reason: \"...\"}, "+
+				"also for a rule that only ever warns, since grace softens errors alone (a rule that gates on arrival is the owner's call: ask first)",
+				strings.Join(added, ", "), base))
+		default:
 			out = append(out, fmt.Sprintf("%s: this change adds the rule(s) (base %.12s does not carry them), "+
 				"but their row names %s, which may be tagged before this merges: write IntroducedIn: nextRelease, with no Grace.Until (and drop the rule from %s if it is listed there)",
 				strings.Join(added, ", "), base, g.IntroducedIn, releasekey.LedgerFile))
@@ -567,6 +577,16 @@ func TestAddedRulesOffNextVersion(t *testing.T) {
 	}
 	if got := addedRulesOffNextVersion(next("lint-rule seo-title-missing v1.11.0\n"), base, here, carried); len(got) != 1 || !strings.Contains(got[0], "drop the rule from internal/releasekey/released.txt") {
 		t.Errorf("a rule that shipped in v1.11.0, was reverted and comes back: got %q, want one finding naming the ledger", got)
+	}
+	// killed-run-needs-repair (#4295): a nextRelease row with no Grace passed
+	// here, and the cut of v1.72.0 refused it. A rule the base carries already
+	// is not this change's to answer for.
+	noGrace := []rolloutGroup{{IntroducedIn: "v1.13.0", Rules: []string{"seo-title-missing"}, unreleased: true}}
+	if got := addedRulesOffNextVersion(noGrace, base, here, carried); len(got) != 1 || !strings.HasPrefix(got[0], "seo-title-missing: ") || !strings.Contains(got[0], "grants no warning window") {
+		t.Errorf("a new rule keyed nextRelease with no Grace: got %q, want one finding naming it and the missing window", got)
+	}
+	if got := addedRulesOffNextVersion(noGrace, base, here, map[string]bool{"seo-title-missing": true}); len(got) != 0 {
+		t.Errorf("a rule the base carries, with no Grace: got %q, want none", got)
 	}
 	// A rule this tree cannot see as a literal is reported by the caller,
 	// never as an added rule.

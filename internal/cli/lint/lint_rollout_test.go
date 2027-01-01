@@ -16,6 +16,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/linter/migrationlint"
 	"github.com/reliant-labs/forge/internal/releasekey"
 )
 
@@ -936,6 +937,74 @@ func TestPinDecidesWhetherARuleStillWarns(t *testing.T) {
 				t.Errorf("grace note = %+v", got[0].Grace)
 			}
 		})
+	}
+}
+
+// killed-run-needs-repair has a grace row because a release cut refuses a new
+// rule without one, not because it is to gate: the end of the window must not
+// turn its warning into an error. Real findings of the real lane, graded at
+// each pin around the window; only lint.rules raises them.
+func TestKilledRunNeedsRepairStaysAWarningAtAnyPin(t *testing.T) {
+	if testing.Short() {
+		t.Skip("execs git; runs in task test")
+	}
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	migrations := filepath.Join(dir, "db", "migrations")
+	mustMkdirAll(t, migrations)
+	mustWrite(t, filepath.Join(migrations, "20260101000000_a.up.sql"), "CREATE TABLE a (id INT);\n")
+	git("init", "-q", "--initial-branch=main")
+	git("add", "-A")
+	git("commit", "-qm", "main")
+	git("checkout", "-q", "-b", "feature")
+	mustWrite(t, filepath.Join(migrations, "20260102000000_do.up.sql"), "DO $$ BEGIN UPDATE a SET id = 1; END $$;\n")
+
+	const rule = migrationlint.RuleKilledRunNeedsRepair
+	all, laneGates, err := lintMigrationSafetyDir(migrations, migrationlint.DefaultConfig(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []lintJSONFinding
+	for _, f := range all {
+		if f.Rule == rule {
+			found = append(found, f)
+		}
+	}
+	if len(found) != 1 || laneGates {
+		t.Fatalf("want one %s finding and a lane that does not gate, got %+v, gates=%v", rule, all, laneGates)
+	}
+
+	ro := lintRollouts[rule]
+	if ro.GatesFrom == "" {
+		t.Fatalf("%s has no grace row: a release cut refuses it as gating on arrival", rule)
+	}
+	after := nextMinor(ro.GatesFrom)
+	for _, pin := range []struct{ at, from string }{
+		{ro.IntroducedIn, ""}, {ro.GatesFrom, ""}, {ro.GatesFrom, ro.IntroducedIn}, {after, ro.GatesFrom}, {"", ""},
+	} {
+		withPreviousPin(t, pin.from)
+		got, gated := gradeProjectLane(pinnedCfg(pin.at, nil), found, laneGates)
+		if gated || len(got) != 1 || got[0].Severity != lintSevWarning || got[0].Grace != nil {
+			t.Errorf("at %q (from %q): got %+v, gates=%v; want the plain warning", pin.at, pin.from, got, gated)
+		}
+		got, gated = gradeProjectLane(pinnedCfg(pin.at, map[string]string{rule: "error"}), found, laneGates)
+		if !gated || len(got) != 1 || got[0].Severity != lintSevError {
+			t.Errorf("at %q with lint.rules error: got %+v, gates=%v; want an error that gates", pin.at, got, gated)
+		}
+	}
+
+	// The window really is over at these pins: an error of the same rule gates.
+	withPreviousPin(t, ro.IntroducedIn)
+	asError := found[0]
+	asError.Severity = lintSevError
+	if _, gated := gradeProjectLane(pinnedCfg(ro.GatesFrom, nil), []lintJSONFinding{asError}, true); !gated {
+		t.Errorf("an error of %s does not gate at %s: this test grades inside the window", rule, ro.GatesFrom)
 	}
 }
 

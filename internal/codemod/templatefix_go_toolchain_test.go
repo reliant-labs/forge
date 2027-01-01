@@ -47,9 +47,12 @@ func TestTemplateFix_GoToolchain(t *testing.T) {
 
 	t.Run("a Dockerfile that would not switch is named", func(t *testing.T) {
 		t.Parallel()
-		render, err := templates.ProjectTemplates().Render("Dockerfile.tmpl", struct{ Name, Module, ServiceName, ProjectName, GoVersion, DockerBuilderGoVersion, VersionVar, Binary string }{GoVersion: "1.27.3", DockerBuilderGoVersion: "1.27"})
+		render, err := templates.ProjectTemplates().Render("Dockerfile.tmpl", struct {
+			Name, GoVersion, DockerBuilderGoVersion, VersionVar string
+			Binaries                                            []struct{ Dir string }
+		}{Name: "demo", GoVersion: "1.27.3", DockerBuilderGoVersion: "1.27", Binaries: []struct{ Dir string }{{Dir: "demo"}}})
 		if err != nil {
-			render = []byte("FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder\nENV GOTOOLCHAIN=auto\n")
+			t.Fatal(err)
 		}
 		for label, c := range map[string]struct {
 			dockerfile string

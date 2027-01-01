@@ -123,6 +123,9 @@ type ruleRollout struct {
 	IntroducedIn string
 	GatesFrom    string
 	Fix          string
+	// Advisory is a rule that never reports an error (rolloutGroup.Advisory):
+	// it gates nothing at any pin unless lint.rules raises it.
+	Advisory bool
 }
 
 // ruleGrace is the note a softened finding carries, in --json as data and in
@@ -376,7 +379,8 @@ type GatingRule struct {
 // RulesStartingToGate lists, by rule ID, the rules that warn under the pin
 // from and gate under the pin to, for the project cfg describes. A rule the
 // project's lint.rules names (or `*` reaches) is left out: lint.rules, not
-// the pin, decides its severity. Nothing starts gating when either pin says
+// the pin, decides its severity. So is an advisory rule, which warns under
+// both pins. Nothing starts gating when either pin says
 // nothing about the project's place (unpinned, not a version, forge's own
 // tree), because such a pin already gates every rule or does not move.
 func RulesStartingToGate(cfg *config.ProjectConfig, from, to string) []GatingRule {
@@ -411,7 +415,7 @@ func rulesStartingToGate(table map[string]ruleRollout, cfg *config.ProjectConfig
 	}
 	var out []GatingRule
 	for id, ro := range table {
-		if ro.GatesFrom == "" {
+		if ro.GatesFrom == "" || ro.Advisory {
 			continue
 		}
 		if _, exact := rules[id]; exact || (wild && gradable[id]) {

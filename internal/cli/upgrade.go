@@ -46,7 +46,8 @@ could not decide. Rules still in their warn-first grace are listed under
 "Gating soon" (--json: upcoming) with the release they gate from. Rules whose
 grace this pin bump ends (they warned under the old pin and gate under the new
 one) are listed under "Starts gating" (--json: starts_gating), with how many of
-their findings the lint phase now reports as errors. A pseudo-version pin is
+their findings the lint phase now reports as errors. A rule that only ever warns
+is not among them. A pseudo-version pin is
 graded as the release it leads to, so moving from one to its tag ends nothing.
 
 EXIT CODES (the contract a pin bot branches on)

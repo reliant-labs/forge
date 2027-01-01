@@ -9,7 +9,9 @@
 // ── Adding a rule ────────────────────────────────────────────────────────
 //
 // A new rule's row says nextRelease, never a version, and opts in to a warning
-// window with a reason:
+// window with a reason. The release cut refuses a new rule without one, one that
+// only ever warns included, so TestRulesThisChangeAddsAreKeyedToNextVersion
+// refuses it first:
 //
 //	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "Give projects time to fix existing findings"}, Rules: []string{"my-new-rule"}},
 //

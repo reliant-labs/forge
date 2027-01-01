@@ -259,6 +259,9 @@ func isSkippedTemplate(noTmpl string) bool {
 		"air.toml",
 		"air-debug.toml",
 		"next.config.ts",
+		// The test-runner configs render the project's layout into an
+		// otherwise verbatim file; like next.config.ts they are its from birth.
+		"vitest.config.ts",
 		"reliant.md":
 		return true
 	}

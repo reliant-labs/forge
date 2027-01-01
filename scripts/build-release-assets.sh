@@ -27,10 +27,11 @@
 #   FORGE_RELEASE_COMMIT   commit to stamp (default: git rev-parse HEAD)
 #   FORGE_RELEASE_DATE     build date to stamp (default: today, UTC)
 #   FORGE_TELEMETRY_ENDPOINT
-#                          OTLP logs URL forge's anonymous usage events go to
-#                          (internal/cli/telemetry.go). Unset: the platform's
-#                          keyed ingest with the forge-cli native key (below);
-#                          set to "" for a build that sends none
+#                          OTLP logs URL forge's usage events with a random
+#                          install id go to (internal/cli/telemetry.go).
+#                          Unset: the platform's keyed ingest with the forge-cli
+#                          native key (below); set to "" for a build that sends
+#                          none
 set -euo pipefail
 
 usage() {
@@ -75,8 +76,8 @@ export COPYFILE_DISABLE=1
 # Every step propagates its own failure (`|| return`): build_one runs as the left
 # operand of `&&` below, where bash disables `set -e` for the whole function, so
 # without them a failed go build, cp or chmod is ignored whenever tar succeeds.
-# Where a release's forge sends its anonymous Events (forge_cli_first_run,
-# forge_claimable_refused):
+# Where a release's forge sends its usage events with a random install id
+# (forge_cli_first_run, forge_claimable_refused):
 # the platform's keyed ingest with the forge CLI's NATIVE key, declared by
 # control-plane (deploy/kcl/lib/env.k forge_cli_ingest_keys) for the
 # Reliant-owned telemetry org. Publishable, like a browser key: it can only

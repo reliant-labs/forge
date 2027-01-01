@@ -13,8 +13,9 @@ var (
 	Version   = "dev"
 	BuildDate = "unknown"
 	GitCommit = "unknown"
-	// TelemetryEndpoint is where forge's anonymous usage events go; set by
-	// the release build (scripts/build-release-assets.sh). Empty: none sent.
+	// TelemetryEndpoint is where forge's usage events with a random install id
+	// go; set by the release build (scripts/build-release-assets.sh). Empty:
+	// none sent.
 	TelemetryEndpoint = ""
 )
 

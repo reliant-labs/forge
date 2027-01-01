@@ -9,9 +9,9 @@
 // of issue record (control-plane docs/design/forge-cli-reports.md).
 //
 // forge sends NO REPORT unless someone files one. There is no automatic crash
-// or error reporting (forge's anonymous usage events are pkg/observe/cliev's,
-// internal/cli/telemetry.go, and carry no error text). What a report carries
-// is listed in docs/report-bug.md; Payload is all of it.
+// or error reporting (forge's usage events with a random install id are
+// pkg/observe/cliev's, internal/cli/telemetry.go, and carry no error text).
+// What a report carries is listed in docs/report-bug.md; Payload is all of it.
 //
 // The report id is minted here, so it can be printed whatever the ingest
 // answers, and a repeat of a report filed in the last 30 minutes returns the

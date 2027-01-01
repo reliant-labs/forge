@@ -88,6 +88,10 @@ func writeIdentitySocialSetup(out io.Writer, env string, id release.ShapeIdentit
 		case release.IdentitySocialGitHub:
 			fmt.Fprintln(out, "\nGitHub: Settings → Developer settings → OAuth Apps. Set Authorization callback URL to the callback above.")
 			fmt.Fprintln(out, "Sign-in scopes: read:user and user:email for profile and verified email. Repository and organization scopes are not needed for sign-in.")
+		case release.IdentitySocialApple:
+			fmt.Fprintln(out, "\nApple: Certificates, Identifiers & Profiles → Identifiers → Services IDs → your web sign-in Services ID → Sign in with Apple → Configure. Add the callback above to Return URLs and its host to Domains. One Services ID takes several Return URLs, so keep the ones already there.")
+			fmt.Fprintf(out, "Private key: the .p8 file of key %s (team %s), whole, with --from-file. Apple lets you download it once. The issuer signs its own client secrets with it, so there is none to renew.\n", provider.KeyID, provider.TeamID)
+			fmt.Fprintln(out, "Sign-in scopes: name and email. Apple sends the name at a person's first sign-in only, and a private relay address when they choose Hide My Email.")
 		default:
 			fmt.Fprintf(out, "\nProvider %q is unsupported by this setup guide; no configuration instructions are provided for it. Configure it separately.\n", provider.Type)
 			continue

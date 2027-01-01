@@ -40,11 +40,12 @@ const procIdentityCheckSocial = "controlplane.v1.IdentityService/CheckSocialSign
 
 // socialAuthEndpoint is where each provider's authorize URL must point:
 // Zitadel's GitHub provider uses github.com's fixed endpoint, and its Google
-// provider the authorization_endpoint of accounts.google.com's discovery
-// document.
+// and Apple providers the authorization_endpoint of accounts.google.com's and
+// appleid.apple.com's discovery documents.
 var socialAuthEndpoint = map[string]struct{ host, path string }{
 	"github": {"github.com", "/login/oauth/authorize"},
 	"google": {"accounts.google.com", "/o/oauth2/v2/auth"},
+	"apple":  {"appleid.apple.com", "/auth/authorize"},
 }
 
 // identitySocialStartWire is one entry of the procIdentityCheckSocial

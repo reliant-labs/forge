@@ -140,6 +140,7 @@ type fSMTP struct {
 
 type fIdP struct {
 	ID, Name, Type, ClientID, Secret string
+	TeamID, KeyID                    string // apple only
 	Scopes                           []string
 	Options                          map[string]any
 }
@@ -1522,7 +1523,7 @@ func (f *fakeZitadel) emailAPI(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-var fakeProviderType = map[string]string{"google": "PROVIDER_TYPE_GOOGLE", "github": "PROVIDER_TYPE_GITHUB"}
+var fakeProviderType = map[string]string{"google": "PROVIDER_TYPE_GOOGLE", "github": "PROVIDER_TYPE_GITHUB", "apple": "PROVIDER_TYPE_APPLE"}
 
 func (f *fakeZitadel) idp(name string) *fIdP {
 	f.mu.Lock()
@@ -1533,6 +1534,18 @@ func (f *fakeZitadel) idp(name string) *fIdP {
 		}
 	}
 	return nil
+}
+
+// idpSecretOf reads the secret a provider of type typ is sent: Apple's private
+// key is a bytes field, so base64 in JSON.
+func idpSecretOf(typ string, body map[string]any) string {
+	if typ != "apple" {
+		s, _ := body["clientSecret"].(string)
+		return s
+	}
+	s, _ := body["privateKey"].(string)
+	raw, _ := base64.StdEncoding.DecodeString(s)
+	return string(raw)
 }
 
 func (f *fakeZitadel) idpAPI(w http.ResponseWriter, r *http.Request) {
@@ -1553,9 +1566,12 @@ func (f *fakeZitadel) idpAPI(w http.ResponseWriter, r *http.Request) {
 				}
 				opts[k] = v
 			}
+			client := map[string]any{"clientId": i.ClientID, "scopes": i.Scopes}
+			if i.Type == "apple" {
+				client["teamId"], client["keyId"] = i.TeamID, i.KeyID
+			}
 			all = append(all, map[string]any{"id": i.ID, "name": i.Name, "state": "IDP_STATE_ACTIVE",
-				"type": fakeProviderType[i.Type], "config": map[string]any{"options": opts,
-					i.Type: map[string]any{"clientId": i.ClientID, "scopes": i.Scopes}}})
+				"type": fakeProviderType[i.Type], "config": map[string]any{"options": opts, i.Type: client}})
 		}
 		lo, hi := f.pageOf(body, len(all))
 		reply(w, 200, map[string]any{"result": all[lo:hi]})
@@ -1563,7 +1579,9 @@ func (f *fakeZitadel) idpAPI(w http.ResponseWriter, r *http.Request) {
 		i := &fIdP{ID: f.id(), Type: parts[0]}
 		i.Name, _ = body["name"].(string)
 		i.ClientID, _ = body["clientId"].(string)
-		i.Secret, _ = body["clientSecret"].(string)
+		i.Secret = idpSecretOf(i.Type, body)
+		i.TeamID, _ = body["teamId"].(string)
+		i.KeyID, _ = body["keyId"].(string)
 		i.Scopes = strs(body["scopes"])
 		i.Options, _ = body["providerOptions"].(map[string]any)
 		if i.Secret == "" {
@@ -1584,13 +1602,15 @@ func (f *fakeZitadel) idpAPI(w http.ResponseWriter, r *http.Request) {
 			zerr(w, 404, 5, "IDP-2", "not found")
 			return
 		}
-		before := fmt.Sprint(i.Name, i.ClientID, i.Scopes, normalize(i.Options))
+		before := fmt.Sprint(i.Name, i.ClientID, i.TeamID, i.KeyID, i.Scopes, normalize(i.Options))
 		i.Name, _ = body["name"].(string)
 		i.ClientID, _ = body["clientId"].(string)
 		i.Scopes = strs(body["scopes"])
 		i.Options, _ = body["providerOptions"].(map[string]any)
-		changed := fmt.Sprint(i.Name, i.ClientID, i.Scopes, normalize(i.Options)) != before
-		if sec, _ := body["clientSecret"].(string); sec != "" {
+		i.TeamID, _ = body["teamId"].(string)
+		i.KeyID, _ = body["keyId"].(string)
+		changed := fmt.Sprint(i.Name, i.ClientID, i.TeamID, i.KeyID, i.Scopes, normalize(i.Options)) != before
+		if sec := idpSecretOf(i.Type, body); sec != "" {
 			i.Secret, changed = sec, true // a re-applied secret is still a write
 		}
 		if changed {

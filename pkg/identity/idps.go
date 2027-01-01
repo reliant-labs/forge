@@ -2,8 +2,11 @@ package identity
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/http"
@@ -26,17 +29,24 @@ type providerObj struct {
 		Options map[string]any `json:"options"`
 		Google  *idpClient     `json:"google"`
 		GitHub  *idpClient     `json:"github"`
+		Apple   *idpClient     `json:"apple"`
 	} `json:"config"`
 }
 
 type idpClient struct {
 	ClientID string   `json:"clientId"`
 	Scopes   []string `json:"scopes"`
+	// TeamID and KeyID are reported for Apple only.
+	TeamID string `json:"teamId"`
+	KeyID  string `json:"keyId"`
 }
 
 func (o providerObj) client() *idpClient {
-	if o.Config.Google != nil {
+	switch {
+	case o.Config.Google != nil:
 		return o.Config.Google
+	case o.Config.Apple != nil:
+		return o.Config.Apple
 	}
 	return o.Config.GitHub
 }
@@ -45,6 +55,7 @@ func (o providerObj) client() *idpClient {
 var idpProviderType = map[IdPType]string{
 	IdPGoogle: "PROVIDER_TYPE_GOOGLE",
 	IdPGitHub: "PROVIDER_TYPE_GITHUB",
+	IdPApple:  "PROVIDER_TYPE_APPLE",
 }
 
 // idpOptions are the provider options every managed IdP carries. Creation,
@@ -137,6 +148,11 @@ func (p *run) ensureIdPs(ctx context.Context) error {
 }
 
 func (p *run) ensureIdP(ctx context.Context, want IdP, byName map[string]providerObj) (string, error) {
+	if want.Type == IdPApple {
+		if err := checkApplePrivateKey(want.ClientSecret); err != nil {
+			return "", err
+		}
+	}
 	digest := idpSecretDigest(want)
 	stored, err := p.o.Keys.Load(ctx, IdPSecretDigestEntry(want.Name))
 	if err != nil {
@@ -146,6 +162,9 @@ func (p *run) ensureIdP(ctx context.Context, want IdP, byName map[string]provide
 	body := map[string]any{
 		"name": want.Name, "clientId": want.ClientID, "scopes": scopes, "providerOptions": idpOptions,
 	}
+	if want.Type == IdPApple {
+		body["teamId"], body["keyId"] = want.TeamID, want.KeyID
+	}
 	base := "/admin/v1/idps/" + string(want.Type)
 
 	cur, ok := byName[want.Name]
@@ -154,7 +173,7 @@ func (p *run) ensureIdP(ctx context.Context, want IdP, byName map[string]provide
 		if p.dry() {
 			return "", nil
 		}
-		body["clientSecret"] = want.ClientSecret
+		setIdPSecret(body, want, true)
 		var out struct {
 			ID string `json:"id"`
 		}
@@ -169,7 +188,7 @@ func (p *run) ensureIdP(ctx context.Context, want IdP, byName map[string]provide
 
 	var drift []string
 	have := cur.client()
-	if have == nil || have.ClientID != want.ClientID || !sameSet(have.Scopes, want.Scopes) || !idpOptionsMatch(cur.Config.Options) {
+	if have == nil || have.ClientID != want.ClientID || have.TeamID != want.TeamID || have.KeyID != want.KeyID || !sameSet(have.Scopes, want.Scopes) || !idpOptionsMatch(cur.Config.Options) {
 		drift = append(drift, "settings")
 	}
 	secretChanged := string(stored) != digest
@@ -183,11 +202,7 @@ func (p *run) ensureIdP(ctx context.Context, want IdP, byName map[string]provide
 	if p.dry() {
 		return cur.ID, nil
 	}
-	// An empty client secret leaves the stored one unchanged.
-	body["clientSecret"] = ""
-	if secretChanged {
-		body["clientSecret"] = want.ClientSecret
-	}
+	setIdPSecret(body, want, secretChanged)
 	if err := p.c.call(ctx, http.MethodPut, base+"/"+url.PathEscape(cur.ID), body, nil, idem); err != nil && !isNoChange(err) {
 		return cur.ID, err
 	}
@@ -195,6 +210,39 @@ func (p *run) ensureIdP(ctx context.Context, want IdP, byName map[string]provide
 		return cur.ID, p.keepIdPDigest(ctx, want, digest)
 	}
 	return cur.ID, nil
+}
+
+// setIdPSecret puts want's secret in a create or update body, or, when send is
+// false, the empty value that leaves the stored one unchanged. Apple's is its
+// private key, a bytes field, which JSON carries as base64.
+func setIdPSecret(body map[string]any, want IdP, send bool) {
+	secret := ""
+	if send {
+		secret = want.ClientSecret
+	}
+	if want.Type == IdPApple {
+		body["privateKey"] = []byte(secret)
+		return
+	}
+	body["clientSecret"] = secret
+}
+
+// checkApplePrivateKey refuses a key Zitadel would store and then fail every
+// sign-in with: it parses the key only when a sign-in starts. The error never
+// quotes the value.
+func checkApplePrivateKey(key string) error {
+	block, _ := pem.Decode([]byte(key))
+	if block == nil {
+		return errors.New("the private key is not PEM: store the whole .p8 file Apple gave you, its BEGIN and END lines included")
+	}
+	k, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return errors.New("the private key is not a PKCS #8 key: store the .p8 file Apple gave you, unchanged")
+	}
+	if _, ok := k.(*ecdsa.PrivateKey); !ok {
+		return errors.New("the private key is not an elliptic-curve key, so it is not a Sign in with Apple key")
+	}
+	return nil
 }
 
 func (p *run) keepIdPDigest(ctx context.Context, want IdP, digest string) error {

@@ -101,8 +101,8 @@ func SurvivesKill(body []byte) bool {
 }
 
 // runWhole runs the migration in flight in one transaction with its version,
-// again when its lock times out. The schema is clean at g.prev until the
-// commit.
+// again when its lock times out or postgres cancels it to end a deadlock. The
+// schema is clean at g.prev until the commit.
 func (g *lockGuard) runWhole(body []byte) error {
 	ctx := context.Background()
 	name := g.migrationName()
@@ -126,9 +126,9 @@ func (g *lockGuard) runWhole(body []byte) error {
 			return errors.Join(err, fmt.Errorf("roll back migration %s: %w", name, rerr))
 		}
 		switch {
-		case isLockTimeout(err):
+		case isLockTimeout(err) || isDeadlock(err):
 			if attempt >= g.limits.LockAttempts {
-				return &LockTimeoutError{Version: uint(g.version), Name: name, Attempts: attempt, Timeout: g.lock, Err: lockTimeoutCause(err)}
+				return &LockTimeoutError{Version: uint(g.version), Name: name, Attempts: attempt, Timeout: g.lock, Err: postgresError(err)}
 			}
 			backoff = g.waitToRetry(name, attempt, g.limits.LockAttempts, backoff, err)
 		case isStatementTimeout(err):

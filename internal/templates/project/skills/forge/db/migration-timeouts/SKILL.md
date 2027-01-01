@@ -56,6 +56,9 @@ the one before it.
   reads the version. If it cannot, it fails with a
   `*migratekit.CommitUnknownError`; run it again, there is nothing to repair.
 - A file that fails with an error of its own is rolled back and marked dirty.
+- A file postgres cancels to end a deadlock (`40P01`) is rolled back and retried like
+  one whose lock timed out, with the same attempts. It is less likely when a file locks
+  one table and takes its strongest lock first.
 - A file with a statement postgres refuses in a transaction block (`SET
   TRANSACTION`, for one), or that names `schema_migrations`, runs without this,
   so a kill in it leaves the schema dirty. The first case is logged as a warning.

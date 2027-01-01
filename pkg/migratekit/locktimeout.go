@@ -186,9 +186,10 @@ func timeoutSetting(d time.Duration) string {
 }
 
 // LockTimeoutError is a migration that could not get its lock in any of its
-// attempts. Nothing of the migration was applied (but see Drop and
-// PartlyApplied), and the schema is at the version before it, clean, so
-// running again simply tries the migration again.
+// attempts: the wait timed out, or postgres cancelled the migration to end a
+// deadlock (Err says which, for the last one). Nothing of the migration was
+// applied (but see Drop and PartlyApplied), and the schema is at the version
+// before it, clean, so running again simply tries the migration again.
 type LockTimeoutError struct {
 	Version uint
 	Name    string
@@ -214,8 +215,8 @@ type LockTimeoutError struct {
 	// one waits for the same sessions the build did). They do no harm beyond
 	// their write cost, and the next run drops them before it builds again.
 	Leftover []string
-	// Err is the last timeout, as postgres reported it. It is the bare
-	// postgres error, never a golang-migrate database.Error: the driver
+	// Err is the last timeout or deadlock, as postgres reported it. It is the
+	// bare postgres error, never a golang-migrate database.Error: the driver
 	// wrapper above this one would rewrap that and lose this type.
 	Err error
 }
@@ -225,6 +226,11 @@ func (e *LockTimeoutError) Error() string {
 	if e.Grants {
 		fmt.Fprintf(&b, "the %s could not get their lock in %d attempt(s) of %s each: another session holds a conflicting lock on a table or schema they change. The migrations of this run are committed and the grants are unchanged (the script is one statement, so it is atomic); running again applies them. Find the blocker with `SELECT pid, state, xact_start, query FROM pg_stat_activity WHERE state <> 'idle' ORDER BY xact_start`: %v",
 			e.Name, e.Attempts, e.Timeout, e.Err)
+		return b.String()
+	}
+	if isDeadlock(e.Err) {
+		fmt.Fprintf(&b, "migration %s could not get its locks in %d attempt(s), and postgres cancelled the last one to end a deadlock: another session held a lock this migration needed and waited for one it held. Nothing was applied and the schema is unchanged, so running again retries it. This is less likely when a migration file locks one table and takes its strongest lock first: %v",
+			e.Name, e.Attempts, e.Err)
 		return b.String()
 	}
 	fmt.Fprintf(&b, "migration %s could not get its lock in %d attempt(s) of %s each: another session holds a conflicting lock — an open transaction or a long query on a table it changes",
@@ -253,6 +259,13 @@ func (e *LockTimeoutError) Unwrap() error { return e.Err }
 // for a lock (SQLSTATE 55P03, lock_not_available).
 func isLockTimeout(err error) bool {
 	return lockTimeoutCause(err) != nil
+}
+
+// isDeadlock reports whether err is postgres cancelling a statement to end a
+// deadlock (40P01, deadlock_detected). Its transaction is rolled back whole.
+func isDeadlock(err error) bool {
+	pg := postgresError(err)
+	return pg != nil && pg.Code == "40P01"
 }
 
 // lockTimeoutCause is the *pgconn.PgError behind a lock timeout, or nil.
@@ -586,11 +599,15 @@ func (g *lockGuard) migrationName() string {
 	return fmt.Sprintf("%d", g.version)
 }
 
-// waitToRetry logs that an attempt's lock timed out, waits backoff, and
+// waitToRetry logs that an attempt did not get its locks, waits backoff, and
 // returns the next one.
 func (g *lockGuard) waitToRetry(name string, attempt, attempts int, backoff time.Duration, cause error) time.Duration {
 	wait := jitter(backoff)
-	g.log.Warn("migration lock wait timed out; retrying",
+	msg := "migration lock wait timed out; retrying"
+	if isDeadlock(cause) {
+		msg = "migration cancelled by postgres to end a deadlock; retrying"
+	}
+	g.log.Warn(msg,
 		"migration", name, "attempt", attempt, "attempts", attempts,
 		"lock_timeout", timeoutSetting(g.lock), "retry_in", wait.String(), "error", cause.Error())
 	g.sleep(wait)

@@ -2,12 +2,17 @@ package crud
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect/pgdialect"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	"github.com/reliant-labs/forge/pkg/observe"
 )
 
 // An ORM call's span is a child of the caller's, and a call with no caller
@@ -58,5 +63,19 @@ func TestRepoSpanOpensOnlyUnderACallerSpan(t *testing.T) {
 			names = append(names, s.Name())
 		}
 		t.Errorf("no orm.CreateplainRow span under the caller's span; spans: %q", names)
+	}
+}
+
+// The exporter observe.Setup installs removes a credential from the error an
+// ORM span records.
+func TestRepoSpanExportsNoPlantedCredential(t *testing.T) {
+	const secret = "not-a-real-" + "password"
+	exp := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(observe.NewRedactSpanExporter(exp)))
+	_, span := tp.Tracer("t").Start(context.Background(), "orm.GetOrder")
+	recordErr(span, errors.New("dial postgres://app:"+secret+"@db:5432/orders: connection refused"))
+	span.End()
+	if got := fmt.Sprintf("%+v", exp.GetSpans()); strings.Contains(got, secret) || !strings.Contains(got, "@db:5432/orders") {
+		t.Errorf("exported span: %s", got)
 	}
 }

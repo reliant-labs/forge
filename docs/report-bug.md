@@ -84,7 +84,7 @@ The response is empty: the endpoint returns nothing about any report.
   (`postgres://user:pass@`), `key=value` pairs whose key names a credential
   (`password`, `token`, `secret`, `api_key`, `authorization`, ...), bearer and basic
   schemes, JWTs, the key prefixes of common providers (Anthropic, OpenAI, Stripe,
-  GitHub, GitLab, Slack, Google, AWS) and long opaque runs of 40+ characters.
+  GitHub, GitLab, Slack, Google, AWS, npm, Hugging Face, SendGrid) and long opaque runs of 40+ characters.
 - **Your home directory.** `/home/<you>`, `/Users/<you>` and `C:\Users\<you>` become
   `~`.
 - **report-bug's own text, twice.** In the command line the values of `--title`,

@@ -4,14 +4,20 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/reliant-labs/forge/pkg/observe"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -166,3 +172,21 @@ func TestNewRefusesBadTables(t *testing.T) {
 type nopHandler struct{}
 
 func (nopHandler) ServeHTTP(http.ResponseWriter, *http.Request) {}
+
+// The exporter observe.Setup installs removes a credential from the error a
+// request's span records.
+func TestRequestSpanExportsNoPlantedCredential(t *testing.T) {
+	const secret = "not-a-real-" + "password"
+	exp := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(observe.NewRedactSpanExporter(exp)))
+	h := &Handler{tracer: tp.Tracer("t")}
+	failure := errors.New("dial postgres://app:" + secret + "@db:5432/orders: connection refused")
+	next := func(context.Context, string, mcp.Request) (mcp.Result, error) { return nil, failure }
+	_, err := h.traceMiddleware(next)(t.Context(), "tools/call", &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "get_order"}})
+	if !errors.Is(err, failure) {
+		t.Fatalf("err = %v, want the handler's own", err)
+	}
+	if got := fmt.Sprintf("%+v", exp.GetSpans()); strings.Contains(got, secret) || !strings.Contains(got, "@db:5432/orders") {
+		t.Errorf("exported span: %s", got)
+	}
+}

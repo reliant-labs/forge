@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.69.0] - 2027-01-01
+
+### Added
+
+- **config:** accept observability.forensics_requests ([#4261](https://github.com/reliant-labs/forge/pull/4261))
+
+### Fixed
+
+- **deploy:** a CRD that a chart ships as a template is applied once ([#4267](https://github.com/reliant-labs/forge/pull/4267))
+
 ## [v1.68.0] - 2027-01-01
 
 ### Added
@@ -11550,7 +11560,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.68.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.69.0...HEAD
+[v1.69.0]: https://github.com/reliant-labs/forge/compare/v1.68.0...v1.69.0
 [v1.68.0]: https://github.com/reliant-labs/forge/compare/v1.67.0...v1.68.0
 [v1.67.0]: https://github.com/reliant-labs/forge/compare/v1.66.0...v1.67.0
 [v1.66.0]: https://github.com/reliant-labs/forge/compare/v1.65.0...v1.66.0

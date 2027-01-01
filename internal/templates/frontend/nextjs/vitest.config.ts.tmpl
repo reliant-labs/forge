@@ -45,11 +45,30 @@ const readRuntimePeers = (): string[] => {
 };
 
 const webRuntimePeers: string[] = readRuntimePeers();
+{{- if .Workspaces}}
+
+// packages/* is tested as part of this app, but pnpm links each shared package
+// against its own copies of its dependencies. Those differ from this app's as
+// soon as another member needs a different React (an Expo app pins one
+// exactly), and a test then renders with two Reacts: "Cannot read properties of
+// null (reading 'useContext')". So whatever this app declares is resolved from
+// this app, whichever package imports it.
+const appDependencies: string[] = Object.keys(
+  JSON.parse(fs.readFileSync(join(__dirname, "package.json"), "utf8")).dependencies ?? {},
+);
+{{- end}}
 
 export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
+{{- if .Workspaces}}
+      // The shared UI library lives in packages/ui-web. tsconfig.json points
+      // `@/components/ui/*` at it, and Vitest does not read tsconfig paths, so
+      // the same redirect is repeated here. It comes before "@", which would
+      // otherwise claim the import.
+      "@/components/ui": resolve(__dirname, "../../packages/ui-web/src/components/ui"),
+{{- end}}
       "@": resolve(__dirname, "src"),
     },
     // Resolve every runtime peer from this project root, whatever the
@@ -57,7 +76,7 @@ export default defineConfig({
     // no-op there and a fix only where the dev bridge is live. react-dom is
     // added explicitly: it is not a declared peer (the runtime never imports
     // it) but it must not be split from React.
-    dedupe: [...webRuntimePeers, "react-dom"],
+    dedupe: [...webRuntimePeers, "react-dom"{{if .Workspaces}}, ...appDependencies{{end}}],
   },
   test: {
     environment: "jsdom",

@@ -523,6 +523,28 @@ type FrontendCIConfig struct {
 	// PackageManager owns the frontend's install: "pnpm", "npm" or "yarn".
 	// Empty means pnpm, the manager a scaffolded frontend pins.
 	PackageManager string
+	// InstallRoot is set only for a member of a pnpm workspace: the
+	// project-relative directory ("." for the project root) that holds the
+	// one lockfile and that an install runs in. Empty means Path.
+	InstallRoot string
+}
+
+// InstallDir is the project-relative directory the frontend's install runs in
+// and its lockfile lives in.
+func (f FrontendCIConfig) InstallDir() string {
+	if f.InstallRoot != "" {
+		return f.InstallRoot
+	}
+	return f.Path
+}
+
+// LockPath is the project-relative lockfile that governs the frontend, as a
+// workflow names it (a cache key).
+func (f FrontendCIConfig) LockPath() string {
+	if f.InstallRoot == "" {
+		return f.Path + "/" + f.Lockfile()
+	}
+	return path.Join(f.InstallRoot, f.Lockfile())
 }
 
 // PM is the frontend's package manager, defaulting to pnpm.
@@ -618,6 +640,20 @@ func FrontendsSharingDir(fes []FrontendCIConfig) map[string]string {
 // keys — range over.
 func (d CIWorkflowData) FrontendDirs() []FrontendCIConfig {
 	return UniqueFrontendDirs(d.Frontends)
+}
+
+// FrontendInstalls is one entry per install: FrontendDirs, with the members of
+// a workspace collapsed into the one install that serves them all.
+func (d CIWorkflowData) FrontendInstalls() []FrontendCIConfig {
+	seen := map[string]bool{}
+	var out []FrontendCIConfig
+	for _, fe := range d.FrontendDirs() {
+		if dir := fe.InstallDir(); !seen[dir] {
+			seen[dir] = true
+			out = append(out, fe)
+		}
+	}
+	return out
 }
 
 // DeployEnv represents a single deploy environment (e.g. staging, prod).

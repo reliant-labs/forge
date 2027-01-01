@@ -98,7 +98,7 @@ func TestReactNativeTransportTestShipsAndNeedsNoNewDependency(t *testing.T) {
 			t.Errorf("composed react-native tree is missing %s", rel)
 		}
 	}
-	jestCfg, err := FrontendTemplates().Render("react-native/jest.config.cjs", data)
+	jestCfg, err := FrontendTemplates().Render("react-native/jest.config.cjs.tmpl", data)
 	if err != nil {
 		t.Fatal(err)
 	}

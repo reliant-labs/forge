@@ -180,7 +180,7 @@ func TestEveryBrowserKindRunsTheSharedDOMTests(t *testing.T) {
 	// The file vitest resolves its config from, per kind. Next.js carries a
 	// dedicated vitest.config.ts; a Vite SPA has vitest read vite.config.ts.
 	for kind, configRel := range map[string]string{
-		"nextjs":   filepath.Join("nextjs", "vitest.config.ts"),
+		"nextjs":   filepath.Join("nextjs", "vitest.config.ts.tmpl"),
 		"vite-spa": filepath.Join("vite-spa", "vite.config.ts.tmpl"),
 	} {
 		pkgRel := filepath.Join(kind, "package.json.tmpl")

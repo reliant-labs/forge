@@ -52,7 +52,7 @@ jobs:
 {{- if .FrontendPath}}
           node-version-file: "{{.FrontendPath}}/package.json"
           cache: "{{.Frontend.PM}}"
-          cache-dependency-path: "{{.FrontendPath}}/{{.Frontend.Lockfile}}"
+          cache-dependency-path: "{{if .Frontend.InstallRoot}}{{.Frontend.LockPath}}{{else}}{{.FrontendPath}}/{{.Frontend.Lockfile}}{{end}}"
 {{- else}}
           node-version: "20"
 {{- end}}

@@ -16,7 +16,7 @@ func TestNativeJestTransformGuards(t *testing.T) {
 	if err != nil {
 		t.Skip("node unavailable")
 	}
-	content, err := FrontendTemplates().Render("react-native/jest.config.cjs", FrontendTemplateData{})
+	content, err := FrontendTemplates().Render("react-native/jest.config.cjs.tmpl", FrontendTemplateData{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestNativeHarnessComposes(t *testing.T) {
 		}
 		for name, fragments := range map[string][]string{
 			"eslint.config.cjs":         {`require("eslint-config-expo/flat")`, "...expo"},
-			"jest.config.cjs":           {`preset: "jest-expo"`, `require("jest-expo/jest-preset")`, `expo.transformIgnorePatterns.map`, `setupFiles: ["<rootDir>/tests/setup/expo-fetch.ts"]`, `@reliantlabs/forge-web-runtime/|@connectrpc/connect-web/|@bufbuild/protobuf/`, `\\.pnpm/|${esmPackages}`, `testMatch: ["<rootDir>/tests/**/*.test.[jt]s?(x)"]`, "watch: false", "maxWorkers: 2"},
+			"jest.config.cjs.tmpl":      {`preset: "jest-expo"`, `require("jest-expo/jest-preset")`, `expo.transformIgnorePatterns.map`, `setupFiles: ["<rootDir>/tests/setup/expo-fetch.ts"]`, `@reliantlabs/forge-web-runtime/|@connectrpc/connect-web/|@bufbuild/protobuf/`, `\\.pnpm/|${esmPackages}`, `testMatch: ["<rootDir>/tests/**/*.test.[jt]s?(x)"]`, "watch: false", "maxWorkers: 2"},
 			"tests/setup/expo-fetch.ts": {`jest.mock("expo/fetch"`, `globalThis.fetch(...args)`},
 			"tests/app-config.test.ts":  {`from "@jest/globals"`, `from "../app.json"`, `from "../package.json"`, `expect(manifest.main)`, `expect(app.expo.scheme)`},
 		} {

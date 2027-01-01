@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.68.0] - 2027-01-01
+
+### Added
+
+- **mlremediate:** CommandsFor builds a remediation's commands from the action's fields ([#4250](https://github.com/reliant-labs/forge/pull/4250))
+- **deploy:** print what the control plane did about a looser delivery policy ([#4246](https://github.com/reliant-labs/forge/pull/4246))
+- **obs:** the digest workflow files nothing in a public repository unless allow_public is set ([#4253](https://github.com/reliant-labs/forge/pull/4253))
+- **scaffold:** write a regression test from a production issue with forge scaffold regression-test ([#4252](https://github.com/reliant-labs/forge/pull/4252))
+
+### Changed
+
+- **deploy:** compare the KCL cache with a fresh evaluation over generated nestings ([#4249](https://github.com/reliant-labs/forge/pull/4249))
+- **cli:** a unit test that reaches a real bundle registry fails the suite ([#4247](https://github.com/reliant-labs/forge/pull/4247))
+- **deploy:** let an env apply the charts of different clusters at the same time ([#4231](https://github.com/reliant-labs/forge/pull/4231))
+- quarantine flaky TestTwoRunnersOnPostgresFireOncePerTick (pkg/cronkit) ([#4259](https://github.com/reliant-labs/forge/pull/4259))
+
+### Fixed
+
+- **deploy:** building a site leaves its npm lockfile as it was, and says when it does not match ([#4251](https://github.com/reliant-labs/forge/pull/4251))
+- **obs:** removed-rpcs rules out a collector image built from separate modules ([#4260](https://github.com/reliant-labs/forge/pull/4260))
+
 ## [v1.67.0] - 2026-12-31
 
 ### Added
@@ -11529,7 +11550,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.67.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.68.0...HEAD
+[v1.68.0]: https://github.com/reliant-labs/forge/compare/v1.67.0...v1.68.0
 [v1.67.0]: https://github.com/reliant-labs/forge/compare/v1.66.0...v1.67.0
 [v1.66.0]: https://github.com/reliant-labs/forge/compare/v1.65.0...v1.66.0
 [v1.65.0]: https://github.com/reliant-labs/forge/compare/v1.64.0...v1.65.0

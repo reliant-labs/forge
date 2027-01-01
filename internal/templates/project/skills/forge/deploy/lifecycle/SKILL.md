@@ -49,6 +49,10 @@ forge env delete preview [--yes] [--keep-data] # tear the env down, data include
   delete an env while a custom domain is bound to it: `forge domain unbind`
   each first. If the bound domains cannot be read, `delete` stops before
   confirming and deletes nothing.
+- A control plane may ask for more before it deletes a **protected** env: an org
+  owner or admin, signed in as themselves, with a one-time code it emails them.
+  `delete` asks for the code; with no TTY it exits **9** after the code is sent.
+  Give the printed command to that person: an agent cannot confirm it.
 - All three refuse an env that is not hosted. `forge env down` only stops local
   host processes and never touches a control plane.
 

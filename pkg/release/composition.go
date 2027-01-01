@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 )
 
 func (e *ClosureError) Error() string {
@@ -132,7 +133,10 @@ func ComposeSnapshot(in CompositionInput) (Snapshot, error) {
 			return Snapshot{}, bad("partial composition requires complete recorded declaration")
 		}
 		baseDecl := canonicalSnapshot(b).Declaration
-		candidateDecl := withoutNewQuiet(baseDecl, canonicalSnapshot(c).Declaration)
+		candidateDecl, err := withoutNewRemediation(baseDecl, withoutNewQuiet(baseDecl, canonicalSnapshot(c).Declaration), b, c)
+		if err != nil {
+			return Snapshot{}, err
+		}
 		bd, _ := semanticDigest("forge.declaration/v1", baseDecl)
 		cd, _ := semanticDigest("forge.declaration/v1", candidateDecl)
 		if bd != cd || !reflect.DeepEqual(canonicalSnapshot(b).StatefulWorkloads, canonicalSnapshot(c).StatefulWorkloads) {
@@ -373,4 +377,56 @@ func withoutNewQuiet(base, candidate *Shape) *Shape {
 	out.ReleaseHealth = &h
 	out = out.Canonical()
 	return &out
+}
+
+// remediationConfigMap is the name of the ConfigMap that carries a cluster's
+// remediation policy (kcl/ml.k ML_REMEDIATION_CONFIG_MAP).
+const remediationConfigMap = "forge-ml-remediation"
+
+// withoutNewRemediation is candidate without its remediation policies when
+// base records none: a base sealed before the field (or for a reader that was
+// sent none) differs from any later candidate of an env that declares them,
+// with nothing edited. A base that does record policies is compared as it is.
+//
+// The ConfigMaps say whether something was edited, so they must be the same on
+// EVERY cluster, before any selection: a resource of a cluster with nothing
+// selected is carried from the base, and the shape would then name a policy
+// that is not the one there. A new policy of mode "off" has no ConfigMap and
+// delivers nothing, so it passes.
+func withoutNewRemediation(base, candidate *Shape, was, now Snapshot) (*Shape, error) {
+	if len(candidate.Remediation) == 0 || len(base.Remediation) > 0 {
+		return candidate, nil
+	}
+	before, after := remediationConfigMaps(was), remediationConfigMaps(now)
+	var changed []string
+	for key, digest := range after {
+		if old, had := before[key]; !had {
+			changed = append(changed, fmt.Sprintf("cluster %s: %s/%s is new", key.Cluster, key.Namespace, key.Name))
+		} else if old != digest {
+			changed = append(changed, fmt.Sprintf("cluster %s: %s/%s changed", key.Cluster, key.Namespace, key.Name))
+		}
+	}
+	for key := range before {
+		if _, has := after[key]; !has {
+			changed = append(changed, fmt.Sprintf("cluster %s: %s/%s is gone", key.Cluster, key.Namespace, key.Name))
+		}
+	}
+	if len(changed) > 0 {
+		sort.Strings(changed)
+		return nil, bad("remediation policy change requires full selection (%s)", strings.Join(changed, "; "))
+	}
+	out := *candidate
+	out.Remediation = nil
+	return &out, nil
+}
+
+// remediationConfigMaps is the digest of each remediation ConfigMap of s.
+func remediationConfigMaps(s Snapshot) map[ResourceKey]string {
+	out := map[ResourceKey]string{}
+	for _, r := range s.Resources {
+		if r.Key.Group == "" && r.Key.Kind == "ConfigMap" && r.Key.Name == remediationConfigMap {
+			out[r.Key] = r.Digest
+		}
+	}
+	return out
 }

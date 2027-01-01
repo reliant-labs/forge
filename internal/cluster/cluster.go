@@ -373,6 +373,10 @@ type ApplyOpts struct {
 	// apply leaves CRDs Established + controllers Deployed. Empty => no
 	// platform deps. See helm.go.
 	HelmCharts []HelmChartSpec
+	// HelmChartOrder is Bundle.helm_chart_order. ChartOrderPerCluster applies
+	// charts for different clusters at the same time; anything else applies
+	// one after another as listed.
+	HelmChartOrder string
 
 	// ClusterScope, when non-nil, scopes the rendered env bundle to ONE
 	// deploy group's cluster before applying — declared-cluster-only
@@ -703,14 +707,19 @@ func renderSelectedCharts(ctx context.Context, specs []HelmChartSpec) ([]rendere
 		if cerr != nil {
 			return nil, cerr
 		}
+		// A chart that ships CRDs as templates (flux-operator with
+		// installCRDs) has them in `rendered` already, with forge's labels.
+		// A second, unlabelled copy would make every deploy write them twice.
+		ownCRDs = dropCRDsIn(ownCRDs, rendered)
 		// Self-describing objects: write the chart's namespace onto every
 		// provably-namespaced object, so the stream `forge env render` prints
 		// is the stream the deploy applies and means the same wherever it is
-		// applied. See chart_namespace.go.
+		// applied. The riding manifests may use a CRD that only `rendered`
+		// holds, so it resolves their scopes too. See chart_namespace.go.
 		crds := joinNonEmpty(spec.CRDs, ownCRDs)
 		out = append(out, renderedChart{
 			spec: spec, manifests: stampChartNamespace(rendered, spec.Namespace, crds),
-			crds: crds, extra: stampChartNamespace(extra, spec.Namespace, crds),
+			crds: crds, extra: stampChartNamespace(extra, spec.Namespace, crds, rendered),
 		})
 	}
 	return out, nil
@@ -733,35 +742,41 @@ func applyRenderedCharts(ctx context.Context, kctx string, charts []renderedChar
 	// only read.
 	applyID := newChartApplyID()
 	for _, rc := range charts {
-		// A chart may declare its OWN cluster (HelmChartSpec.Cluster), which
-		// overrides the env's primary context for THIS chart alone. Resolved
-		// once here and used for every kubectl in the chart's sequence: the
-		// applies, the CRD-Established wait, the controller-Available wait and
-		// the riding-manifest applies. They must all agree — waiting for
-		// Established against the PRIMARY apiserver would report a CRD the
-		// target cluster does not have, which is exactly the "installed
-		// nowhere useful and reported success" failure this closes.
-		chartCtx := chartContext(kctx, rc.spec)
-		if !quiet {
-			if rc.spec.Cluster != "" {
-				fmt.Printf("Applying platform dependency %q (helm-rendered) to cluster %q...\n",
-					rc.spec.Name, chartCtx)
-			} else {
-				fmt.Printf("Applying platform dependency %q (helm-rendered)...\n", rc.spec.Name)
-			}
-		}
-		// One External Secrets Operator per cluster: refuse before any write
-		// when another env's install already owns the cluster-scoped CRDs.
-		if err := checkComponentOwner(ctx, chartCtx, rc.spec); err != nil {
-			return err
-		}
-		// Serialize owned charts across apply, inventory commit and prune.
-		// Another writer fails before ANY chart write; locks never expire.
-		if err := applyLockedChart(ctx, chartCtx, rc, applyID, quiet); err != nil {
+		if err := applyChart(ctx, chartContext(kctx, rc.spec), rc, applyID, quiet); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// applyChart applies one chart to chartCtx.
+//
+// A chart may declare its OWN cluster (HelmChartSpec.Cluster), which overrides
+// the env's primary context for THIS chart alone. The caller resolves it once
+// and it is used for every kubectl in the chart's sequence: the applies, the
+// CRD-Established wait, the controller-Available wait and the riding-manifest
+// applies. They must all agree — waiting for Established against the PRIMARY
+// apiserver would report a CRD the target cluster does not have, which is
+// exactly the "installed nowhere useful and reported success" failure this
+// closes.
+func applyChart(ctx context.Context, chartCtx string, rc renderedChart, applyID string, quiet bool) error {
+	if !quiet {
+		out, _ := applyOutput(ctx)
+		if rc.spec.Cluster != "" {
+			fmt.Fprintf(out, "Applying platform dependency %q (helm-rendered) to cluster %q...\n",
+				rc.spec.Name, chartCtx)
+		} else {
+			fmt.Fprintf(out, "Applying platform dependency %q (helm-rendered)...\n", rc.spec.Name)
+		}
+	}
+	// One External Secrets Operator per cluster: refuse before any write
+	// when another env's install already owns the cluster-scoped CRDs.
+	if err := checkComponentOwner(ctx, chartCtx, rc.spec); err != nil {
+		return err
+	}
+	// Serialize owned charts across apply, inventory commit and prune.
+	// Another writer fails before ANY chart write; locks never expire.
+	return applyLockedChart(ctx, chartCtx, rc, applyID, quiet)
 }
 
 // One chart owns its non-expiring lock until all child commands have exited.
@@ -830,6 +845,7 @@ func applyLockedChart(ctx context.Context, chartCtx string, rc renderedChart, ap
 // applyChartRidingManifests applies a chart's riding manifests once its
 // controllers are Available.
 func applyChartRidingManifests(ctx context.Context, chartCtx string, rc renderedChart, quiet bool) error {
+	out, _ := applyOutput(ctx)
 	// WAIT for the chart's Deployments to be Available before applying its
 	// riding manifests. cert-manager ships a ValidatingWebhook (failurePolicy:
 	// Fail) that REJECTS ClusterIssuers until the webhook Deployment is Ready
@@ -838,14 +854,14 @@ func applyChartRidingManifests(ctx context.Context, chartCtx string, rc rendered
 	// namespace with no Deployments returns immediately.
 	if rc.spec.Namespace != "" {
 		if !quiet {
-			fmt.Printf("Waiting for %q controller Deployments to be Available...\n", rc.spec.Name)
+			fmt.Fprintf(out, "Waiting for %q controller Deployments to be Available...\n", rc.spec.Name)
 		}
 		if err := waitChartDeploymentsAvailable(ctx, chartCtx, rc.spec.Namespace, 180*time.Second); err != nil {
 			return fmt.Errorf("platform dependency %q: wait controllers Available: %w", rc.spec.Name, err)
 		}
 	}
 	if !quiet {
-		fmt.Printf("Applying platform dependency %q owned manifests...\n", rc.spec.Name)
+		fmt.Fprintf(out, "Applying platform dependency %q owned manifests...\n", rc.spec.Name)
 	}
 	// Bounded retry: the webhook Service's endpoints can lag a few seconds
 	// after the Deployment reports Available.
@@ -859,7 +875,7 @@ func applyChartRidingManifests(ctx context.Context, chartCtx string, rc rendered
 	// until its Flux is.
 	for _, inst := range ridingFluxInstances(rc.extra, rc.spec.Namespace) {
 		if !quiet {
-			fmt.Printf("Waiting for FluxInstance %s/%s to be Ready...\n", inst.namespace, inst.name)
+			fmt.Fprintf(out, "Waiting for FluxInstance %s/%s to be Ready...\n", inst.namespace, inst.name)
 		}
 		if err := waitFluxInstanceReady(ctx, chartCtx, inst.namespace, inst.name, fluxInstanceReadyTimeout); err != nil {
 			return fmt.Errorf("platform dependency %q: wait FluxInstance %s/%s Ready: %w", rc.spec.Name, inst.namespace, inst.name, err)
@@ -1158,7 +1174,7 @@ func applyRenderedNoWait(ctx context.Context, opts ApplyOpts, manifests string) 
 	if err := applyChartClusterPrerequisites(ctx, opts.Context, renderedCharts, manifests, chartPrerequisites); err != nil {
 		return nil, err
 	}
-	if err := applyRenderedCharts(ctx, opts.Context, renderedCharts, opts.Quiet); err != nil {
+	if err := applyChartsInOrder(ctx, opts, renderedCharts); err != nil {
 		return nil, err
 	}
 
@@ -2319,7 +2335,8 @@ func KubectlApplyNamespaced(ctx context.Context, kctx, namespace, manifests stri
 	// An autoscaled forge workload on a cluster with no metrics API would
 	// never scale; refused here, before the stream writes anything
 	// (replicas_handover.go).
-	if err := refuseAutoscaleWithoutMetrics(ctx, contextKubectl(kctx), kctx, namespace, manifests, os.Stdout); err != nil {
+	out, _ := applyOutput(ctx)
+	if err := refuseAutoscaleWithoutMetrics(ctx, contextKubectl(kctx), kctx, namespace, manifests, out); err != nil {
 		return err
 	}
 	// Docs that name a DIFFERENT namespace than the target cannot ride the
@@ -2344,6 +2361,7 @@ func KubectlApplyNamespaced(ctx context.Context, kctx, namespace, manifests stri
 // rollout-strategy recovery, and the apply-completeness verification every
 // forge apply is gated on.
 func applyStreamInNamespace(ctx context.Context, kctx, namespace, manifests string) error {
+	out, _ := applyOutput(ctx)
 	// secret_checks = "declared": the convergence, the annotation drop and the
 	// apply below all read the objects they write, so Secrets leave the stream
 	// here and are written without a read (secret_fence.go).
@@ -2369,7 +2387,7 @@ func applyStreamInNamespace(ctx context.Context, kctx, namespace, manifests stri
 	// would be reset to 1 by this apply; a second field manager keeps the
 	// live count first. After the convergence, which can move the field into
 	// forge's own entry (replicas_handover.go).
-	if err := handoverReplicas(ctx, contextKubectl(kctx), namespace, manifests, os.Stdout); err != nil {
+	if err := handoverReplicas(ctx, contextKubectl(kctx), namespace, manifests, out); err != nil {
 		return err
 	}
 	// The strategy recovery wraps the INNER apply, so it heals a
@@ -2381,6 +2399,8 @@ func applyStreamInNamespace(ctx context.Context, kctx, namespace, manifests stri
 			manifests,
 			func() (string, string, error) { return applyOnce(ctx, kctx, namespace, manifests) },
 			func(t strategyTarget) error {
+				fmt.Fprintf(out, "[deploy]   Reconciling rollout strategy of %s %q (created as RollingUpdate, now %v)\n",
+					t.Kind, t.Name, t.Strategy["type"])
 				return kubectlPatchStrategy(ctx, kctx, t, namespace)
 			},
 		)
@@ -2394,7 +2414,11 @@ func applyStreamInNamespace(ctx context.Context, kctx, namespace, manifests stri
 	apply = func() (string, string, error) {
 		return applyWithVolumeResizeRecovery(manifests, namespace, withStrategy,
 			func(desired *appsv1.StatefulSet) (stsresize.Plan, error) {
-				return stsresize.Converge(ctx, kubectlStatefulSets{kctx: kctx}, desired)
+				plan, err := stsresize.Converge(ctx, kubectlStatefulSets{kctx: kctx}, desired)
+				if err == nil {
+					fmt.Fprintf(out, "[deploy]   %s\n", plan)
+				}
+				return plan, err
 			},
 		)
 	}
@@ -2412,7 +2436,11 @@ func applyStreamInNamespace(ctx context.Context, kctx, namespace, manifests stri
 			return kubectlDeleteResource(ctx, kctx, withDefaultNamespace(t, namespace))
 		},
 		func(t immutableTarget) error {
-			return kubectlWaitResourceGone(ctx, kctx, withDefaultNamespace(t, namespace))
+			err := kubectlWaitResourceGone(ctx, kctx, withDefaultNamespace(t, namespace))
+			if err != nil {
+				fmt.Fprintf(out, "[deploy]   Note: wait-for-deletion of %s %q: %v (re-applying anyway)\n", t.Kind, t.Name, err)
+			}
+			return err
 		},
 	)
 	if err != nil {
@@ -2517,11 +2545,9 @@ func applyWithImmutableRecovery(
 			// Poll the resource to NotFound so the re-apply has a real
 			// happens-before. Best-effort: a wait error (e.g. kubectl flake)
 			// shouldn't abort the recovery — the re-apply below is the real
-			// arbiter of success — so it's logged and we proceed.
+			// arbiter of success — so waitGone logs it and we proceed.
 			if waitGone != nil {
-				if wErr := waitGone(res); wErr != nil {
-					fmt.Printf("[deploy]   Note: wait-for-deletion of %s %q: %v (re-applying anyway)\n", res.Kind, res.Name, wErr)
-				}
+				_ = waitGone(res)
 			}
 		}
 		reStdout, reStderr, reErr := apply()
@@ -2554,7 +2580,7 @@ func applyWithImmutableRecovery(
 
 // applyOnce runs a single `kubectl [--context] apply --server-side
 // --force-conflicts -f -` over the manifest stream. Both streams are
-// tee'd to the real os.Stdout/os.Stderr (so the user still sees the
+// tee'd to the terminal (applyOutput, so the user still sees the
 // per-resource created/configured/unchanged lines and any error as they
 // happen) AND captured, because the apply's own output is the only
 // evidence forge has about what actually landed: stderr drives the
@@ -2591,13 +2617,14 @@ func applyOnce(ctx context.Context, kctx, namespace, manifests string) (applyStd
 	}
 	cmd := kubectlCmd(ctx, kctx, args...)
 	cmd.Stdin = strings.NewReader(manifests)
+	stdout, stderr := applyOutput(ctx)
 	var outBuf, errBuf bytes.Buffer
 	if collector == nil {
-		cmd.Stdout = io.MultiWriter(os.Stdout, &outBuf)
+		cmd.Stdout = io.MultiWriter(stdout, &outBuf)
 	} else {
 		cmd.Stdout = &outBuf
 	}
-	cmd.Stderr = io.MultiWriter(os.Stderr, &errBuf)
+	cmd.Stderr = io.MultiWriter(stderr, &errBuf)
 	err = cmd.Run()
 	if collector != nil && err == nil {
 		var status string
@@ -2605,7 +2632,7 @@ func applyOnce(ctx context.Context, kctx, namespace, manifests string) (applyStd
 		if err != nil {
 			return "", errBuf.String(), err
 		}
-		fmt.Print(status)
+		fmt.Fprint(stdout, status)
 		return status, errBuf.String(), nil
 	}
 	return outBuf.String(), errBuf.String(), err
@@ -2850,8 +2877,7 @@ func kubectlDeleteResource(ctx context.Context, kctx string, t immutableTarget) 
 		args = append(args, "-n", t.Namespace)
 	}
 	cmd := kubectlCmd(ctx, kctx, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout, cmd.Stderr = applyOutput(ctx)
 	return cmd.Run()
 }
 
@@ -2879,8 +2905,7 @@ func kubectlPatchStrategy(ctx context.Context, kctx string, t strategyTarget, na
 		args = append(args, "-n", ns)
 	}
 	cmd := kubectlCmd(ctx, kctx, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout, cmd.Stderr = applyOutput(ctx)
 	return cmd.Run()
 }
 

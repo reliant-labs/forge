@@ -73,6 +73,37 @@ The modes:
 - `password`: a shared password. Its value lives in the env's secret store,
   never in KCL. On Reliant Cloud it is a paid-plan feature.
 
+## Tokens and links that pass the gate
+
+For a gate whose modes include `bypass_token`:
+
+```bash
+forge login                                                   # the person, once
+forge env access share <env> https://<host>/pricing           # a link for someone without an account
+forge env access token create <env> --name "e2e in CI"        # a token for CI, tests or a webhook
+forge env access token rotate <env> <id> --grace 24h          # replace one; the old one works on for a while
+forge env access list <env>                                   # what exists and when it ends
+forge env access revoke <env> <id>                            # end one at once
+```
+
+- A link works for 24 hours by default (`--for`, at most 7 days), a token for 90
+  days (at most 365). `--for never` makes a token without an end: it keeps working
+  after the person who made it loses their access. `list` marks those `NO END`.
+- A link starts at one page but is not limited to it: like a token, it opens
+  everything behind the env's gate until it ends.
+- `revoke` refuses every new request at once, also from browsers the link had let
+  in. What a browser has loaded stays there, and a connection that is already open
+  (a WebSocket) lasts until it closes.
+- The token or link is printed once, by the command that makes it. Put a token
+  straight into the secret store of what uses it, never in KCL, code or a chat. It is
+  sent as the `X-Reliant-Protection-Bypass` header.
+- **Making one is a person's act.** `share`, `token create` and `token rotate` are
+  refused to a machine credential, which includes the sign-in Reliant gives an
+  agent's forge: exit 9, with the commands to run. Give those to the user, who
+  runs them with standalone forge in their own terminal, and do not ask them to
+  paste the token into the chat. Where agents work on the same computer, they
+  run `forge logout` afterwards. `list` and `revoke` work from an agent's forge too.
+
 ## Where it attaches
 
 Only a binding with a platform URL has a gate:

@@ -42,6 +42,12 @@ the app at the restored database.
 default) and warned about outside it. A copy restored in the web app is
 discarded 14 days after it is ready unless adopted.
 
+**The window runs on while the database is stopped** (`forge env stop`). No
+backups are taken then, and restore points older than the window are deleted
+when it starts again: after a stop longer than the window, only the last base
+backup before the stop and the changes after it are left. If an earlier state
+may be needed, restore it before the stop.
+
 ## A cluster you run
 
 Nothing is backed up until the database says where to. The cluster needs the

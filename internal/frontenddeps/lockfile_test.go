@@ -138,6 +138,79 @@ func TestLockDriftPNPM(t *testing.T) {
 	}
 }
 
+// pnpm records a package's own peers in its importer entry when it installs
+// them (autoInstallPeers); the cases below are what `pnpm install
+// --frozen-lockfile` accepts and refuses.
+func TestLockDriftPeerDependencies(t *testing.T) {
+	t.Parallel()
+	const (
+		noPeer = `{"name":"p"}`
+		peer   = `{"peerDependencies":{"react":"*"}}`
+	)
+	optional := `{"peerDependencies":{"react":"*"},"peerDependenciesMeta":{"react":{"optional":true}}}`
+	both := `{"peerDependencies":{"react":">=18"},"devDependencies":{"react":"^19.0.0"}}`
+	lockfile := func(autoInstallPeers, section, spec string) string {
+		out := "lockfileVersion: '9.0'\n"
+		if autoInstallPeers != "" {
+			out += "settings:\n  autoInstallPeers: " + autoInstallPeers + "\n"
+		}
+		if section == "" {
+			return out + "importers:\n  pkg: {}\n"
+		}
+		return out + "importers:\n  pkg:\n    " + section + ":\n      react:\n        specifier: '" + spec + "'\n        version: 19.3.0\n"
+	}
+	cases := []struct {
+		name, manifest, lock, want string
+	}{
+		{"an installed peer agrees", peer, lockfile("true", "dependencies", "*"), ""},
+		{"an installed optional peer agrees", optional, lockfile("true", "dependencies", "*"), ""},
+		{"a peer whose range moved is drift", peer, lockfile("true", "dependencies", "^18.0.0"), `package.json declares "*"`},
+		{"a peer the lockfile lacks is drift", peer, lockfile("true", "", ""), "does not list it"},
+		{"an optional peer the lockfile lacks is drift", optional, lockfile("true", "", ""), "does not list it"},
+		{"peers are not recorded without autoInstallPeers", peer, lockfile("false", "", ""), ""},
+		{"a lockfile that records no setting is not blamed", peer, lockfile("", "", ""), ""},
+		{"a removed peer is drift", noPeer, lockfile("true", "dependencies", "*"), "no longer declares it"},
+		{"a devDependency's range wins over the peer's", both, lockfile("true", "devDependencies", "^19.0.0"), ""},
+		{"a stale devDependency is still drift", both, lockfile("true", "devDependencies", "^18.0.0"), `package.json declares "^19.0.0"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeFileAt(t, root, "pkg/package.json", tc.manifest)
+			writeFileAt(t, root, "pnpm-lock.yaml", tc.lock)
+			lock := Lock{Dir: root, File: "pnpm-lock.yaml", Runner: "pnpm"}
+			for _, only := range [][]string{nil, {"react"}} {
+				d, err := LockDrift(lock, filepath.Join(root, "pkg"), only...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch {
+				case tc.want == "" && d != nil:
+					t.Errorf("only=%v: unexpected drift: %q", only, d.Details)
+				case tc.want != "" && (d == nil || len(d.Details) != 1 || !strings.Contains(d.Details[0], tc.want)):
+					t.Errorf("only=%v: want drift containing %q, got %+v", only, tc.want, d)
+				}
+			}
+			if d, err := LockDrift(Lock{Dir: root, File: "pnpm-lock.yaml", Runner: "pnpm"}, filepath.Join(root, "pkg"), "typescript"); err != nil || d != nil {
+				t.Errorf("only=typescript must not report react: %+v %v", d, err)
+			}
+		})
+	}
+
+	// npm records peers under its own peerDependencies key, which is not
+	// compared: a manifest that declares one is not drift.
+	t.Run("npm", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeFileAt(t, root, "package.json", `{"dependencies":{"ms":"^2.0.0"},"peerDependencies":{"react":"*"}}`)
+		writeFileAt(t, root, "package-lock.json", `{"lockfileVersion":3,"packages":{"":{"dependencies":{"ms":"^2.0.0"},"peerDependencies":{"react":"*"}}}}`)
+		if d, err := LockDrift(Lock{Dir: root, File: "package-lock.json", Runner: "npm"}, root); err != nil || d != nil {
+			t.Fatalf("npm peers must not be compared: %+v %v", d, err)
+		}
+	})
+}
+
 func TestLockRefreshCommand(t *testing.T) {
 	root := t.TempDir()
 	fe := filepath.Join(root, "frontends", "web")

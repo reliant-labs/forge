@@ -515,7 +515,7 @@ var newRules = []rolloutGroup{
 	// error, so its end changes nothing here
 	// (TestKilledRunNeedsRepairStaysAWarningAtAnyPin); a release cut refuses a
 	// new rule without one.
-	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "A warning at any pin, before and after the window: some statements have to be as they are; only a project's lint.rules raises it"}, Rules: []string{migrationlint.RuleKilledRunNeedsRepair}},
+	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "A warning at any pin, before and after the window: some statements have to be as they are; only a project's lint.rules raises it"}, Rules: []string{migrationlint.RuleKilledRunNeedsRepair}, Advisory: []string{migrationlint.RuleKilledRunNeedsRepair}},
 }
 
 // rolloutLinkFixture is a grace row linked into a test build of the forge

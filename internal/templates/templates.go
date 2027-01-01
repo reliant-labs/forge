@@ -128,6 +128,9 @@ func FuncMap() template.FuncMap {
 		// `{{if connectV2 .}}` rather than `.ConnectV2`, which would fail
 		// on the many callers whose data never grew the field.
 		"connectV2": connectV2,
+		// goToolchain is the `toolchain` line a generated go.mod or go.work
+		// carries beside its `go` line, "" when that line already asks as much.
+		"goToolchain": goToolchainFor,
 	}
 }
 

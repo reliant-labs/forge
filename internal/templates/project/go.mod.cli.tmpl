@@ -1,5 +1,7 @@
 module {{.Module}}
 
-go {{.GoVersion}}
+go {{.GoVersion}}{{with goToolchain .GoVersion}}
+
+toolchain {{.}}{{end}}
 
 require github.com/spf13/cobra v1.9.1

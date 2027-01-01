@@ -34,6 +34,9 @@
 {{- if .Workspaces}}
     "{{.APIPackage}}": "workspace:*",
     "{{.HooksPackage}}": "workspace:*",
+{{- if .CorePackage}}
+    "{{.CorePackage}}": "workspace:*",
+{{- end}}
     "{{.UIWebPackage}}": "workspace:*",
 {{- end}}
     "lucide-react": "^1.17.0",

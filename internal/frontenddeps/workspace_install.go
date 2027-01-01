@@ -65,6 +65,13 @@ func WorkspaceInstallDir(dir, boundary string) string {
 	return dir
 }
 
+// PnpmWorkspaceIncludes reports whether root's pnpm-workspace.yaml lists the
+// member directory (slash-separated, relative to root) among its packages.
+func PnpmWorkspaceIncludes(root, member string) bool {
+	body, err := os.ReadFile(filepath.Join(root, "pnpm-workspace.yaml"))
+	return err == nil && pnpmWorkspaceAdopts(root, filepath.Join(root, filepath.FromSlash(member)), body)
+}
+
 func pnpmWorkspaceAdopts(root, member string, body []byte) bool {
 	var ws struct {
 		Packages []string `yaml:"packages"`

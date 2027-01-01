@@ -60,7 +60,7 @@ func TestNativeSharedHelpersUsePortableRuntime(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("discover shared hooks: %v (%d files)", err, len(files))
 	}
-	files = append(files, "frontend/shared/src/lib/query-client.ts")
+	files = append(files, "frontend/shared/src/lib/query-client.ts.tmpl")
 	values, types := 0, 0
 	for _, file := range files {
 		raw, err := os.ReadFile(file)

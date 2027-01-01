@@ -1,3 +1,19 @@
+{{- if .CorePackage -}}
+import { createContext, useContext, useEffect, useRef } from "react";
+import { createEventHooks } from "{{.CorePackage}}/event-hooks";
+
+import type { EventBus, EventMap } from "./events";
+
+// This app's event bus context and the hooks that read it, made once here from
+// packages/core so the context belongs to this app and no other.
+// <EventBusProvider> (./event-context.tsx) supplies the bus.
+export const { EventBusContext, useEventBus, useEvent } = createEventHooks<EventMap, EventBus>({
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+});
+{{else -}}
 import { createContext, useContext, useEffect, useRef } from "react";
 
 import type { EventBus, EventMap } from "./events";
@@ -49,3 +65,4 @@ export function useEvent<K extends keyof EventMap>(
     ) => void);
   }, [bus, event]);
 }
+{{end -}}

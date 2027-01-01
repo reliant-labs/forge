@@ -1378,7 +1378,7 @@ func shouldRunFrontendTypecheck(rc *lintRunCtx) (bool, string) {
 	// No declared frontend and no frontends/ directory: a clean
 	// silent no-op, not a finding. A backend-only project must
 	// not be told about a lane that does not apply to it.
-	targets := frontendTypecheckTargets(rc.cfg)
+	targets := typecheckTargets(rc.cfg)
 	if len(targets) == 0 {
 		return false, ""
 	}

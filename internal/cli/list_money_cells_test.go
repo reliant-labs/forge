@@ -136,7 +136,7 @@ func TestPageTemplates_ListMoneyCellsKeepCentsAndCurrency(t *testing.T) {
 		if len(exprs) < 3 {
 			t.Fatalf("found %d money cell expressions, want at least 3: %v", len(exprs), exprs)
 		}
-		formatUtils, err := templates.FrontendTemplates().Get(filepath.Join("shared", "src", "lib", "format-utils.ts"))
+		formatUtils, err := templates.FrontendTemplates().Render("shared/src/lib/format-utils.ts.tmpl", templates.FrontendTemplateData{})
 		if err != nil {
 			t.Fatalf("read shared/src/lib/format-utils.ts: %v", err)
 		}

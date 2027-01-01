@@ -224,7 +224,8 @@ func TraceMiddleware(tracer trace.Tracer) ComponentMiddleware {
 //     DefaultForensicsBurst (5) per op per process, refilled one per
 //     DefaultForensicsEvery (1m). A canceled call, an expected close and a
 //     user-class error (svcerr) record none: nobody debugs them from
-//     arguments.
+//     arguments. A call that panics records them as an error's, once
+//     RecordFailedRequests was called.
 //
 // All three apply to a span that is being recorded; an unsampled call pays
 // for none of them.
@@ -259,13 +260,22 @@ func (m traceMiddleware) WrapComponent(ctx context.Context, method string, next 
 	}
 	span.SetAttributes(cf.op.attrs...)
 	start := m.policy.now()
+	returned := false
+	defer func() {
+		// Seen without recovering it, so the panic reaches RecoverMiddleware
+		// with its own stack.
+		if !returned && recordsFailedRequests() {
+			m.policy.recordForensics(span, &cf.op.limiter, f.recordForensics, "error")
+		}
+	}()
 	err := next(ctx)
+	returned = true
 	slow := cf.op.stats.observe(m.policy.now().Sub(start), m.policy)
 	if slow {
 		span.SetAttributes(attribute.Bool(AttrForgeSlow, true))
 	}
 	if reason := forensicsReason(err, slow); reason != "" {
-		m.policy.recordForensics(span, cf.op, f, reason)
+		m.policy.recordForensics(span, &cf.op.limiter, f.recordForensics, reason)
 	}
 	return m.finish(span, err)
 }

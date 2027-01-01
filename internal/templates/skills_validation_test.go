@@ -1459,8 +1459,11 @@ func scaffoldedMiddlewareIdents(t *testing.T) map[string]bool {
 	out := map[string]bool{}
 	fset := token.NewFileSet()
 	for name, data := range map[string]any{
-		"middleware.go.tmpl":            struct{ Name string }{Name: "demo"},
-		"middleware-procedures.go.tmpl": struct{ Imports, Open, Deadlines, Admin, AdminOnly []struct{} }{},
+		"middleware.go.tmpl": struct{ Name string }{Name: "demo"},
+		"middleware-procedures.go.tmpl": struct {
+			Imports, Open, Deadlines, Admin, AdminOnly []struct{}
+			RecordFailedRequests                       bool
+		}{},
 	} {
 		src, err := templates.ProjectTemplates().Render(name, data)
 		if err != nil {

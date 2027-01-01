@@ -1,11 +1,12 @@
 // File: forensic_names.go — the name rules forensics redacts by: which
 // parameter and proto field names hold an identifier (recorded by value) and
-// which name a secret (never recorded by value, whatever the type).
+// which name a secret or something personal (never recorded by value, unless a
+// bool or an enum).
 //
 // The browser runtime applies the same rules to the same names
-// (web-runtime/src/rpc-forensics.ts, isIdShaped / isSecretNamed). Both sides
-// test against one table, testdata/forensic_secret_names.json, so they cannot
-// drift apart.
+// (web-runtime/src/rpc-forensics.ts, isIdShaped / isSecretNamed /
+// isPersonalNamed). Both sides test against one table,
+// testdata/forensic_secret_names.json, so they cannot drift apart.
 
 package observe
 
@@ -45,16 +46,7 @@ var forensicSecretWords = map[string]bool{
 // plus "s". So `pin`, `userPIN`, `cvv2`, `security_code` and `SSNs` are
 // secret; `spinner`, `pinned`, `shipping` and `tank` are not.
 func ForensicSecretName(name string) bool {
-	if sensitiveName(name) {
-		return true
-	}
-	words := forensicNameWords(name)
-	for i, w := range words {
-		if secretWord(w) || i+1 < len(words) && secretWord(w+words[i+1]) {
-			return true
-		}
-	}
-	return false
+	return sensitiveName(name) || nameHasWord(name, forensicSecretWords)
 }
 
 // forensicQuantityWords name a quantity, not a secret: a number whose first
@@ -100,16 +92,66 @@ func ForensicSecretNumberName(name string) bool {
 	return !forensicQuantityWords[first] && first != forensicLeadingQuantityWord && !forensicQuantityWords[last]
 }
 
+// forensicPersonalWords name something personal: a phone number, a salary, an
+// age, a place. They match as forensicSecretWords do, a whole word of the name
+// or two adjacent words joined, plural or not, so `age` matches neither `page`,
+// `usage` nor `storage`. SSN is a secret word already.
+//
+// No list is complete, and this one is English: [debug_redact = true] is the
+// sure way to keep a field out.
+var forensicPersonalWords = map[string]bool{
+	"phone": true, "phonenumber": true, "telephone": true, "cellphone": true, "mobile": true, "mobilenumber": true,
+	"salary": true, "salaries": true, "income": true,
+	"birth": true, "birthday": true, "birthdate": true, "birthyear": true, "dateofbirth": true, "dob": true, "age": true,
+	"nationalid": true, "nationalidentity": true, "nationalnumber": true, "nationalinsurance": true,
+	"taxid": true, "taxnumber": true, "taxpayer": true, "passport": true, "passportnumber": true,
+	"card": true, "cardnumber": true, "creditcard": true, "debitcard": true,
+	"accountnumber": true, "accountnum": true, "accountno": true, "iban": true,
+	"postal": true, "postalcode": true, "postcode": true, "zip": true, "zipcode": true,
+	"latitude": true, "longitude": true, "lat": true, "lng": true, "lon": true,
+}
+
+// ForensicPersonalName reports whether a parameter or proto field named name
+// holds something personal: a string records its length, ID-shaped or not
+// (`passport_id`, `national_id`), and a number its digit count unless its name
+// says it is a count (ForensicHiddenNumberName). A bool and an enum keep their
+// value, being one of a few the schema lists. `account_number` is personal,
+// `account_id` is not.
+func ForensicPersonalName(name string) bool {
+	return nameHasWord(name, forensicPersonalWords)
+}
+
+// ForensicHiddenNumberName reports whether a NUMBER named name records its
+// digit count instead of its value: a secret (ForensicSecretNumberName) or
+// something personal (ForensicPersonalName) that is not a count.
+//
+// Only a last word `count` (`card_count`), or a first word `num` before a
+// plural (`num_cards`; `num_passport` is a passport number), makes a personal
+// name a count. The other quantity words do not: `total_income`, `min_salary`
+// and `card_limit` are as personal as the plain name.
+func ForensicHiddenNumberName(name string) bool {
+	return ForensicSecretNumberName(name) || ForensicPersonalName(name) && !personalCount(name)
+}
+
+func personalCount(name string) bool {
+	if idShapedName(name) || legacyIDShapedName(name) {
+		return false
+	}
+	words := forensicNameWords(name)
+	last := words[len(words)-1]
+	return last == "count" || words[0] == forensicLeadingQuantityWord && strings.HasSuffix(last, "s")
+}
+
 // ForensicIDValueName reports whether a parameter or proto field named name
 // holds an identifier whose value forensics may record: id / ids / uuid /
 // uuids, a `_id` / `_ids` / `_uuid` / `_uuids` suffix (any case), or an `Id`
 // / `ID` / `Ids` / `IDs` / `Uuid` / `UUID` / `Uuids` / `UUIDs` suffix after a
 // lower-case letter or digit — unless the name is also secret
-// (ForensicSecretName: `session_id`, `pin_id`), which records the length
-// only. The generator, the proto walk and the browser runtime share this one
-// rule.
+// (ForensicSecretName: `session_id`, `pin_id`) or personal
+// (ForensicPersonalName: `passport_id`), which records the length only. The
+// generator, the proto walk and the browser runtime share this one rule.
 func ForensicIDValueName(name string) bool {
-	return idShapedName(name) && !ForensicSecretName(name)
+	return idShapedName(name) && !ForensicSecretName(name) && !ForensicPersonalName(name)
 }
 
 // ForensicIDShapedName reports whether name is ID-shaped under the current
@@ -183,8 +225,19 @@ func sensitiveName(name string) bool {
 	return false
 }
 
-func secretWord(w string) bool {
-	return forensicSecretWords[w] || strings.HasSuffix(w, "s") && forensicSecretWords[w[:len(w)-1]]
+// nameHasWord reports whether a word of name, or two adjacent words joined, is
+// in set, plural or not.
+func nameHasWord(name string, set map[string]bool) bool {
+	has := func(w string) bool {
+		return set[w] || strings.HasSuffix(w, "s") && set[w[:len(w)-1]]
+	}
+	words := forensicNameWords(name)
+	for i, w := range words {
+		if has(w) || i+1 < len(words) && has(w+words[i+1]) {
+			return true
+		}
+	}
+	return false
 }
 
 // forensicNameWords splits name into lowercase words at `_` and `-`, at a

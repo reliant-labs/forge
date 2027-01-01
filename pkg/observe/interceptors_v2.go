@@ -114,7 +114,7 @@ func LoggingInterceptorV2(logger *slog.Logger, opts ...LogOption) connectv2.Serv
 // span per RPC named by its procedure, settled as RequestSpanInterceptor
 // settles it. A nil tracer is a pass-through.
 func TracingInterceptorV2(tracer trace.Tracer) connectv2.ServerInterceptor {
-	return newTracingInterceptorV2(tracer, serverSpanPolicy{})
+	return newTracingInterceptorV2(tracer, newServerSpanPolicy(nil))
 }
 
 func newTracingInterceptorV2(tracer trace.Tracer, policy serverSpanPolicy) connectv2.ServerInterceptor {
@@ -125,7 +125,12 @@ func newTracingInterceptorV2(tracer trace.Tracer, policy serverSpanPolicy) conne
 		return func(ctx context.Context, spec connectv2.Spec, stream connectv2.ServerStream) error {
 			ctx, span := tracer.Start(ctx, spec.Procedure)
 			defer span.End()
-			var err error
+			err := errHandlerPanicked // until the call returns
+			if isUnaryV2(spec) && policy.forensics.wants(span) {
+				tap := &requestTapV2{ServerStream: stream}
+				stream = tap
+				defer func() { policy.forensics.record(span, spec.Procedure, tap.received, err) }()
+			}
 			withSpanProfileLabels(ctx, func(ctx context.Context) { err = next(ctx, spec, stream) })
 			policy.settle(span, err)
 			return err
@@ -257,11 +262,20 @@ func RequestSpanInterceptorV2() connectv2.ServerInterceptor { return RequestSpan
 // RequestSpanInterceptorWithV2 is RequestSpanInterceptorWith for a connect-go
 // v2 server.
 func RequestSpanInterceptorWithV2(opts ...ServerSpanOption) connectv2.ServerInterceptor {
-	r := requestSpan{policy: newServerSpanPolicy(opts)}
+	return requestSpanV2(requestSpan{policy: newServerSpanPolicy(opts)})
+}
+
+func requestSpanV2(r requestSpan) connectv2.ServerInterceptor {
 	return func(next connectv2.ServerFunc) connectv2.ServerFunc {
 		return func(ctx context.Context, spec connectv2.Spec, stream connectv2.ServerStream) error {
 			ctx = r.enter(ctx, callInfoV2(ctx).RequestHeader())
-			err := next(ctx, spec, stream)
+			err := errHandlerPanicked // until the call returns
+			if span := serverSpanOf(ctx); isUnaryV2(spec) && r.policy.forensics.wants(span) {
+				tap := &requestTapV2{ServerStream: stream}
+				stream = tap
+				defer func() { r.policy.forensics.record(span, spec.Procedure, tap.received, err) }()
+			}
+			err = next(ctx, spec, stream)
 			r.settle(ctx, err)
 			return err
 		}

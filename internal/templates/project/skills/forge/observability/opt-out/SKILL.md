@@ -31,6 +31,11 @@ observability = forge.Observability {                        # per category
 `observability_policy.opt_in = ["replay"]` (and the rendered
 `signals.replay`). There is no env-wide replay switch to declare.
 
+**The redacted inputs of failed calls** are part of `traces`, on by default. To keep
+the traces and drop the inputs: `observability: {forensics: false}` in `forge.yaml`,
+or `{forensics_requests: false}` for the requests of failed RPCs alone, then
+`forge generate`; or `FORGE_OBSERVE_FORENSICS=off` (`observability/failed-inputs`).
+
 `enabled = False` renders `OTEL_SDK_DISABLED=true` on every workload plus the
 browser and edge switches. Author-set `OTEL_*` values still win.
 

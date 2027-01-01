@@ -120,6 +120,7 @@ setup
 signal
 sort
 span
+text
 trace
 transport
 type

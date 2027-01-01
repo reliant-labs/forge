@@ -155,6 +155,12 @@ const (
 	envKubernetesServiceHost = "KUBERNETES_SERVICE_HOST"
 )
 
+// EnvForensics switches off the redacted inputs a failed call records on its
+// span: the request of an RPC (rpc_forensics.go) and the arguments of a
+// component call (component_forensics.go). "off" (or "false", "0") turns them
+// off for the process; anything else, or unset, leaves them on.
+const EnvForensics = "FORGE_OBSERVE_FORENSICS"
+
 // The database-span policy (db_spans.go), forge's own variables.
 const (
 	// EnvDBSpanMinDuration exports a database span only when it took at

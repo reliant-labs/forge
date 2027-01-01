@@ -51,7 +51,7 @@ const (
 	captureProto                       // pointer to a generated proto message: walked
 	captureNamed                       // a named generated type (a proto enum): its name
 	captureType                        // anything else: the type only
-	captureDigits                      // a number with a secret name (observe.ForensicSecretNumberName): its digit count
+	captureDigits                      // a number with a secret or personal name (observe.ForensicHiddenNumberName): its digit count
 )
 
 func (k captureKind) String() string {
@@ -77,16 +77,18 @@ func classifyParam(name, typeExpr string, imports, aliases map[string]string) ca
 		return captureCount
 	}
 	if kind, ok := capturePrimitives[t]; ok {
-		// A secret-named number (`pin`, `cvv`, `sessionID`) records its digit
-		// count, never its value, unless its name is a quantity
-		// (`max_tokens`); a bool keeps its value, being one of two.
-		if kind != captureBool && observe.ForensicSecretNumberName(name) {
+		// A secret-named or personal-named number (`pin`, `sessionID`,
+		// `salary`) records its digit count, never its value, unless its name
+		// is a quantity (`max_tokens`, `cardCount`); a bool keeps its value,
+		// being one of two.
+		if kind != captureBool && observe.ForensicHiddenNumberName(name) {
 			return captureDigits
 		}
 		return kind
 	}
 	if t == "string" {
-		// ForensicIDValueName is false for a secret name: its length only.
+		// ForensicIDValueName is false for a secret or personal name: its
+		// length only.
 		if observe.ForensicIDValueName(name) {
 			return captureID
 		}

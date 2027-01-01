@@ -104,7 +104,12 @@ interfaces stay hand-declared, consumer-side, in `deps.go` (the existing
    `otp_counter_id` (last word `id`). An ID-shaped secret name is never a
    quantity, whatever leads it: `max_session_id` and `num_otp_id` record
    their digit count. A string named like a quantity still records its
-   length.
+   length. Something personal (a phone number, a salary, a birth date, an age,
+   a national or tax ID, a passport, a card, an account number, a place; the
+   list is `forensicPersonalWords`, matched by whole words) is hidden the same
+   way, `passport_id` and `national_id` included, except a count: a last word
+   `count`, or a first word `num` before a plural (`card_count`, `num_cards`).
+   No list catches everything; `debug_redact` is the sure way.
    Server (`pkg/observe/forensic_names.go`) and browser
    (`web-runtime/src/rpc-forensics.ts`) are held to one table,
    `pkg/observe/testdata/forensic_secret_names.json`. Times and durations (Go and proto well-known types)
@@ -115,7 +120,9 @@ interfaces stay hand-declared, consumer-side, in `deps.go` (the existing
    `"[message]"` below the depth limit, `"[type=<Name>]"` for anything else
    (times, durations, unclassified structs). `// forge:no-capture <param>`
    on a method excludes a parameter; forge.yaml
-   `observability.forensics: false` turns the whole feature off. The capture
+   `observability.forensics: false` turns the whole feature off, the
+   requests of failed RPCs (`pkg/observe/rpc_forensics.go`) included;
+   `observability.forensics_requests: false` turns off those requests alone. The capture
    closure is built lazily, so a successful fast call pays nothing.
 
 ### C. The join: ops, blast radius and release health scoped to changed code

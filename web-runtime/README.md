@@ -672,17 +672,18 @@ registers its own provider gets the spans through
 default by reflection (`src/rpc-forensics.ts`), keyed
 `forensics.arg.<proto field name>` (nested fields joined with `.`):
 
-| Field                                                                                                                        | Recorded                                                                                                                                                     |
-| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| number, bool                                                                                                                 | the value (a 64-bit integer beyond 2^53 as its decimal string)                                                                                               |
-| enum                                                                                                                         | the value's name                                                                                                                                             |
-| string named like an id (`id`, `uuid`, `*_id`, `*_ids`, `*_uuid`, `*Id`, `*ID`, `*Ids`, `*Uuid`, `*UUID`)                    | the value, cut to 128 characters; `"[len=N]"` when it looks like an email, an IP address or a credential, any unbroken run of 40 or more characters included |
-| a string or number with a secret name, id-shaped or not (`pin`, `cvv`, `security_code`, `session_id`, `apiKeyId`: see below) | `"[len=N]"` (a number's digit count), never the value                                                                                                        |
-| any other string, bytes                                                                                                      | `"[len=N]"`                                                                                                                                                  |
-| repeated, map                                                                                                                | `"[count=N]"`                                                                                                                                                |
-| `Timestamp`, `Duration`, `google.type` `Date`, `DateTime`, `TimeOfDay`, `Interval`, `Month`, `DayOfWeek`                     | `"[type=<Name>]"`, e.g. `"[type=Timestamp]"`: never the value or its subfields (a time is content: a birthdate, an appointment)                              |
-| other message                                                                                                                | its set fields, three levels deep (`"[message]"` below)                                                                                                      |
-| `[debug_redact = true]`                                                                                                      | never, not even its presence                                                                                                                                 |
+| Field                                                                                                                        | Recorded                                                                                                                                                                                               |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| number, bool                                                                                                                 | the value (a 64-bit integer beyond 2^53 as its decimal string)                                                                                                                                         |
+| enum                                                                                                                         | the value's name                                                                                                                                                                                       |
+| string named like an id (`id`, `uuid`, `*_id`, `*_ids`, `*_uuid`, `*Id`, `*ID`, `*Ids`, `*Uuid`, `*UUID`)                    | the value, cut to 128 characters; `"[len=N]"` when it is not written like an id ("Jane Doe") or looks like an email, an IP address or a credential, any unbroken run of 40 or more characters included |
+| a string or number with a secret name, id-shaped or not (`pin`, `cvv`, `security_code`, `session_id`, `apiKeyId`: see below) | `"[len=N]"` (a number's digit count), never the value                                                                                                                                                  |
+| a string or number with a personal name (`phone`, `salary`, `birth_year`, `passport_id`, `latitude`: see below)              | the same; a count (`card_count`, `num_cards`) keeps its value                                                                                                                                          |
+| any other string, bytes                                                                                                      | `"[len=N]"`                                                                                                                                                                                            |
+| repeated, map                                                                                                                | `"[count=N]"`                                                                                                                                                                                          |
+| `Timestamp`, `Duration`, `google.type` `Date`, `DateTime`, `TimeOfDay`, `Interval`, `Month`, `DayOfWeek`                     | `"[type=<Name>]"`, e.g. `"[type=Timestamp]"`: never the value or its subfields (a time is content: a birthdate, an appointment)                                                                        |
+| other message                                                                                                                | its set fields, three levels deep (`"[message]"` below)                                                                                                                                                |
+| `[debug_redact = true]`                                                                                                      | never, not even its presence                                                                                                                                                                           |
 
 A name is secret (`isSecretNamed`) when, lowercased with `_` and `-` removed,
 it contains `token`, `secret`, `passw`, `credential`, `session`, `cookie`,
@@ -703,6 +704,18 @@ like a quantity still records its length. A secret-named bool or enum keeps its 
 `session_state`): one of a few values the schema lists cannot carry a typed
 secret. forge's server-side forensics applies the same rules, id shapes
 included, tested against the same table.
+
+A name is personal (`isPersonalNamed`) when one of its words, or two adjacent
+words joined, says phone, mobile, salary, income, birth, age, national id, tax
+id, passport, card, account number, IBAN, postal code, zip, latitude or
+longitude, plural or not (`PERSONAL_WORDS`); `page`, `usage` and `account_id`
+are not. Only a last word `count`, or a first word `num` before a plural, makes
+it a count: `total_income` and `min_salary` are hidden. No list catches
+everything: `[debug_redact = true]` is the sure way to keep a field out.
+
+Everything below a secret-named or personal-named message is hidden too
+(`session.id`), and a number in a free-form `google.protobuf.Value` records its
+digit count.
 
 Unset fields are left out; at most 32 fields are recorded
 (`forensics.truncated = true` says a record was cut). A record is attached at

@@ -107,17 +107,23 @@ not (`pin`, `userPIN`, `cvv2`, `security_code`; not `spinner`, `shipping`,
 a quantity and keeps its value (`max_tokens`, `session_count`,
 `num_sessions`); a trailing `num` is not (`pin_num` records its digit count),
 nor is an id-shaped secret name (`max_session_id` records its digit count),
-and a string named like a quantity still records its length. `uuid`, `*_uuid` and `*Uuid` are id-shaped like `id`. An id whose value looks
-like an email, an IP address or a credential (any unbroken run of 40 or more
-characters included) is `"[len=N]"` too. A secret-named
+and a string named like a quantity still records its length. `uuid`, `*_uuid` and `*Uuid` are id-shaped like `id`. An id whose value is not
+written like one ("Jane Doe"), or looks like an email, an IP address or a
+credential (any unbroken run of 40 or more characters included) is `"[len=N]"`
+too. A personal name (`phone`, `salary`, `birth_year`, `age`, `passport_id`,
+`account_number`, `iban`, `postal_code`, `latitude`, …; whole words, so not `page`
+or `account_id`) is hidden like a secret one, except a count (`card_count`).
+Everything below a secret-named or personal-named message is hidden too
+(`session.id`). A secret-named
 bool or enum keeps its value (`mfa_enabled`). The
 server records the same names the same way. Every other string and
 bytes as `"[len=N]"`; repeated and map fields as `"[count=N]"`; times
 (`Timestamp`, `Duration`, the `google.type` dates) as `"[type=<Name>]"`, never
 their value; nested messages walked three levels; `[debug_redact = true]`
 fields never. Once per
-procedure and error code per page load. Mark a request field that must never
-leave the browser with `[debug_redact = true]` in the proto.
+procedure and error code per page load. No list of names catches everything:
+mark a request field that must never leave the browser with
+`[debug_redact = true]` in the proto.
 
 Off switches: `buildRuntimeInterceptors({ rpcForensics: false })` (this chain),
 `telemetry = forge.BrowserTelemetry {rpc_forensics = False}` in the env's KCL

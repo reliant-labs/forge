@@ -208,12 +208,12 @@ warned is shown under its span with its error and cause. A span whose children
 cover little of its time gets an "uninstrumented" line: the time went to code
 that emitted no span, which is where to look next.
 
-A component call that failed with a server fault or ran slow, and a failed RPC
-in the browser, also shows the arguments forge recorded for it ("arguments
+An RPC or a component call that failed with a server fault, and a component
+call that ran slow, also shows the inputs forge recorded for it ("arguments
 (error): …"; forensics{} in --json, on errors[] and the tree). They are
 redacted: numbers, bools, enums and IDs as values, any other string as
-[len=N], a list as [count=N]. An ID whose value looks like an email, an IP
-address or a credential is [len=N] too.
+[len=N], a list as [count=N]. An ID whose value looks like a name, an email, an
+IP address or a credential is [len=N] too.
 
 The tree is capped for an agent's context: depth 8, 100 rendered spans, runs of
 identical siblings collapsed ("×37 SELECT jobs … p50 2ms p95 9ms"); failing

@@ -6,12 +6,27 @@ package middleware
 
 import (
 	"time"
+{{- if .RecordFailedRequests}}
+
+	"github.com/reliant-labs/forge/pkg/observe"
+{{- end}}
 {{- if .Imports}}
 {{range .Imports}}
 	{{.Alias}} "{{.Path}}"
 {{- end}}
 {{- end}}
 )
+{{- if .RecordFailedRequests}}
+
+// An rpc that ends with a server fault records its request on the trace,
+// redacted: numbers, bools, enums and IDs by value; other text, secrets and
+// what is named as personal by length (forge skill load
+// observability/failed-inputs). `observability: {forensics_requests: false}`
+// in forge.yaml removes this, and `forensics: false` the recorded arguments of
+// component calls too; FORGE_OBSERVE_FORENSICS=off turns both off for one
+// process.
+func init() { observe.RecordFailedRequests() }
+{{- end}}
 
 // UnauthenticatedProcedures is the set of RPCs a caller may reach with no
 // credentials. The auth interceptor reads it, and everything not in it is

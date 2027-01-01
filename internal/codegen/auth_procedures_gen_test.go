@@ -144,7 +144,7 @@ func TestRenderOpenProcedures_SharedPackageNamesCompile(t *testing.T) {
 				{Name: "BillingService", Package: "billing.v1", GoPackage: "example.com/app/gen/billing/v1", PkgName: "v1", Methods: []Method{method}},
 				{Name: "SiblingService", Package: "orders.v1", GoPackage: "example.com/app/gen/orders/v1", PkgName: "v1", Methods: []Method{method}},
 			}
-			content, err := RenderOpenProcedures(svcs, "example.com/app")
+			content, err := RenderOpenProcedures(svcs, "example.com/app", false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -184,7 +184,7 @@ func TestRenderOpenProcedures_SharedPackageNamesCompile(t *testing.T) {
 			}
 			svcs[0], svcs[2] = svcs[2], svcs[0]
 			svcs[0], svcs[1] = svcs[1], svcs[0]
-			reversed, err := RenderOpenProcedures(svcs, "example.com/app")
+			reversed, err := RenderOpenProcedures(svcs, "example.com/app", false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -226,7 +226,7 @@ func TestRenderOpenProcedures_IsValidGoAndAlwaysAllowsTheProbes(t *testing.T) {
 		{"a project with no services at all", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			content, err := RenderOpenProcedures(tc.svcs, "example.com/app")
+			content, err := RenderOpenProcedures(tc.svcs, "example.com/app", false)
 			if err != nil {
 				t.Fatalf("RenderOpenProcedures: %v", err)
 			}
@@ -284,7 +284,7 @@ func TestOpenProcedures_ProjectsDeclaredTimeouts(t *testing.T) {
 		}
 	}
 
-	content, err := RenderOpenProcedures(svcs, "example.com/app")
+	content, err := RenderOpenProcedures(svcs, "example.com/app", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +305,7 @@ func TestOpenProcedures_ProjectsDeclaredTimeouts(t *testing.T) {
 // TestRenderOpenProcedures_IsDeterministic keeps `forge generate` from
 // producing a diff on a project nobody changed.
 func TestRenderOpenProcedures_IsDeterministic(t *testing.T) {
-	first, err := RenderOpenProcedures(authProceduresFixture(), "example.com/app")
+	first, err := RenderOpenProcedures(authProceduresFixture(), "example.com/app", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestRenderOpenProcedures_IsDeterministic(t *testing.T) {
 	// order, must render the same bytes.
 	svcs := authProceduresFixture()
 	svcs[0], svcs[1] = svcs[1], svcs[0]
-	second, err := RenderOpenProcedures(svcs, "example.com/app")
+	second, err := RenderOpenProcedures(svcs, "example.com/app", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func TestOpenProcedures_ProjectsAdminActions(t *testing.T) {
 		t.Errorf("imports = %+v, want both services' connect packages", data.Imports)
 	}
 
-	content, err := RenderOpenProcedures(svcs, "example.com/x")
+	content, err := RenderOpenProcedures(svcs, "example.com/x", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,13 +367,35 @@ func TestOpenProcedures_ProjectsAdminActions(t *testing.T) {
 		}
 	}
 
-	empty, err := RenderOpenProcedures(nil, "")
+	empty, err := RenderOpenProcedures(nil, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"var AdminProcedures = map[string]struct{}{\n}", "var AdminOnlyProcedures = map[string]struct{}{\n}"} {
 		if !strings.Contains(string(empty), want) {
 			t.Errorf("a project with no actions lacks %q:\n%s", want, empty)
+		}
+	}
+}
+
+// The file tells the library to record failed requests, and with forge.yaml
+// observability.forensics: false says nothing about it, as before.
+func TestRenderOpenProcedures_RecordFailedRequests(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		content, err := RenderOpenProcedures(authProceduresFixture(), "example.com/app", on)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := parser.ParseFile(token.NewFileSet(), "procedures_gen.go", content, parser.SkipObjectResolution); err != nil {
+			t.Fatalf("generated file is not valid Go: %v\n%s", err, content)
+		}
+		for _, want := range []string{"\"github.com/reliant-labs/forge/pkg/observe\"", "func init() { observe.RecordFailedRequests() }"} {
+			if got := strings.Contains(string(content), want); got != on {
+				t.Errorf("recording on = %v: contains %q = %v", on, want, got)
+			}
+		}
+		if !on && strings.Contains(string(content), "observe") {
+			t.Errorf("a project that switched it off mentions observe:\n%s", content)
 		}
 	}
 }

@@ -1,9 +1,11 @@
 package observe
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -239,6 +241,37 @@ func TestComponentOpForensicsOff(t *testing.T) {
 	}
 }
 
+// A call that panics records its arguments, and RecoverMiddleware outside
+// answers as it always did: the same error, the panic logged with the stack of
+// the code that panicked.
+func TestComponentOpPanicRecordsForensicsAndPropagates(t *testing.T) {
+	recordFailedRequests(t)
+	trace, rec := newRecordedChain(t)
+	var logs bytes.Buffer
+	chain := NewComponentChain(append([]ComponentMiddleware{RecoverMiddleware(slog.New(slog.NewJSONHandler(&logs, nil)))}, trace.mw...)...)
+	err := RunOp(chain, context.Background(), NewOp("checkout.Do", "", ""), testArgs{orderID: "ord_1", note: "back door", n: 3}, func(context.Context) error {
+		panicInComponent()
+		return nil
+	})
+	if err == nil || err.Error() != "panic in checkout.Do: boom" {
+		t.Fatalf("err = %v, want RecoverMiddleware's", err)
+	}
+	if !strings.Contains(logs.String(), "panicInComponent") {
+		t.Errorf("the logged stack lost the panicking frame: %s", logs.String())
+	}
+	events := forensicsEvents(rec.Ended()[0])
+	if len(events) != 1 {
+		t.Fatalf("%d forensics events, want 1", len(events))
+	}
+	a := attrsOf(events[0].Attributes)
+	if a[AttrForensicsReason].AsString() != "error" || a["forensics.arg.orderID"].AsString() != "ord_1" || a["forensics.arg.note"].AsString() != "[len=9]" {
+		t.Errorf("recorded %v", events[0].Attributes)
+	}
+}
+
+//go:noinline
+func panicInComponent() { panic("boom") }
+
 type panickyArgs struct{}
 
 func (panickyArgs) RecordForensics(*ForensicRecorder) { panic("capture bug") }
@@ -352,7 +385,7 @@ func TestComponentOpForensicsNeverRecordsARedactedProtoField(t *testing.T) {
 	for k, want := range map[string]string{
 		"forensics.arg.in.order_id":         "ord_42",
 		"forensics.arg.in.note":             "[len=27]",
-		"forensics.arg.in.card.card_id":     "card_9",
+		"forensics.arg.in.card.card_id":     "[len=6]", // a card is personal, and so is what is in it
 		"forensics.arg.in.tags":             "[count=1]",
 		"forensics.arg.in.card.parent.card": "[message]",
 	} {
@@ -379,7 +412,7 @@ func TestComponentOpForensicsNeverRecordsARedactedProtoField(t *testing.T) {
 
 func TestForensicRecorderBounds(t *testing.T) {
 	r := &ForensicRecorder{}
-	r.ID("id", strings.Repeat("é", MaxForensicValue))
+	r.ID("id", strings.Repeat("ab-", MaxForensicValue))
 	if v := r.attrs[0].Value.AsString(); len(v) > MaxForensicValue+len("…") || !strings.HasSuffix(v, "…") {
 		t.Fatalf("ID not bounded: %d bytes", len(v))
 	}

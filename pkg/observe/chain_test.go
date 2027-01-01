@@ -234,6 +234,18 @@ func TestChain_TraceCoversAuthRejectionAndItsLogLine(t *testing.T) {
 	}
 }
 
+// A call that succeeds never has its request read: fakeRequest's Any would
+// panic.
+func TestChain_SuccessfulCallDoesNotReadTheRequest(t *testing.T) {
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(tracetest.NewSpanRecorder()))
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	var trace []string
+	runChain(t, observe.Chain(observe.Deps{Trace: observe.TracingInterceptor(tp.Tracer("t"))}), &trace)
+	if len(trace) != 1 || trace[0] != "handler" {
+		t.Fatalf("trace = %v, want the handler alone", trace)
+	}
+}
+
 func TestChain_TraceSitsOutsideEverythingElse(t *testing.T) {
 	var trace []string
 	chain := observe.Chain(observe.Deps{

@@ -2382,26 +2382,37 @@ type ObservabilityConfig struct {
 	// keeps success logging quiet under a production Info handler. An
 	// unknown value falls back to the default.
 	LogLevel string `yaml:"log_level,omitempty"`
-	// Forensics controls whether a generated component decorator captures a
-	// failed or slow call's arguments into the span's forge.forensics event
-	// (redacted at generation time: IDs, numbers and bools by value, other
-	// strings and collections by length, everything else by type; see
-	// forge/pkg/observe component_forensics.go). Unset or true captures;
-	// false generates no capture code at all — spans still carry their code
-	// location and forge.slow. observe.WithForensics(false) is the runtime
-	// switch for one chain.
+	// Forensics controls whether a failed call's redacted inputs are recorded
+	// in its span's forge.forensics event: the request of an rpc that ended
+	// with a server fault, and the arguments of a component call that failed
+	// or ran slow (IDs, numbers and bools by value, unless their name says
+	// secret or personal; other strings and collections by length, everything
+	// else by type; see forge/pkg/observe component_forensics.go). Unset or
+	// true records; false generates neither the capture code nor the
+	// observe.RecordFailedRequests call the server needs to record a request
+	// — spans still carry their code location and forge.slow.
+	// ForensicsRequests turns off the requests alone.
+	// observe.WithForensics(false) is the runtime switch for one chain,
+	// FORGE_OBSERVE_FORENSICS=off the one for a process.
 	Forensics *bool `yaml:"forensics,omitempty"`
-	// ForensicsRequests is the switch for the recorded requests of failed
-	// rpcs, which this version does not record: the key is accepted so that a
-	// project can set it to false one version before recording starts. It has
-	// no effect until then.
+	// ForensicsRequests set to false leaves out the requests of failed rpcs
+	// and keeps the arguments of component calls: `forge generate` writes no
+	// observe.RecordFailedRequests call, and the capture code as before. A
+	// component call that panics records nothing then, as it needs the same
+	// call. Unset or true follows Forensics, whose false turns off both.
 	ForensicsRequests *bool `yaml:"forensics_requests,omitempty"`
 }
 
-// ForensicsEnabled reports whether generated decorators capture forensics
-// (default: on).
+// ForensicsEnabled reports whether failed calls record forensics (default:
+// on).
 func (o ObservabilityConfig) ForensicsEnabled() bool {
 	return o.Forensics == nil || *o.Forensics
+}
+
+// ForensicsRequestsEnabled reports whether the server records the requests of
+// failed rpcs (default: on, wherever ForensicsEnabled is).
+func (o ObservabilityConfig) ForensicsRequestsEnabled() bool {
+	return o.ForensicsEnabled() && (o.ForensicsRequests == nil || *o.ForensicsRequests)
 }
 
 // SlogLevelExpr resolves LogLevel to the Go expression for the matching

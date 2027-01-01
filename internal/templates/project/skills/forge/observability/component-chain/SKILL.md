@@ -145,18 +145,20 @@ log-duration over about the last 32 calls, lock-free), so it tracks the median
 and one outlier barely moves it. A tail sampler keeps `forge.slow=true` spans.
 
 **Forensics.** On a server-fault error (not a cancellation, an expected close
-or a svcerr user error) or a slow call, the span gets ONE `forge.forensics`
-event: `forensics.reason` (`error` | `slow`) and `forensics.arg.<param>` for
-each argument, classified at GENERATION time, deny by default:
+or a svcerr user error), a panic or a slow call, the span gets ONE
+`forge.forensics` event: `forensics.reason` (`error`, a panic's too, or
+`slow`) and `forensics.arg.<param>` for each argument, classified at
+GENERATION time, deny by default. A failed RPC records its request the same
+way: `observability/failed-inputs`, which also lists every off switch.
 
 | Parameter | Recorded as |
 |---|---|
-| ints, uints, floats, bools (and local named types over them) | the value — except a number with a secret name (below: `pin`, `cvv`, `security_code`, `sessionID`) that is not a quantity, ID-shaped or not: `[len=N]`, its digit count |
+| ints, uints, floats, bools (and local named types over them) | the value — except a number with a secret or personal name (below: `pin`, `sessionID`, `phone`, `salary`) that is not a quantity, ID-shaped or not: `[len=N]`, its digit count |
 | `time.Time`, `time.Duration`, proto `Timestamp` / `Duration` | `[type=Time]`, `[type=Duration]`, `[type=Timestamp]` — never the value: an exact time in a request is user content |
-| a string named like an ID (`id`, `ids`, `uuid`, `*ID`, `*Id`, `*IDs`, `*_id`, `*_uuid`, `*Uuid`, `*UUID`) — unless the name is secret | the value, at most 128 bytes; `[len=N]` when the value looks like an email, an IP address or a credential (`observe.ForensicIDValue`), an unbroken run of 40 or more characters included: a SHA-256 cannot be told from a token |
+| a string named like an ID (`id`, `ids`, `uuid`, `*ID`, `*Id`, `*IDs`, `*_id`, `*_uuid`, `*Uuid`, `*UUID`) — unless the name is secret or personal (`passport_id`) | the value, at most 128 bytes; `[len=N]` when the value is not written like an ID (a space, a comma, an accent: "Jane Doe") or looks like an email, an IP address or a credential (`observe.ForensicIDValue`), an unbroken run of 40 or more characters included: a SHA-256 cannot be told from a token |
 | any other string, `[]byte` | `[len=42]` — the length only |
 | a slice, array, map or variadic | `[count=3]` — the element count only |
-| a pointer to a proto message from a `gen/` import (or a protobuf well-known type) | dotted field paths, `forensics.arg.<param>.<field>`, under the same rules by field name, 3 levels deep (deeper: `[message]`); a `[debug_redact = true]` field is never read and leaves no key |
+| a pointer to a proto message from a `gen/` import (or a protobuf well-known type) | dotted field paths, `forensics.arg.<param>.<field>`, under the same rules by field name, 3 levels deep (deeper: `[message]`); everything below a secret-named or personal-named message is hidden too (`session.id`), a `google.type` date records its type, a number in a free-form `Value` its digit count; a `[debug_redact = true]` field is never read and leaves no key |
 | a proto enum | its value name |
 | anything else — structs, pointers, interfaces, funcs | `[type=*pkg.Type]` — the type only |
 
@@ -177,8 +179,17 @@ quantity, whatever leads it: `max_session_id` and `num_otp_id` record their
 digit count. A string named like a quantity records its
 length. A secret-named bool or enum keeps its
 value (`mfa_enabled`, `session_state`): one of a few values the schema lists
-cannot carry a typed secret. A field the rule misses that must never be
-recorded: `[debug_redact = true]` on a proto field, `// forge:no-capture` on a
+cannot carry a typed secret.
+
+A name is **personal** (`observe.ForensicPersonalName`) when one of its words, or
+two adjacent words joined, says phone, mobile, salary, income, birth, age, national
+ID, tax ID, passport, card, account number, IBAN, postal code, zip, latitude or
+longitude, plural or not. `page`, `usage` and `account_id` are not. Its strings
+record their length, `passport_id` included, and its numbers their digit count,
+except a count: a last word `count` or a first word `num` before a plural
+(`card_count`, `num_cards`). `total_income` and `min_salary` stay hidden.
+
+No list catches everything. A field that must never be recorded: `[debug_redact = true]` on a proto field, `// forge:no-capture` on a
 parameter.
 
 The encoding is the browser runtime's (`@reliantlabs/forge-web-runtime`), so a
@@ -194,11 +205,11 @@ only on a failed or slow call: a fast success allocates nothing extra.
 - `// forge:no-capture <param> [<param>…]` on the interface method (or its
   implementation) drops those parameters; bare `// forge:no-capture` drops
   every parameter of the method.
-- `observability: {forensics: false}` in forge.yaml generates no capture code
-  at all (spans keep their code location and `forge.slow`).
-- `observability: {forensics_requests: false}` is accepted already and takes
-  effect with the version of forge that records the requests of failed RPCs: set
-  it now to keep that recording off from the start.
+- `observability: {forensics: false}` in forge.yaml, then `forge generate`:
+  no capture code, and no recording of RPC requests (spans keep their
+  code location and `forge.slow`). `FORGE_OBSERVE_FORENSICS=off` is the same
+  for one process. `{forensics_requests: false}` stops the RPC requests alone:
+  the capture code here stays as it is.
 - In the seam, `observe.TraceMiddlewareWith(tracer, opts...)` tunes it for one
   package: `observe.WithSlowFactor(k)`, `WithSlowFloor(d)`, `WithSlowWarmup(n)`,
   `WithForensics(false)`, `WithForensicsRate(burst, every)`.

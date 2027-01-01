@@ -16,15 +16,20 @@
 //     (isSecretNumberNamed: `pin`,    value, whether or not the name is
 //     `cvv`, `security_code`,         id-shaped; a quantity (`max_tokens`,
 //     `session_id`)                   `session_count`) keeps its value
+//   number with a personal name      "[len=N]" too; a count (`card_count`,
+//     (isPersonalNamed: `phone`,      `num_cards`) keeps its value
+//     `salary`, `age`, `latitude`)
 //   enum                              the value's name, else its number
 //   string named like an id           the value, cut to MAX_VALUE_CHARS
 //     (`id`, `ids`, `uuid`, `*_id`, `*_ids`, `*_uuid`, `*Id`, `*ID`,
 //     `*Ids`, `*IDs`, `*Uuid`, `*UUID`)
-//   ...whose value looks like personal "[len=N]": an email in `customer_id`, an
-//     data or a credential            IP address, a token, any unbroken run of
-//     (looksPersonal)                 40 or more characters
+//   ...whose value is not written    "[len=N]": an email or "Jane Doe" in
+//     like an id, or looks like       `customer_id`, an IP address, a token,
+//     personal data or a credential   any unbroken run of 40 or more characters
+//     (looksPersonal)
 //   ...whose name also names a secret "[len=N]": `session_id`, `apiKeyId`,
 //                                     `otp_id` are credentials, not handles
+//   ...or something personal         "[len=N]": `passport_id`, `national_id`
 //   any other string                  "[len=N]": its length only
 //   bytes                             "[len=N]"
 //   repeated, map                     "[count=N]": its length only
@@ -33,7 +38,11 @@
 //     DateTime, TimeOfDay, Interval,  its subfields. A time is request content
 //     Month, DayOfWeek                (a birthdate, an appointment), not shape.
 //   other message                     its set fields, recursively, down to
-//                                     MAX_DEPTH levels ("[message]" below that)
+//                                     MAX_DEPTH levels ("[message]" below that);
+//                                     under a secret-named or personal-named
+//                                     one (`session.id`, a wrapped `pin.value`,
+//                                     `salary.units`) all are hidden
+//   number in google.protobuf.Value   "[len=N]": nothing names it
 //   field option `debug_redact`       never: the field is left out entirely
 //
 // A name is secret when, lowercased with `_` and `-` removed, it contains
@@ -47,7 +56,8 @@
 // (`max_tokens`, `num_sessions`), unless its name is id-shaped
 // (`max_session_id` records its digit count); a trailing num reads as "number", so
 // `pin_num` still records its digit count, and a string named like a
-// quantity still records its length. A bool or an enum
+// quantity still records its length. A name is personal when a word of it, or
+// two adjacent words joined, is on PERSONAL_WORDS. A bool or an enum
 // keeps its value under a secret name (`mfa_enabled`, `session_state`):
 // either is one of a few values the schema itself lists, so it cannot carry
 // anything a person typed. These are forge's server-side rules
@@ -159,13 +169,9 @@ const SECRET_WORDS = new Set([
  */
 export function isSecretNamed(name: string): boolean {
   const folded = name.toLowerCase().replace(/[_-]/g, "");
-  if (SECRET_FRAGMENTS.some((w) => folded.includes(w))) {
-    return true;
-  }
-  const words = nameWords(name);
-  return words.some(
-    (w, i) =>
-      secretWord(w) || (i + 1 < words.length && secretWord(w + words[i + 1])),
+  return (
+    SECRET_FRAGMENTS.some((w) => folded.includes(w)) ||
+    nameHasWord(name, SECRET_WORDS)
   );
 }
 
@@ -217,9 +223,104 @@ export function isSecretNumberNamed(name: string): boolean {
   );
 }
 
-function secretWord(w: string): boolean {
+// Something personal: a phone number, a salary, an age, a place. They match as
+// SECRET_WORDS do, so `age` matches neither `page`, `usage` nor `storage`. SSN
+// is a secret word already. No list is complete, and this one is English:
+// `[debug_redact = true]` is the sure way to keep a field out. The server's
+// list is forensicPersonalWords in pkg/observe/forensic_names.go.
+const PERSONAL_WORDS = new Set([
+  "phone",
+  "phonenumber",
+  "telephone",
+  "cellphone",
+  "mobile",
+  "mobilenumber",
+  "salary",
+  "salaries",
+  "income",
+  "birth",
+  "birthday",
+  "birthdate",
+  "birthyear",
+  "dateofbirth",
+  "dob",
+  "age",
+  "nationalid",
+  "nationalidentity",
+  "nationalnumber",
+  "nationalinsurance",
+  "taxid",
+  "taxnumber",
+  "taxpayer",
+  "passport",
+  "passportnumber",
+  "card",
+  "cardnumber",
+  "creditcard",
+  "debitcard",
+  "accountnumber",
+  "accountnum",
+  "accountno",
+  "iban",
+  "postal",
+  "postalcode",
+  "postcode",
+  "zip",
+  "zipcode",
+  "latitude",
+  "longitude",
+  "lat",
+  "lng",
+  "lon",
+]);
+
+/**
+ * Whether a field's name says its value is personal: a string records its
+ * length, id-shaped or not (`passport_id`), and a number its digit count
+ * unless its name says it is a count (isHiddenNumberNamed). `account_number`
+ * is personal, `account_id` is not. forge's server-side rule
+ * (ForensicPersonalName) is the same, tested against the same table.
+ */
+export function isPersonalNamed(name: string): boolean {
+  return nameHasWord(name, PERSONAL_WORDS);
+}
+
+/**
+ * Whether a NUMBER field's name hides its value: a secret
+ * (isSecretNumberNamed), or something personal that is not a count. Only a
+ * last word `count` (`card_count`), or a first word `num` before a plural
+ * (`num_cards`; `num_passport` is a passport number), makes a personal name a
+ * count: `total_income`, `min_salary` and `card_limit` are as personal as the
+ * plain name. forge's server-side rule (ForensicHiddenNumberName) is the same.
+ */
+export function isHiddenNumberNamed(name: string): boolean {
   return (
-    SECRET_WORDS.has(w) || (w.endsWith("s") && SECRET_WORDS.has(w.slice(0, -1)))
+    isSecretNumberNamed(name) || (isPersonalNamed(name) && !personalCount(name))
+  );
+}
+
+function personalCount(name: string): boolean {
+  if (isIdShaped(name) || LEGACY_ID_RE.test(name)) {
+    return false;
+  }
+  const words = nameWords(name);
+  const last = words[words.length - 1]!;
+  return (
+    last === "count" ||
+    (words[0] === LEADING_QUANTITY_WORD && last.endsWith("s"))
+  );
+}
+
+/**
+ * Whether a word of name, or two adjacent words joined, is in set, plural or
+ * not.
+ */
+function nameHasWord(name: string, set: ReadonlySet<string>): boolean {
+  const has = (w: string): boolean =>
+    set.has(w) || (w.endsWith("s") && set.has(w.slice(0, -1)));
+  const words = nameWords(name);
+  return words.some(
+    (w, i) => has(w) || (i + 1 < words.length && has(w + words[i + 1])),
   );
 }
 
@@ -274,47 +375,39 @@ function nameWords(name: string): string[] {
   return words;
 }
 
-/** Whether a field's value is recorded as it is: an id that is no secret. */
+/**
+ * Whether a field's value is recorded as it is: an id that is neither a secret
+ * nor personal.
+ */
 function recordsIdValue(name: string): boolean {
-  return isIdShaped(name) && !isSecretNamed(name);
+  return isIdShaped(name) && !isSecretNamed(name) && !isPersonalNamed(name);
 }
 
 // How much of an id value looksPersonal reads: any address that starts in the
 // MAX_VALUE_CHARS that are kept (64 of local part, 255 of domain) ends in it.
 const SCAN_CHARS = 512;
 
-// An email address, its domain in any script. Letters outside ASCII are a
-// plain range, not `\p{L}`: Hermes (React Native) may not parse a property
-// escape, and a regex literal it cannot parse breaks the whole bundle.
-const EMAIL_RE =
-  /[^\s@<>()"',;:][<>()"',;:]*@(?:[A-Za-z0-9\u0080-\uffff-]+\.)+(?:xn--|[A-Za-z\u0080-\uffff]{2})/;
+// What an id is written with: ASCII letters and digits and the separators ids
+// join them with. A space, a comma, an @, a leading + (a phone number) or a
+// letter with an accent means text.
+const ID_CHARS_RE = /^[A-Za-z0-9._~|/:-]*$/;
 const IPV4_RE =
   /\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b/;
 
-function isIPv6(value: string): boolean {
-  const halves = value.replace(/^\[|\]$/g, "").split("::");
-  if (halves.length > 2) {
-    return false;
-  }
-  const groups = halves.flatMap((h) => (h === "" ? [] : h.split(":")));
-  return (
-    groups.every((g) => /^[0-9a-f]{1,4}$/i.test(g)) &&
-    (halves.length === 2 ? groups.length < 8 : groups.length === 8)
-  );
-}
-
 /**
- * Whether an id field's value is something other than an id: an email, an IP
- * address or a credential (redactSecrets' shapes, any unbroken run of 40 or
- * more characters among them). The server's rule is ForensicIDValue in
- * pkg/observe, tested against the same table.
+ * Whether an id field's value is something other than an id: not written like
+ * one (an email, a name), an IP address (a "::" or seven colons may be an IPv6
+ * one) or a credential (redactSecrets' shapes, any unbroken run of 40 or more
+ * characters among them). The server's rule is ForensicIDValue in pkg/observe,
+ * tested against the same table.
  */
 function looksPersonal(value: string): boolean {
   const head = value.slice(0, SCAN_CHARS);
   return (
-    EMAIL_RE.test(head) ||
+    !ID_CHARS_RE.test(head) ||
+    head.includes("::") ||
+    head.split(":").length > 7 ||
     IPV4_RE.test(head) ||
-    isIPv6(head) ||
     redactSecrets(head) !== head
   );
 }
@@ -334,7 +427,10 @@ export function classifyRequest(
   }
   const state = { count: 0, truncated: false };
   try {
-    walk(reflect(desc, message as never, false), "", 0, out, state);
+    walk(reflect(desc, message as never, false), "", 0, out, state, {
+      text: false,
+      numbers: false,
+    });
   } catch {
     // Forensics must never break the call it describes.
   }
@@ -349,13 +445,29 @@ interface WalkState {
   truncated: boolean;
 }
 
+/**
+ * What the names above a field hide of it: below a secret-named or
+ * personal-named message every string records its length and every number its
+ * digit count. A quantity (a wrapped `max_tokens`) keeps its numbers.
+ */
+interface Hide {
+  text: boolean;
+  numbers: boolean;
+}
+
 function walk(
   msg: ReflectMessage,
   prefix: string,
   depth: number,
   out: Record<string, ForensicsValue>,
   state: WalkState,
+  above: Hide,
 ): void {
+  const hide = {
+    text: above.text,
+    // Free-form: no name says what the number is.
+    numbers: above.numbers || msg.desc.typeName === "google.protobuf.Value",
+  };
   for (const field of msg.sortedFields) {
     if (state.truncated) {
       return;
@@ -372,7 +484,13 @@ function walk(
       } else if (depth >= MAX_DEPTH) {
         put(out, state, path, "[message]");
       } else {
-        walk(value, `${path}.`, depth + 1, out, state);
+        walk(value, `${path}.`, depth + 1, out, state, {
+          text:
+            hide.text ||
+            isSecretNamed(field.name) ||
+            isPersonalNamed(field.name),
+          numbers: hide.numbers || isHiddenNumberNamed(field.name),
+        });
       }
       continue;
     }
@@ -384,7 +502,7 @@ function walk(
       put(out, state, path, `[count=${(msg.get(field) as ReflectMap).size}]`);
       continue;
     }
-    const value = classifyLeaf(field, msg.get(field));
+    const value = classifyLeaf(field, msg.get(field), hide);
     if (value !== undefined) {
       put(out, state, path, value);
     }
@@ -409,6 +527,7 @@ function put(
 function classifyLeaf(
   field: DescField,
   value: unknown,
+  hide: Hide,
 ): ForensicsValue | undefined {
   if (field.fieldKind === "enum") {
     const temporal = temporalName(field.enum.typeName);
@@ -424,7 +543,7 @@ function classifyLeaf(
   switch (field.scalar) {
     case ScalarType.STRING: {
       const s = String(value);
-      return recordsIdValue(field.name) && !looksPersonal(s)
+      return !hide.text && recordsIdValue(field.name) && !looksPersonal(s)
         ? s.slice(0, MAX_VALUE_CHARS)
         : `[len=${s.length}]`;
     }
@@ -434,8 +553,9 @@ function classifyLeaf(
       return Boolean(value);
     default:
       // A numeric PIN, CVV or session id is as much a secret as a string
-      // one: its digit count only. A quantity (`max_tokens`) is not.
-      return isSecretNumberNamed(field.name)
+      // one, and a phone number as personal: its digit count only. A quantity
+      // (`max_tokens`, `card_count`) is neither.
+      return hide.numbers || isHiddenNumberNamed(field.name)
         ? `[len=${String(value).length}]`
         : number(value);
   }

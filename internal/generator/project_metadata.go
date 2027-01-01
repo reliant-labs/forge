@@ -306,7 +306,7 @@ func (g *ProjectGenerator) generatePkgMiddleware() error {
 	// run, and middleware.go references the symbol this file declares. A
 	// project with no services yet gets the health probes and nothing else,
 	// which is also the correct answer.
-	procedures, err := codegen.RenderOpenProcedures(nil, "")
+	procedures, err := codegen.RenderOpenProcedures(nil, "", true)
 	if err != nil {
 		return err
 	}

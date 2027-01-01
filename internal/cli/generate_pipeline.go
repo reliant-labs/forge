@@ -2447,8 +2447,12 @@ func stepInternalContracts(ctx *pipelineContext) error {
 // `// forge:unmanaged` service's handlers may be mounted on this server by
 // hand, behind this same interceptor, and dropping its declared-public rpcs
 // would make them fail closed.
+//
+// It also carries forge.yaml's observability.forensics and
+// forensics_requests into the server: the library records a failed rpc's
+// request only when this file tells it to.
 func stepAuthProcedures(ctx *pipelineContext) error {
-	content, err := codegen.RenderOpenProcedures(ctx.DeclaredServices, ctx.ModulePath)
+	content, err := codegen.RenderOpenProcedures(ctx.DeclaredServices, ctx.ModulePath, ctx.Cfg == nil || ctx.Cfg.Observability.ForensicsRequestsEnabled())
 	if err != nil {
 		return err
 	}

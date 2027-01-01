@@ -128,7 +128,7 @@ var (
 )
 
 // SpanForensics reads the span's forge.forensics event, which the server's
-// component spans and the browser's RPC spans both carry; nil when it has
+// component and RPC spans and the browser's RPC spans carry; nil when it has
 // none. The recorder trusts an ID field by its name, and events recorded
 // before it checked the value too may hold an email there, so each value goes
 // through the recorder's own rule again (forensicArgument).
@@ -158,7 +158,8 @@ func SpanForensics(s Span) *Forensics {
 // recorder checked it can be written like a recorder shape or an enum name.
 // Those two are exempt from the long-opaque-run check alone, and only under a
 // name that never had a string's own value recorded; under an ID's name
-// "[type=<40 characters>]" may be a token somebody sent.
+// "[type=<40 characters>]" may be a token somebody sent. A number under such a
+// name is one too ("1e+21"), not an ID with a character no ID has.
 func forensicArgument(name, v string) string {
 	// The type payload on its own too: IPv6 detection parses a whole
 	// address, not an address inside a shape.
@@ -167,7 +168,13 @@ func forensicArgument(name, v string) string {
 		return "[len=" + strconv.Itoa(len(v)) + "]"
 	}
 	field := name[strings.LastIndex(name, ".")+1:]
-	if !observe.ForensicIDShapedName(field) && (forensicShape.MatchString(v) || forensicEnumName.MatchString(v)) {
+	if observe.ForensicIDShapedName(field) {
+		if forensicShape.MatchString(v) && !observe.LooksLikePII(v) {
+			return v
+		}
+		return observe.ForensicIDValue(v)
+	}
+	if _, err := strconv.ParseFloat(v, 64); err == nil || forensicShape.MatchString(v) || forensicEnumName.MatchString(v) {
 		return v
 	}
 	return observe.ForensicIDValue(v)

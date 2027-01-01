@@ -25,9 +25,10 @@ const goToolchainFixMinimum = "go1.27"
 var (
 	// golangStageRE is a Dockerfile stage built from the official image, and
 	// toolchainAutoRE what lets the go.mod toolchain line take effect in it:
-	// the image itself sets GOTOOLCHAIN=local.
+	// the image itself sets GOTOOLCHAIN=local. A comment that names it sets
+	// nothing.
 	golangStageRE   = regexp.MustCompile(`(?mi)^FROM[ \t]+(--\S+[ \t]+)*(docker\.io/(library/)?)?golang:`)
-	toolchainAutoRE = regexp.MustCompile(`GOTOOLCHAIN[ =]+\S*auto`)
+	toolchainAutoRE = regexp.MustCompile(`(?m)^[^#\n]*GOTOOLCHAIN[ =]+\S*auto`)
 
 	goDirectiveRE        = regexp.MustCompile(`(?m)^go[ \t]+([0-9][0-9a-z.]*)[ \t]*(//.*)?$`)
 	toolchainDirectiveRE = regexp.MustCompile(`(?m)^toolchain[ \t]+(\S+)`)

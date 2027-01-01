@@ -1,6 +1,7 @@
 package codemod
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/templates"
@@ -47,10 +48,9 @@ func TestTemplateFix_GoToolchain(t *testing.T) {
 
 	t.Run("a Dockerfile that would not switch is named", func(t *testing.T) {
 		t.Parallel()
-		render, err := templates.ProjectTemplates().Render("Dockerfile.tmpl", struct {
-			Name, GoVersion, DockerBuilderGoVersion, VersionVar string
-			Binaries                                            []struct{ Dir string }
-		}{Name: "demo", GoVersion: "1.27.3", DockerBuilderGoVersion: "1.27", Binaries: []struct{ Dir string }{{Dir: "demo"}}})
+		// The builder stage's lines hold no branch of the template, so its
+		// source stands for the rendered file.
+		scaffold, err := templates.ProjectTemplates().Get("Dockerfile.tmpl")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,9 +58,10 @@ func TestTemplateFix_GoToolchain(t *testing.T) {
 			dockerfile string
 			named      bool
 		}{
-			"the scaffold's":        {string(render), false},
-			"without the line":      {"FROM golang:1.27.3-alpine AS builder\nRUN go build ./...\n", true},
-			"not a Go image at all": {"FROM node:22-alpine\n", false},
+			"the scaffold's":         {string(scaffold), false},
+			"without the line":       {"FROM golang:1.27.3-alpine AS builder\nRUN go build ./...\n", true},
+			"only a comment says it": {strings.Replace(string(scaffold), "\nENV GOTOOLCHAIN=auto\n", "\n", 1), true},
+			"not a Go image at all":  {"FROM node:22-alpine\n", false},
 		} {
 			dir := t.TempDir()
 			tfWrite(t, dir, "Dockerfile", c.dockerfile)

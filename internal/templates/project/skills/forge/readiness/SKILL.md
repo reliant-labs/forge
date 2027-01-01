@@ -187,7 +187,8 @@ These forge commands work on a repo that doesn't use forge:
 
 None of them uploads your code. Don't add `--upload` to the scan: it sends the
 app's package list to Reliant. Set `DO_NOT_TRACK=1` when you run them, because
-the first run of a new forge install otherwise sends an anonymous usage event.
+the first run of a new forge install otherwise sends a usage event with a
+random install id.
 
 If you suggest any other forge feature, say what it needs first, such as
 deploying the app with forge. `adopt` has the options.

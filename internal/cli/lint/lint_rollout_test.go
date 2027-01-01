@@ -1008,6 +1008,36 @@ func TestRulesStartingToGateAcrossAPinBump(t *testing.T) {
 	}
 }
 
+// A bump that ends the window of an advisory rule starts nothing: the rule
+// warns on both sides. Every real row, across every pair of releases its
+// window separates.
+func TestAnAdvisoryRuleNeverStartsToGate(t *testing.T) {
+	withPreviousPin(t, "")
+	table := map[string]ruleRollout{
+		rolloutRule:     {IntroducedIn: "v1.0.0", GatesFrom: "v1.0.1", Advisory: true},
+		"gating-beside": {IntroducedIn: "v1.0.0", GatesFrom: "v1.0.1"},
+	}
+	if got := rulesStartingToGate(table, pinnedCfg("v1.0.0", nil), "v1.0.0", "v1.0.1"); len(got) != 1 || got[0].Rule != "gating-beside" {
+		t.Errorf("got %+v, want only the rule that can report an error", got)
+	}
+	advisory := 0
+	for rule, ro := range lintRollouts {
+		if ro.GatesFrom == "" {
+			continue
+		}
+		if ro.Advisory {
+			advisory++
+		}
+		got := RulesStartingToGate(pinnedCfg(ro.IntroducedIn, nil), ro.IntroducedIn, ro.GatesFrom)
+		if listed := slices.ContainsFunc(got, func(g GatingRule) bool { return g.Rule == rule }); listed == ro.Advisory {
+			t.Errorf("%s, %s to %s: starts gating = %v, want %v", rule, ro.IntroducedIn, ro.GatesFrom, listed, !ro.Advisory)
+		}
+	}
+	if advisory == 0 {
+		t.Error("no row with a warning window is advisory: this test checked nothing")
+	}
+}
+
 // withPreviousPin stands in for the git history lookup: the project came
 // from prev ("" = history cannot say).
 func withPreviousPin(t *testing.T, prev string) {

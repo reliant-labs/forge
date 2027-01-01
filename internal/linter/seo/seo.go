@@ -107,6 +107,19 @@ func RuleIDs() []string {
 	return out
 }
 
+// AdvisoryRuleIDs are the rule IDs whose findings are never errors, by the
+// severity siteaudit's catalog gives each. The one rule here that chooses per
+// finding, og_tag_missing, chooses between a warning and info.
+func AdvisoryRuleIDs() []string {
+	var out []string
+	for _, r := range siteaudit.Catalog() {
+		if id, ok := ruleIDs[r.Code]; ok && r.Severity != siteaudit.SeverityError {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // MaxPages bounds the built pages judged in one frontend.
 const MaxPages = 1000
 

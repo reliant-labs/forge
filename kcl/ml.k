@@ -432,17 +432,18 @@ schema RemediationExecutor:
     state and reports to the control plane. Set on `Remediation.executor`.
 
         executor = forge.RemediationExecutor {
-            image = "registry.acme.internal/forge-ml-remediator@sha256:..."   # a mirror
+            image = forge.ML_REMEDIATOR_IMAGE   # this forge release's, or a mirror of it
             namespace = "forge-ml-remediation"
             org_id = "org_123"   # required with a control_plane
         }
 
     In `recommend` it holds read-only permissions and writes nothing but
-    Kubernetes Events and its leader-election Lease. `image` defaults to
-    forge's release (ML_REMEDIATOR_IMAGE, digest-pinned); while that pin is
-    empty (before the image's first release) the executor renders only
-    where `image` is declared. `resources` is a Kubernetes container
-    `resources` value.
+    Kubernetes Events and its leader-election Lease. It renders only where
+    `image` is named: forge never picks one, so upgrading forge starts no
+    executor. `forge.ML_REMEDIATOR_IMAGE` is the image of this forge release,
+    pinned by digest and moved by a forge upgrade. `forge env render` and
+    `forge env deploy` warn for a policy whose executor names none.
+    `resources` is a Kubernetes container `resources` value.
 
     `credential` is how it authenticates to the control plane (decision R3
     of docs/proposals/ml-remediation.md):
@@ -460,7 +461,7 @@ schema RemediationExecutor:
         declare `control_plane`. The key is stored in the cluster and its
         renewal depends on the control plane reaching it.
     """
-    image: str = ML_REMEDIATOR_IMAGE
+    image: str = ""
     # The control-plane organization id the executor names in its token
     # exchange (FORGE_ORG_ID). forge cannot know it at render time (the org
     # is a property of a credential, not of the declaration), so it is
@@ -519,8 +520,9 @@ schema Remediation:
     FORGE_SKIP_DATA and FORGE_REWIND_ACTION keys only). Both are new names, so a hub-converged env's apply is refused
     by the cluster until the owner re-runs `forge cluster connect`: that
     re-run (read it first with --dry-run) is the explicit grant. In every mode but "off" it renders the in-cluster
-    executor (`executor`, a forge.RemediationExecutor; `executor = False`
-    opts out), which plans with live cluster state and reports proposals to
+    executor where `executor` is a forge.RemediationExecutor that names its
+    `image` (without one forge warns and renders none; `executor = False`
+    says none is wanted), which plans with live cluster state and reports proposals to
     the control plane, holding read-only permissions (the ClusterRole
     forge-ml-remediation-observe) and writing nothing but Kubernetes Events
     and its Lease. It also renders one ConfigMap,
@@ -570,12 +572,12 @@ schema Remediation:
     max_cordoned: str = "10%"
     signal_max_age: str = "10m"
     notify: [str] = []
-    # The in-cluster executor: rendered by default (True) in every mode but
-    # "off"; False opts out (proposals then come from the control plane's
-    # planner alone); a forge.RemediationExecutor overrides its image,
-    # namespace, replicas or resources. In an env that declares a
-    # control_plane the executor reports to it, which needs the org: there
-    # it renders only when declared as forge.RemediationExecutor {org_id}.
+    # The in-cluster executor: a forge.RemediationExecutor that names its
+    # image renders in every mode but "off". True (the default) names none,
+    # so it renders nothing and forge warns; False says none is wanted
+    # (proposals then come from the control plane's planner alone). In an env
+    # that declares a control_plane the executor reports to it, which needs
+    # its org_id.
     executor: RemediationExecutor | bool = True
 
     check:
@@ -609,36 +611,45 @@ _ml_remediation_stacks = lambda stacks: [any] -> [any] {
 }
 
 # The executor of a remediation stack: its RemediationExecutor, or None when
-# it is not rendered (mode off, executor = False, or no image to run). `cp`
-# is whether the env declares a control plane: the implied executor
-# (executor = True) renders only without one, because the control plane's
-# token exchange needs an org_id that only a declared RemediationExecutor
-# carries (a declared one without it is refused at render).
-_ml_remediation_executor = lambda s: any, cp: bool -> any {
-    _e = s.remediation.executor if typeof(s.remediation.executor) == "RemediationExecutor" else (RemediationExecutor {} if s.remediation.executor and not cp else None)
+# it is not rendered (mode off, executor = False, or none that names an
+# image). ML_REMEDIATOR_IMAGE is never a fallback: a forge upgrade that pins
+# an image must not start an executor in an env that asked for none.
+_ml_remediation_executor = lambda s: any -> any {
+    _e = s.remediation.executor if typeof(s.remediation.executor) == "RemediationExecutor" else None
     _e if _e and _e.image and s.remediation.mode != "off" else None
 }
 
 # The stacks whose executor renders.
-_ml_remediation_executor_stacks = lambda stacks: [any], cp: bool -> [any] {
-    [s for s in _ml_remediation_stacks(stacks) if _ml_remediation_executor(s, cp)]
+_ml_remediation_executor_stacks = lambda stacks: [any] -> [any] {
+    [s for s in _ml_remediation_stacks(stacks) if _ml_remediation_executor(s)]
+}
+
+# The remediation stacks that leave the executor on and name no image, so none
+# renders (output.ml_remediation_no_executor, which forge env render and env
+# deploy warn for). `cp` is whether the env declares a control plane, whose
+# token exchange needs the executor's org_id.
+_ml_remediation_no_executor = lambda stacks: [any], cp: bool -> [any] {
+    [{
+        "cluster": s.cluster.cluster
+        "mode": s.remediation.mode
+        "needs_org_id": cp and not (typeof(s.remediation.executor) == "RemediationExecutor" and s.remediation.executor.org_id.strip())
+        "image": ML_REMEDIATOR_IMAGE
+    } for s in _ml_remediation_stacks(stacks) if s.remediation.executor and not _ml_remediation_executor(s)]
 }
 
 # The executor's delivered key (credential = "key"; R3 b), one per stack whose
 # executor renders with it: the Secret its Deployment mounts (optional) at
 # the key directory, listed as a derived forge.ControlPlaneSecret so the
-# control plane delivers it and connect's delivery grant names it. Only a
-# declared forge.RemediationExecutor carries credential, so only declared
-# executors are read (the `cp` view of _ml_remediation_executor).
+# control plane delivers it and connect's delivery grant names it.
 ML_REMEDIATOR_KEY_SECRET: str = "forge-ml-remediator-key"
 _ml_remediation_cps = lambda stacks: [any] -> [ControlPlaneSecret] {
     [ControlPlaneSecret {
         name = ML_REMEDIATOR_KEY_SECRET
         cluster = s.cluster
-        namespace = _ml_remediation_executor(s, True).namespace
+        namespace = _ml_remediation_executor(s).namespace
         kind = ML_REMEDIATE_KEY_KIND
         reason = "the ML remediation executor's ml:remediate key (credential = \"key\")"
-    } for s in _ml_remediation_executor_stacks(stacks or [], True) if _ml_remediation_executor(s, True).credential == "key"]
+    } for s in _ml_remediation_executor_stacks(stacks or []) if _ml_remediation_executor(s).credential == "key"]
 }
 
 # The ConfigMap name and component label of a remediation policy.
@@ -1185,13 +1196,12 @@ _ml_install_charts = lambda stacks: [any] -> [any] {
 # "<cluster>/<namespace>" pairs the env already renders or declares, and
 # Kubernetes' own namespaces are never rendered. Labelled with the component
 # owner and never pruned: a namespace may hold more than the chart, and
-# deleting it deletes everything in it. `cp` is whether the env declares a
-# control plane (_ml_remediation_executor).
-_ml_namespaces = lambda stacks: [any], owner: str, rendered: [str], cp: bool -> [any] {
+# deleting it deletes everything in it.
+_ml_namespaces = lambda stacks: [any], owner: str, rendered: [str] -> [any] {
     _want = {"${_eso_context(x.chart)}/${x.chart.namespace}": [_eso_context(x.chart), x.chart.namespace] \
         for x in _ml_install_charts(stacks) if x.chart.delivery == "bundle"} \
         | {"${s.cluster.cluster}/${s.cluster.namespace}": [s.cluster.cluster, s.cluster.namespace] for s in _ml_remediation_stacks(stacks)} \
-        | {"${s.cluster.cluster}/${_ml_remediation_executor(s, cp).namespace}": [s.cluster.cluster, _ml_remediation_executor(s, cp).namespace] for s in _ml_remediation_executor_stacks(stacks, cp)} \
+        | {"${s.cluster.cluster}/${_ml_remediation_executor(s).namespace}": [s.cluster.cluster, _ml_remediation_executor(s).namespace] for s in _ml_remediation_executor_stacks(stacks)} \
         | {"${s.cluster.cluster}/${_ml_spare_ns(s, sp)}": [s.cluster.cluster, _ml_spare_ns(s, sp)] for s in stacks for sp in s.spares if sp.queue}
     [{
         apiVersion = "v1"

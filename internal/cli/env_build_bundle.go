@@ -617,6 +617,7 @@ func bundleShapeInputOf(doc envShapeDoc) bundle.ShapeInput {
 		AdminActions:        doc.Shape.AdminActions,
 		AgentEvents:         doc.Shape.AgentEvents,
 		Protection:          doc.Shape.Protection,
+		Remediation:         doc.Shape.Remediation,
 		Store: release.StoreProjection{
 			StoreSecrets: doc.Shape.StoreSecrets, GeneratedSecrets: doc.Shape.GeneratedSecrets,
 			OpenBao: doc.Shape.OpenBao, ExternalSecretsOperators: doc.Shape.ExternalSecretsOperators,

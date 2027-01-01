@@ -87,6 +87,12 @@ export const REDACTED = "[redacted]";
 export const KIND_PROP = "forge.kind";
 export const KIND_STATE = "state";
 
+/**
+ * The attribute that names the org, stamped globally by setTelemetryOrg or on
+ * one event by track()'s `org`. No prop can set it: PROP_KEY_RE is lowercase.
+ */
+export const ORG_ATTRIBUTE = "orgId";
+
 /** A prop value an event may carry. Anything else is dropped. */
 export type TrackValue = string | number | boolean;
 
@@ -99,6 +105,15 @@ export interface TrackOptions {
    * makes the person an active user.
    */
   state?: boolean;
+  /**
+   * The org this one event is about, when it is not (or may not be) the one
+   * setTelemetryOrg named: an opaque org id, sent as the event's `orgId`
+   * attribute and stored in product_events.OrgId. It wins over
+   * setTelemetryOrg for this event alone, and nothing else carries it. It
+   * follows setTelemetryOrg's tier rule: dropped outside `identified` and
+   * `full`, under GPC / DNT, and when it contains "@".
+   */
+  org?: string;
 }
 /** Props accepted by track(); non-conforming entries are dropped, not thrown on. */
 export type TrackProps = Record<string, unknown>;
@@ -121,6 +136,13 @@ export interface TelemetrySink {
    * Optional, so a sink written before it existed still type-checks.
    */
   setOrg?(id: string): void;
+  /**
+   * Stamp the crash-report user (setCrashReportUser) as the `userId` later
+   * spans carry; "" clears it. Unlike setUser it identifies nobody to
+   * analytics. Optional, so a sink written before it existed still
+   * type-checks.
+   */
+  setCrashReportUser?(id: string): void;
   disable(): void;
   /**
    * Export what is batched now, without waiting for the batch timer: the
@@ -206,6 +228,10 @@ const tierListeners = new Set<
 let warnedReserved = false;
 // The id the sink was last given, so a tier change re-stamps only a change.
 let lastStamped: string | null = null;
+// Whether that id was the crash-report user's rather than analytics'.
+let lastStampedCrash = false;
+// The user setCrashReportUser named, "" for none.
+let crashUser = "";
 
 /**
  * Event-name prefixes reserved for the runtime's and forge's own events
@@ -315,7 +341,8 @@ function enqueue(op: Pending): void {
  * `name` is a stable, low-cardinality event name ("onboarding_completed"),
  * not a sentence. `props` is bounded and redacted as described in the module
  * header; do not put user content in it. `{state: true}` marks an event the
- * page recorded on its own, not one the person caused (TrackOptions).
+ * page recorded on its own, not one the person caused; `{org}` names the org
+ * this one event is about (TrackOptions).
  */
 export function track(
   name: string,
@@ -371,6 +398,11 @@ export function recordProductEvent(
   // props are bounded, so the key cap never drops it.
   if (options?.state === true) {
     attributes[KIND_PROP] = KIND_STATE;
+  }
+  // Likewise the event's own org, under the same rule as setTelemetryOrg's.
+  const org = stampable(opaqueId(options?.org));
+  if (org !== "") {
+    attributes[ORG_ATTRIBUTE] = org;
   }
   try {
     if (sink) {
@@ -437,8 +469,7 @@ export function setTelemetryUser(id: string | null | undefined): void {
   namedUser = value;
   try {
     if (sink) {
-      lastStamped = stampable(value);
-      sink.setUser(lastStamped);
+      sendUser(userStamp(value));
     } else {
       pending = pending.filter((op) => op.kind !== "user");
       enqueue({ kind: "user", id: value });
@@ -447,6 +478,90 @@ export function setTelemetryUser(id: string | null | undefined): void {
     // Telemetry must never break the app.
   }
   notifyTier(before, false, false);
+}
+
+/**
+ * Name the user on error and trace telemetry while product analytics are
+ * off, for an app whose crash reporting has its own switch. While the tier is
+ * `off` (mode "off" or optOutOfAnalytics()) the `userId` global attribute is
+ * this id, so it is on every error report and span the SDK records; no
+ * product event is sent then, and it never identifies the visitor
+ * (`user_identified`). In every other tier setTelemetryUser's rules decide
+ * `userId` alone. Pass null to stop.
+ *
+ * It takes an opaque id by setTelemetryUser's bounds, and refuses one with an
+ * "@". Under Global Privacy Control or Do Not Track no id is sent. It is
+ * independent of setTelemetryUser: clear both on sign-out. Held until the SDK
+ * has started, where the last call names every held error. Never throws; a
+ * no-op on the server and after disableTelemetry().
+ */
+export function setCrashReportUser(id: string | null): void {
+  if (typeof window === "undefined" || disabled) {
+    return;
+  }
+  crashUser = opaqueId(id);
+  try {
+    const next = userStamp(namedUser);
+    if (next.crash || lastStampedCrash) {
+      sendUser(next);
+    }
+  } catch {
+    // Telemetry must never break the app.
+  }
+}
+
+/** The `userId` the SDK's spans should carry, and whether it is crashUser. */
+interface UserStamp {
+  id: string;
+  crash: boolean;
+}
+
+// What to stamp when analytics names `analyticsId`. The crash-report user
+// stands in only in `off`, where no product event is sent to carry it.
+function userStamp(analyticsId: string): UserStamp {
+  if (crashUser !== "" && analyticsTier() === "off") {
+    return { id: browserPrivacyOptOut() ? "" : crashUser, crash: true };
+  }
+  return { id: stampable(analyticsId), crash: false };
+}
+
+function sendUser({ id, crash }: UserStamp): void {
+  if (!sink) {
+    return;
+  }
+  lastStamped = id;
+  lastStampedCrash = crash;
+  if (!crash) {
+    sink.setUser(id);
+  } else if (sink.setCrashReportUser) {
+    sink.setCrashReportUser(id);
+  } else {
+    // A sink without it must not keep the analytics user it had.
+    sink.setUser("");
+  }
+}
+
+/**
+ * Clear the stamped `userId` when Global Privacy Control or Do Not Track has
+ * come on since it was stamped. The browser raises no event for that, so the
+ * runtime asks before each error it records. It only ever removes the id: the
+ * next setTelemetryUser, setCrashReportUser or tier change decides again.
+ * Never throws.
+ */
+export function withholdTelemetryUser(): void {
+  if (!lastStamped || !browserPrivacyOptOut()) {
+    return;
+  }
+  try {
+    sendUser({ id: "", crash: lastStampedCrash });
+  } catch {
+    // Telemetry must never break the app.
+  }
+}
+
+/** Whether the `userId` stamped now is the crash-report user's. */
+export function crashReportUserStamped(): boolean {
+  return lastStampedCrash && lastStamped !== "";
 }
 
 let namedOrg = "";
@@ -466,11 +581,16 @@ export function setTelemetryOrg(id: string | null | undefined): void {
   if (typeof window === "undefined" || disabled) {
     return;
   }
-  namedOrg =
-    typeof id === "string" && !id.includes("@")
-      ? id.trim().slice(0, MAX_USER_ID_CHARS)
-      : "";
+  namedOrg = opaqueId(id);
   stampOrg();
+}
+
+// An org or crash-report user id as the runtime may name it: trimmed and
+// bounded, "" for anything else, an email included.
+function opaqueId(id: unknown): string {
+  return typeof id === "string" && !id.includes("@")
+    ? id.trim().slice(0, MAX_USER_ID_CHARS)
+    : "";
 }
 
 // Give the sink the org the current tier allows, when it changed.
@@ -558,6 +678,7 @@ export function isTelemetryDisabled(): boolean {
 export function setTelemetrySink(next: TelemetrySink | null): void {
   sink = next;
   lastStamped = null;
+  lastStampedCrash = false;
   lastStampedOrg = null;
   const held = pending;
   pending = [];
@@ -567,10 +688,9 @@ export function setTelemetrySink(next: TelemetrySink | null): void {
   // Each held event is sent under the user it was recorded with, and the
   // latest held user is stamped last, for whatever comes after.
   const stamp = (id: string) => {
-    const value = stampable(id);
-    if (value !== lastStamped) {
-      lastStamped = value;
-      next.setUser(value);
+    const user = userStamp(id);
+    if (user.id !== lastStamped || user.crash !== lastStampedCrash) {
+      sendUser(user);
     }
   };
   let latest: string | undefined;
@@ -580,6 +700,11 @@ export function setTelemetrySink(next: TelemetrySink | null): void {
         if (analyticsTier() !== "off") {
           if (op.user !== undefined) {
             stamp(op.user);
+          }
+          // The event keeps the org it was recorded with, unless the tier no
+          // longer lets an id through.
+          if (!idsAllowed()) {
+            delete op.attributes[ORG_ATTRIBUTE];
           }
           next.track(op.name, op.attributes, op.at);
           sent(op.onSent);
@@ -591,9 +716,10 @@ export function setTelemetrySink(next: TelemetrySink | null): void {
       // Telemetry must never break the app.
     }
   }
-  if (latest !== undefined) {
+  // A crash-report user is stamped whether or not analytics named anyone.
+  if (latest !== undefined || userStamp(namedUser).crash) {
     try {
-      stamp(latest);
+      stamp(latest ?? namedUser);
     } catch {
       // Telemetry must never break the app.
     }
@@ -835,11 +961,14 @@ function notifyTier(
   if (after === before && !always) {
     return;
   }
-  const stamp = stampable(namedUser);
-  if (restamp && sink && stamp !== (lastStamped ?? "")) {
+  const user = userStamp(namedUser);
+  if (
+    restamp &&
+    sink &&
+    (user.id !== (lastStamped ?? "") || user.crash !== lastStampedCrash)
+  ) {
     try {
-      lastStamped = stamp;
-      sink.setUser(stamp);
+      sendUser(user);
     } catch {
       // Telemetry must never break the app.
     }
@@ -865,6 +994,8 @@ export function resetTrackState(): void {
   analyticsConsent = false;
   optedOut = null;
   namedUser = "";
+  crashUser = "";
+  lastStampedCrash = false;
   namedOrg = "";
   lastStampedOrg = null;
   extraLocalKeys.clear();

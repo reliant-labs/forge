@@ -88,6 +88,7 @@ func init() {
 		},
 		LoadProjectStoreFrom: loadProjectStoreFrom,
 	})
+	factory.SetReadIssue(readIssueForTest)
 	factory.SetDebugAPI(factory.DebugAPI{
 		WorkloadEnv: localWorkloadChildEnv,
 		WorkloadNames: func(ctx context.Context, projectDir, env string) ([]string, error) {

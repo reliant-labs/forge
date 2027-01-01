@@ -3,6 +3,7 @@ package migratekit
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"maps"
@@ -88,13 +89,14 @@ func (p *queryCutProxy) serve(client net.Conn) {
 	requests := make(chan []byte)
 	go func() {
 		defer close(requests)
-		for {
-			b := make([]byte, 64<<10)
-			n, err := client.Read(b)
+		// Startup has only a length prefix; subsequent frontend messages have
+		// a type byte followed by a length that includes the four length bytes.
+		for startup := true; ; startup = false {
+			b, err := readProxyMessage(client, startup)
 			if err != nil {
 				return
 			}
-			requests <- b[:n]
+			requests <- b
 		}
 	}()
 	defer func() {
@@ -139,6 +141,97 @@ func (p *queryCutProxy) serve(client net.Conn) {
 				return
 			}
 		}
+	}
+}
+
+// readProxyMessage uses ReadFull so neither fragmented nor coalesced TCP reads
+// change which query is inspected. These test connections use sslmode=disable.
+func readProxyMessage(r io.Reader, startup bool) ([]byte, error) {
+	header := 5
+	if startup {
+		header = 4
+	}
+	b := make([]byte, header)
+	if _, err := io.ReadFull(r, b); err != nil {
+		return nil, err
+	}
+	n := int(binary.BigEndian.Uint32(b[header-4:]))
+	if n < 4 || n > 64<<20 {
+		return nil, errors.New("invalid frontend message length")
+	}
+	b = append(b, make([]byte, n-4)...)
+	_, err := io.ReadFull(r, b[header:])
+	return b, err
+}
+
+func TestQueryCutProxyFramesQueries(t *testing.T) {
+	for _, fragmented := range []bool{true, false} {
+		name := "coalesced"
+		if fragmented {
+			name = "fragmented"
+		}
+		t.Run(name, func(t *testing.T) {
+			backend, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = backend.Close() }()
+			// A minimal startup packet, then two queries. Only BEGIN may reach
+			// the backend: COMMIT must be decoded and cut in either layout.
+			startup := []byte{0, 0, 0, 8, 0, 3, 0, 0}
+			query := func(s string) []byte {
+				b := append([]byte{'Q', 0, 0, 0, 0}, []byte(s)...)
+				b = append(b, 0)
+				binary.BigEndian.PutUint32(b[1:5], uint32(len(b)-1))
+				return b
+			}
+			want := append(startup, query("BEGIN")...)
+			wire := append(append([]byte(nil), want...), query("COMMIT")...)
+			got := make(chan []byte, 1)
+			go func() {
+				c, err := backend.Accept()
+				if err != nil {
+					got <- nil
+					return
+				}
+				defer func() { _ = c.Close() }()
+				b, _ := io.ReadAll(c)
+				got <- b
+			}()
+			client, proxyClient := net.Pipe()
+			defer func() { _ = client.Close() }()
+			if err := client.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			p := &queryCutProxy{t: t, server: backend.Addr().String(), query: []byte("COMMIT\x00"), left: 1}
+			go p.serve(proxyClient)
+			if fragmented {
+				// net.Pipe makes each byte a separate read, deterministically
+				// splitting both length fields and query bodies across writes.
+				for _, b := range wire {
+					if _, err := client.Write([]byte{b}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else if _, err := client.Write(wire); err != nil {
+				t.Fatal(err)
+			}
+			var b [1]byte
+			if _, err := client.Read(b[:]); !errors.Is(err, io.EOF) {
+				t.Fatalf("cut read = %v, want EOF", err)
+			}
+			if !p.cut() {
+				t.Fatal("COMMIT was not cut")
+			}
+			select {
+			case b := <-got:
+				if !bytes.Equal(b, want) {
+					t.Fatalf("forwarded %q, want %q", b, want)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("backend did not disconnect")
+			}
+		})
 	}
 }
 

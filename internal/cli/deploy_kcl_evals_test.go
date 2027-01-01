@@ -265,6 +265,67 @@ func TestKCLEvalCache_TraversalSuffixNeverReturnsStaleOutput(t *testing.T) {
 	}
 }
 
+// Whatever a computed name is, "on" never answers with an old result: a
+// protected one stays in its directory, and any other is evaluated each time.
+func TestKCLEvalCache_ComputedNames(t *testing.T) {
+	testkit.Slow(t, "evaluates KCL a dozen times")
+	kclplugin.Register()
+	const protected = `lambda name: str -> str { file.read("alerts/" + name.replace("/", "") + ".sql") }`
+	for _, c := range []struct{ name, read, value, reached string }{
+		{"climb", protected, `"../other"`, "alerts/..other.sql"},
+		{"two dots", protected, `".."`, "alerts/...sql"},
+		{"one dot", protected, `"."`, "alerts/..sql"},
+		{"empty", protected, `""`, "alerts/.sql"},
+		{"own replace", `lambda name -> str { file.read("alerts/" + name.replace("/", "") + ".sql") }`, `{replace = lambda a, b { "../other" }}`, "other.sql"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			resetDevStackGlobals(t)
+			t.Setenv(kclEvalCacheEnv, kclEvalOn)
+			app := kclInputsProject(t)
+			writeKCLFiles(t, app, map[string]string{
+				"deploy/kcl/prod/main.k": "import file\n_read = " + c.read + "\noutput = _read(" + c.value + ")\n",
+			})
+			ctx := withKCLEvalCache(t.Context())
+			for _, want := range []string{"first", "second"} {
+				writeKCLFiles(t, app, map[string]string{c.reached: want})
+				if out, err := evalProd(ctx, app); err != nil || !strings.Contains(out, want) {
+					t.Errorf("%s says %q, the evaluation says %q (%v)", c.reached, want, out, err)
+				}
+			}
+			cached := !strings.Contains(kclEvalCacheFrom(ctx).summary(), "not cacheable")
+			if want := c.read == protected; cached != want {
+				t.Errorf("cacheable = %t, want %t", cached, want)
+			}
+		})
+	}
+}
+
+// The protected form is safe only because KCL refuses, while it evaluates, a
+// value of another type for a str parameter: a dict could bring a replace of
+// its own.
+func TestKCLRefusesADictForAStrParameter(t *testing.T) {
+	testkit.Slow(t, "evaluates KCL")
+	resetDevStackGlobals(t)
+	kclplugin.Register()
+	t.Setenv(kclEvalCacheEnv, kclEvalOn)
+	app := kclInputsProject(t)
+	writeKCLFiles(t, app, map[string]string{
+		"other.sql": "outside the directory",
+		"deploy/kcl/prod/main.k": `import file
+_read = lambda name: str -> str { file.read("alerts/" + name.replace("/", "") + ".sql") }
+_d: any = {replace = lambda a, b { "../other" }}
+output = _read(_d)
+`,
+	})
+	if _, err := kclProdFingerprint(t, app); err != nil {
+		t.Fatalf("the form must be covered, or this proves nothing: %v", err)
+	}
+	out, err := evalProd(withKCLEvalCache(t.Context()), app)
+	if err == nil || !strings.Contains(err.Error(), "expect str, got dict") || strings.Contains(out, "outside the directory") {
+		t.Fatalf("evaluation = %q, %v; want KCL to refuse the dict", out, err)
+	}
+}
+
 // A dry run evaluates the declaration nine times for two distinct inputs, and
 // only reads: a call that is not listed here is a change to what it promises.
 func TestDeployDryRun_KCLEvaluationsAndCalls(t *testing.T) {

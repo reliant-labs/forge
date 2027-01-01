@@ -5,6 +5,7 @@ package cli
 // cannot judge is a refusal.
 
 import (
+	"encoding/json"
 	"io/fs"
 	"maps"
 	"os"
@@ -30,10 +31,13 @@ func writeKCLFiles(t *testing.T, dir string, files map[string]string) {
 }
 
 // kclInputsProject is a project the text rules give up on: it imports another
-// forge project, reads files by literal, constant and glob pattern, and has
+// forge project, reads files by literal, constant and computed path, and has
 // a field named key_file.
 func kclInputsProject(t *testing.T) string {
 	t.Helper()
+	inside := kclNameStaysInside
+	kclNameStaysInside = true
+	t.Cleanup(func() { kclNameStaysInside = inside })
 	root := t.TempDir()
 	writeKCLFiles(t, root, map[string]string{
 		"app/forge.yaml":              "name: app\n",
@@ -53,10 +57,9 @@ schema Key:
 _modpath = file.modpath()
 version = file.read("go.mod")
 stacks = fp.dev_stacks()
-envs = file.glob(_modpath + "/*")
-site = "../site/web"
+has_prod = file.exists(_modpath + "/prod")
 `,
-		"app/deploy/kcl/lib/alerts.k": "import file\n\n_alerts = file.glob(\"alerts/*\")\nalert = lambda name: str -> str {\n    file.read(\"alerts/a.sql\")\n}\n",
+		"app/deploy/kcl/lib/alerts.k": "import file\n\nalert = lambda name: str -> str {\n    file.read(\"alerts/\" + name.replace(\"/\", \"\") + \".sql\")\n}\n",
 		"app/deploy/kcl/lib/paths.k":  "import file\n\nSQL: str = \"sql/schema.sql\"\nschema_sql = file.read(SQL)\nmaybe = file.exists(\"sql/absent.sql\")\n",
 		"app/deploy/kcl/dev/main.k":   "import file\nhome = file.read_env(\"HOME\")\n",
 		"app/alerts/a.sql":            "select 1",
@@ -86,9 +89,7 @@ func TestKCLEnvFingerprint_EveryInputChangesTheKey(t *testing.T) {
 	if again, err := kclProdFingerprint(t, app); err != nil || again != fp {
 		t.Fatalf("unchanged inputs gave another key (%v)", err)
 	}
-	// What only dev reads is not an input of prod... but everything below
-	// deploy/kcl is, through file.glob(file.modpath() + "/*").
-	writeKCLFiles(t, app, map[string]string{"docs/notes.md": "x", "sql/other.sql": "x"})
+	writeKCLFiles(t, app, map[string]string{"docs/notes.md": "x", "sql/other.sql": "x", "deploy/kcl/dev/main.k": "x = 1\n"})
 	if again, err := kclProdFingerprint(t, app); err != nil || again != fp {
 		t.Fatalf("files prod does not read gave another key (%v)", err)
 	}
@@ -104,8 +105,7 @@ func TestKCLEnvFingerprint_EveryInputChangesTheKey(t *testing.T) {
 		{"sql/absent.sql", ""},
 		{"alerts/b.sql", "select 2"},
 		{"alerts/deep/c.sql", "select 3"},
-		{"site/web.sql", "reached by ../site/web"},
-		{"deploy/site/web", "reached by ../site/web"},
+		{"alerts/a.sql", "select 4"},
 		{"../shared/deploy/kcl/names.k", "API = \"other\"\n"},
 		{"../shared/deploy/kcl/kcl.mod", "[package]\nname = \"other\"\n"},
 	} {
@@ -127,29 +127,39 @@ func TestKCLEnvFingerprint_EveryInputChangesTheKey(t *testing.T) {
 	}
 }
 
-// A path known up to the middle of a name can climb back into the same
-// directory.
-func TestKCLEnvFingerprint_ClimbFromTheMiddleOfAName(t *testing.T) {
-	for name, body := range map[string]string{
-		"slash first":          "s = file.glob(\"alerts/pre*/../x.sql\")\n",
-		"name first":           "s = file.glob(\"alerts/pre*a/../x.sql\")\n",
-		"pattern":              "s = file.glob(\"alerts/a*/../x.sql\")\n",
-		"pattern after the ..": "s = file.glob(\"alerts/a*/../x*\")\n",
+// A file that goes away is a new key too, and so is one a pattern matches.
+func TestKCLEnvFingerprint_FilesOfADirectory(t *testing.T) {
+	for name, c := range map[string]struct{ body, other string }{
+		"name":            {"s = lambda n: str -> str { file.read(\"alerts/\" + n.replace(\"/\", \"\") + \".sql\") }\n", "docs/x.sql"},
+		"interpolated":    {"s = lambda n: str -> str { file.read(\"alerts/a${n.replace('/', '')}\") }\n", "docs/x.sql"},
+		"outer parameter": {"s = lambda n: str { lambda m { file.read(\"alerts/\" + n.replace(\"/\", \"\") + \".sql\") } }\n", "docs/x.sql"},
+		"pattern":         {"s = file.glob(\"alerts/a*.sql\")\n", "alerts/other.sql"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := kclInputsProject(t)
-			writeKCLFiles(t, app, map[string]string{"deploy/kcl/prod/main.k": "import file\n" + body})
-			before, err := kclProdFingerprint(t, app)
-			if err != nil {
+			writeKCLFiles(t, app, map[string]string{"deploy/kcl/prod/main.k": "import file\n" + c.body})
+			key := func() string {
+				t.Helper()
+				fp, err := kclProdFingerprint(t, app)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return fp
+			}
+			start := key()
+			writeKCLFiles(t, app, map[string]string{c.other: "not read"})
+			if key() != start {
+				t.Error("a file it cannot read gave another key")
+			}
+			writeKCLFiles(t, app, map[string]string{"alerts/a.sql": "select 2"})
+			changed := key()
+			writeKCLFiles(t, app, map[string]string{"alerts/ab.sql": "select 1"})
+			added := key()
+			if err := os.Remove(filepath.Join(app, "alerts", "a.sql")); err != nil {
 				t.Fatal(err)
 			}
-			writeKCLFiles(t, app, map[string]string{"alerts/other.sql": "not read"})
-			if again, err := kclProdFingerprint(t, app); err != nil || again != before {
-				t.Fatalf("a file it cannot read gave another key (%v)", err)
-			}
-			writeKCLFiles(t, app, map[string]string{"alerts/x.sql": "select 1"})
-			if after, err := kclProdFingerprint(t, app); err != nil || after == before {
-				t.Errorf("a new alerts/x.sql kept the key (%v)", err)
+			if removed := key(); changed == start || added == changed || removed == added {
+				t.Error("a changed, new or deleted file kept the key")
 			}
 		})
 	}
@@ -176,45 +186,126 @@ func TestKCLEnvFingerprint_UnknownSuffixRefused(t *testing.T) {
 	}
 }
 
+// Entering more lambdas must not turn an untrusted outer parameter into a str.
+func TestKCLEnvFingerprint_NestedUntypedParameters(t *testing.T) {
+	for _, param := range []string{"n", "n: any"} {
+		for _, fn := range kclPathFuncs {
+			for _, path := range []string{
+				`"alerts/" + n.replace("/", "") + ".sql"`,
+				`"alerts/${n.replace('/', '')}.sql"`,
+			} {
+				for _, inner := range []string{"lambda m", "lambda m { lambda p"} {
+					t.Run(param+"/"+fn+"/"+path+"/"+inner, func(t *testing.T) {
+						app := kclInputsProject(t)
+						body := "import file\nx = lambda " + param + " { " + inner + " { file." + fn + "(" + path + ") } }\n"
+						if strings.Contains(inner, "lambda p") {
+							body = strings.TrimSuffix(body, "\n") + " }\n"
+						}
+						writeKCLFiles(t, app, map[string]string{"deploy/kcl/prod/main.k": body})
+						if _, err := kclProdFingerprint(t, app); err == nil || !strings.Contains(err.Error(), "only the evaluation knows") {
+							t.Fatalf("refusal = %v, want an unknown-path refusal", err)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+// A dict's replace is not str.replace: it can escape the directory that a
+// sanitized string would stay inside. Cache-on must still read fresh output.
+func TestKCLEvalCache_NestedUntypedParameterReadsOutsideDirectory(t *testing.T) {
+	if testing.Short() {
+		t.Skip("executes real KCL child processes; runs in task test")
+	}
+	resetDevStackGlobals(t)
+	t.Setenv(kclEvalCacheEnv, kclEvalOn)
+	for _, param := range []string{"n", "n: any"} {
+		t.Run(param, func(t *testing.T) {
+			app := kclInputsProject(t)
+			writeKCLFiles(t, app, map[string]string{
+				"deploy/kcl/prod/main.k": `import file
+_outer = lambda ` + param + ` { lambda m { file.read("alerts/" + n.replace("/", "") + ".sql") } }
+_inner = _outer({replace = lambda a, b { "../other" }})
+output = _inner(0)
+`,
+				"other.sql": "first",
+			})
+			ctx := withKCLEvalCache(t.Context())
+			for _, want := range []string{"first", "second"} {
+				writeKCLFiles(t, app, map[string]string{"other.sql": want})
+				out, err := evalProd(ctx, app)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var doc struct{ Output string }
+				if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Output != want {
+					t.Fatalf("output = %s (%v), want %q", out, err, want)
+				}
+			}
+			if got := kclEvalCacheFrom(ctx).summary(); !strings.Contains(got, "2 asked for, 2 run; not cacheable: 2") {
+				t.Errorf("summary = %q, want both evaluations refused caching", got)
+			}
+		})
+	}
+}
+
 func TestKCLEnvFingerprint_Refusals(t *testing.T) {
 	const main = "deploy/kcl/prod/main.k"
 	for name, c := range map[string]struct{ file, body, want string }{
-		"clock":            {main, "import datetime\nx = datetime.now()\n", "datetime.now"},
-		"aliased clock":    {main, "import datetime as d\nx = d.today()\n", "datetime.today"},
-		"random":           {main, "import crypto\nx = crypto.uuid()\n", "crypto.uuid"},
-		"file hash":        {main, "import crypto\nx = crypto.filesha256(\"a\")\n", "crypto.filesha256"},
-		"environment":      {main, "import file\nx = file.read_env(\"HOME\")\n", "file.read_env"},
-		"write":            {main, "import file\nx = file.write(\"a\", \"b\")\n", "file.write"},
-		"dump":             {main, "import json\nx = json.dump_to_file({}, \"a\")\n", "json.dump_to_file"},
-		"lookup":           {main, "import net\nx = net.fqdn()\n", "net.fqdn"},
-		"live plugin":      {main, "import kcl_plugin.forge as fp\nx = fp.resolve_port(\"a\", 1)\n", "resolve_port"},
-		"unknown plugin":   {main, "import kcl_plugin.forge as fp\nx = fp.brand_new()\n", "brand_new"},
-		"other plugin":     {main, "import kcl_plugin.other as o\nx = o.f()\n", "kcl_plugin.other"},
-		"function value":   {main, "import file\nr = file.read\nx = r(\"a\")\n", "file.read"},
-		"parenthesised":    {main, "import file\nx = (file.read)(\"a\")\n", "file.read"},
-		"keyword path":     {main, "import file\nx = file.read(filepath=\"a\")\n", "arguments"},
-		"parameter path":   {main, "import file\nx = lambda p: str -> str { file.read(p) }\n", "only the evaluation knows"},
-		"option path":      {main, "import file\nx = file.read(option(\"p\"))\n", "only the evaluation knows"},
-		"absolute path":    {main, "import file\nx = file.read(\"/etc/hostname\")\n", "absolute"},
-		"climbing path":    {main, "import file\nx = file.read(\"../a\")\n", `".."`},
-		"assembled climb":  {main, "import file\n_n = \".\" + \"./x\"\nx = file.glob(\"alerts/*\")\n", "put together"},
-		"interpolated":     {main, "import file\n_n = \"a/.${'.'}/x\"\nx = file.glob(\"alerts/*\")\n", "put together"},
-		"repeated dots":    {main, "import file\n_n = \".\" * 2\nx = file.glob(\"alerts/*\")\n", "put together"},
-		"bare climb":       {main, "import file\n_n = \"..\"\nx = file.glob(\"alerts/*\")\n", "nothing after it"},
-		"climb out":        {main, "import file\n_n = \"../../../x\"\nx = file.glob(\"alerts/*\")\n", "out of the project"},
-		"rebound constant": {main, "import file\n_p = \"a\"\nx = lambda _p: str -> str { file.read(_p) }\n", "not constant"},
-		"schema default":   {main, "import file\nschema S:\n    p: str = \"a\"\n    x: str = file.read(p)\n", "only the evaluation knows"},
-		"does not parse":   {main, "x = = 1\n", "does not parse"},
-		"missing import":   {main, "import lib.absent\n", "does not find its import"},
-		"import above":     {main, "import ...outside\n", "outside its package"},
-		"shadowed builtin": {"deploy/kcl/file.k", "x = 1\n", "name of a built-in module"},
-		"kpm dependency":   {"deploy/kcl/kcl.mod", "[dependencies]\nk8s = \"1.31\"\n", "[dependencies]"},
-		"profile":          {"deploy/kcl/kcl.mod", "[profile]\nentries = [\"x.k\"]\n", "[profile]"},
-		"settings":         {"deploy/kcl/kcl.yaml", "kcl_options: []\n", "kcl.yaml"},
-		"imported project": {"../shared/deploy/kcl/names.k", "import file\nAPI = file.read_env(\"A\")\n", "file.read_env"},
-		"broken import":    {"go.mod", "module example.com/app\n", "[forge_projects]"},
+		"clock":               {main, "import datetime\nx = datetime.now()\n", "datetime.now"},
+		"aliased clock":       {main, "import datetime as d\nx = d.today()\n", "datetime.today"},
+		"random":              {main, "import crypto\nx = crypto.uuid()\n", "crypto.uuid"},
+		"file hash":           {main, "import crypto\nx = crypto.filesha256(\"a\")\n", "crypto.filesha256"},
+		"environment":         {main, "import file\nx = file.read_env(\"HOME\")\n", "file.read_env"},
+		"write":               {main, "import file\nx = file.write(\"a\", \"b\")\n", "file.write"},
+		"dump":                {main, "import json\nx = json.dump_to_file({}, \"a\")\n", "json.dump_to_file"},
+		"lookup":              {main, "import net\nx = net.fqdn()\n", "net.fqdn"},
+		"live plugin":         {main, "import kcl_plugin.forge as fp\nx = fp.resolve_port(\"a\", 1)\n", "resolve_port"},
+		"unknown plugin":      {main, "import kcl_plugin.forge as fp\nx = fp.brand_new()\n", "brand_new"},
+		"other plugin":        {main, "import kcl_plugin.other as o\nx = o.f()\n", "kcl_plugin.other"},
+		"function value":      {main, "import file\nr = file.read\nx = r(\"a\")\n", "file.read"},
+		"parenthesised":       {main, "import file\nx = (file.read)(\"a\")\n", "file.read"},
+		"keyword path":        {main, "import file\nx = file.read(filepath=\"a\")\n", "arguments"},
+		"parameter path":      {main, "import file\nx = lambda p: str -> str { file.read(p) }\n", "only the evaluation knows"},
+		"option path":         {main, "import file\nx = file.read(option(\"p\"))\n", "only the evaluation knows"},
+		"absolute path":       {main, "import file\nx = file.read(\"/etc/hostname\")\n", "absolute"},
+		"climbing path":       {main, "import file\nx = file.read(\"../a\")\n", `".."`},
+		"computed piece":      {main, "import file\nx = lambda n: str -> str { file.read(\"alerts/\" + n + \".sql\") }\n", "only the evaluation knows"},
+		"list piece":          {main, "import file\nx = [file.exists(\"alerts/\" + e) for e in [\"a\"]]\n", "only the evaluation knows"},
+		"nothing but a name":  {main, "import file\nx = lambda n: str -> str { file.read(\"alerts/\" + n.replace(\"/\", \"\")) }\n", "only the evaluation knows"},
+		"name and dots":       {main, "import file\nx = lambda n: str -> str { file.read(\"alerts/.\" + n.replace(\"/\", \"\") + \"/a.sql\") }\n", "only the evaluation knows"},
+		"name without folder": {main, "import file\nx = lambda n: str -> str { file.read(n.replace(\"/\", \"\") + \".sql\") }\n", "only the evaluation knows"},
+		"name and unknown":    {main, "import file\nx = lambda n: str, m: str -> str { file.read(\"alerts/\" + n.replace(\"/\", \"\") + \"-\" + m + \".sql\") }\n", "only the evaluation knows"},
+		"name in a pattern":   {main, "import file\nx = lambda n: str -> [str] { file.glob(\"alerts/\" + n.replace(\"/\", \"\") + \".sql\") }\n", "only the evaluation knows"},
+		"one slash replaced":  {main, "import file\nx = lambda n: str -> str { file.read(\"alerts/\" + n.replace(\"/\", \"\", 1) + \".sql\") }\n", "only the evaluation knows"},
+		"other replace":       {main, "import file\nx = lambda n: str -> str { file.read(\"alerts/\" + n.replace(\"a\", \"/\") + \".sql\") }\n", "only the evaluation knows"},
+		"untyped name":        {main, "import file\nx = lambda n -> str { file.read(\"alerts/\" + n.replace(\"/\", \"\") + \".sql\") }\n", "only the evaluation knows"},
+		"any name":            {main, "import file\nx = lambda n: any -> str { file.read(\"alerts/\" + n.replace(\"/\", \"\") + \".sql\") }\n", "only the evaluation knows"},
+		"rebound name":        {main, "import file\nx = lambda n: str -> [str] { [file.read(\"alerts/\" + n.replace(\"/\", \"\") + \".sql\") for n in [1]] }\n", "only the evaluation knows"},
+		"name set outside":    {main, "import file\nn = {}\n_p = n.replace(\"/\", \"\")\nx = lambda n: str -> str { file.read(\"alerts/\" + _p + \".sql\") }\n", "only the evaluation knows"},
+		"climb after a name":  {main, "import file\nx = lambda n: str -> str { file.read(\"alerts/x\" + n.replace(\"/\", \"\") + \"/../a.sql\") }\n", `".."`},
+		"climb in a constant": {main, "import file\n_n = \".\" + \"./x\"\nx = file.read(\"alerts/\" + _n)\n", `".."`},
+		"climb in a pattern":  {main, "import file\nx = file.glob(\"alerts/a*/../x.sql\")\n", `".."`},
+		"dots in a pattern":   {main, "import file\nx = file.glob(\"alerts/.*/x.sql\")\n", "can match"},
+		"size":                {main, "import file\nx = file.size(\"alerts\")\n", "file.size"},
+		"absolute form":       {main, "import file\nx = file.abs(\"alerts\")\n", "file.abs"},
+		"rebound constant":    {main, "import file\n_p = \"a\"\nx = lambda _p: str -> str { file.read(_p) }\n", "not constant"},
+		"schema default":      {main, "import file\nschema S:\n    p: str = \"a\"\n    x: str = file.read(p)\n", "only the evaluation knows"},
+		"does not parse":      {main, "x = = 1\n", "does not parse"},
+		"missing import":      {main, "import lib.absent\n", "does not find its import"},
+		"import above":        {main, "import ...outside\n", "outside its package"},
+		"shadowed builtin":    {"deploy/kcl/file.k", "x = 1\n", "name of a built-in module"},
+		"kpm dependency":      {"deploy/kcl/kcl.mod", "[dependencies]\nk8s = \"1.31\"\n", "[dependencies]"},
+		"profile":             {"deploy/kcl/kcl.mod", "[profile]\nentries = [\"x.k\"]\n", "[profile]"},
+		"settings":            {"deploy/kcl/kcl.yaml", "kcl_options: []\n", "kcl.yaml"},
+		"imported project":    {"../shared/deploy/kcl/names.k", "import file\nAPI = file.read_env(\"A\")\n", "file.read_env"},
+		"broken import":       {"go.mod", "module example.com/app\n", "[forge_projects]"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			if _, err := kclFactsOf(c.body); strings.HasSuffix(c.file, ".k") && name != "does not parse" && err != nil {
+				t.Fatalf("the case is no KCL: %v", err)
+			}
 			app := kclInputsProject(t)
 			writeKCLFiles(t, app, map[string]string{c.file: c.body})
 			_, err := kclProdFingerprint(t, app)
@@ -222,6 +313,15 @@ func TestKCLEnvFingerprint_Refusals(t *testing.T) {
 				t.Fatalf("refusal = %v, want one naming %q", err, c.want)
 			}
 		})
+	}
+}
+
+// Where a backslash separates too, no name stays in its directory.
+func TestKCLEnvFingerprint_NamesOnWindows(t *testing.T) {
+	app := kclInputsProject(t)
+	kclNameStaysInside = false
+	if _, err := kclProdFingerprint(t, app); err == nil || !strings.Contains(err.Error(), "alerts.k: "+kclUnknownPath) {
+		t.Fatalf("refusal = %v", err)
 	}
 }
 

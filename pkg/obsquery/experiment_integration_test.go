@@ -203,6 +203,11 @@ func TestExperimentReadoutOverAPopulation(t *testing.T) {
 		if !got.FirstAssignedAt.Equal(at("2026-11-01T10:00:00Z")) || !got.LastAssignedAt.Equal(at("2026-11-07T12:00:00Z")) {
 			t.Errorf("settings %v: assignments [%v, %v]", settings, got.FirstAssignedAt, got.LastAssignedAt)
 		}
+		// Every prod order the filter matches, assigned units' or not (u12's
+		// is stage's, u3's free one is filtered out). v1's names no user.
+		if got.OutcomeEvents != 12 || got.OutcomeEventsWithoutUnit != 1 {
+			t.Errorf("settings %v: outcome events %d, without a unit %d; want 12, 1", settings, got.OutcomeEvents, got.OutcomeEventsWithoutUnit)
+		}
 	}
 
 	acct := q

@@ -150,6 +150,7 @@ func TestExperimentReadoutParse(t *testing.T) {
 		{"arm", "treatment", uint64(40), uint64(9), uint64(30), uint64(8), at(2), at(9)},
 		{"arm", "stale", uint64(1), uint64(0), uint64(1), uint64(0), at(3), at(3)},
 		{"conflicted", "", uint64(2), uint64(0), uint64(0), uint64(0), at(1), at(10)},
+		{"outcome", "", uint64(70), uint64(12), uint64(0), uint64(0), at(4), at(11)},
 	}}
 	got, err := experimentQuery().Parse(rows)
 	if err != nil {
@@ -166,6 +167,10 @@ func TestExperimentReadoutParse(t *testing.T) {
 	}
 	if got.Assigned != 41 || got.Converted != 9 || got.WindowComplete != 31 || got.WindowCompleteConverted != 8 || got.Pending() != 10 {
 		t.Errorf("totals %+v, pending %d", got, got.Pending())
+	}
+	// The outcome row is neither an arm nor an assignment.
+	if got.OutcomeEvents != 70 || got.OutcomeEventsWithoutUnit != 12 {
+		t.Errorf("outcome events %d, without a unit %d", got.OutcomeEvents, got.OutcomeEventsWithoutUnit)
 	}
 	if got.Conflicted != 2 || !got.FirstAssignedAt.Equal(at(1)) || !got.LastAssignedAt.Equal(at(10)) {
 		t.Errorf("conflicted %d, assignments [%v, %v]", got.Conflicted, got.FirstAssignedAt, got.LastAssignedAt)

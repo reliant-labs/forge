@@ -128,12 +128,33 @@ when adding sensitive files. Existing owned Dockerfiles and CI remain yours.
 `output: server` retains workspace dependencies in the image; standalone output
 is a smaller traced runtime.
 
+## One copy of React and React Query
+
+pnpm links each `packages/*` member against its own copies of what it
+depends on. When another member needs a different React than your Next.js app
+(an Expo app pins one exactly), `packages/hooks` ends up with a second
+`@tanstack/react-query`, and a hook from it reads a context your app's
+`<QueryClientProvider>` never wrote: `No QueryClient set`, although the
+project typechecks.
+
+A workspace `next.config.ts` therefore resolves React, React Query and the
+web runtime's other peers from the app when `packages/*` imports them (the
+`sharedPackages` block in its `webpack` function). Vite and Vitest do the same
+through `resolve.dedupe`. Keep the block if you edit the config, and add a
+library to `singletons` when a shared package hands one of its objects to the
+app. `forge project upgrade` adds the block to an unedited webpack function
+and names the file otherwise.
+
 ## How the pieces fit together
 
-The `@<project>/hooks` package is **DOM-free** — its `tsconfig.json`
-omits the `DOM` lib so accidentally reaching for `document` or
-`window` is a compile error. This is what makes the same hooks usable
-from Next.js and React Native.
+The `@<project>/hooks` package is intended to be usable from both
+Next.js and React Native. Its `tsconfig.json` omits the `DOM` lib but
+includes `WebWorker` types for shared APIs such as `AbortSignal`. This is
+not a portability guarantee: for example, TypeScript accepts `location`
+and `indexedDB` with those types even though a native runtime may not
+provide them. Keep platform-specific globals and behavior in frontend-owned
+adapters, and verify shared code on each target rather than relying on
+typechecking alone.
 
 Because the hooks package can't construct its own fetch-based
 Transport (that's frontend-specific), it exposes a tiny `transport.ts`

@@ -111,6 +111,9 @@ var reasonExplanations = []reasonExplanation{
 	{[]string{"scope_missing"}, func(c explainCtx) forgeErrorExplanation {
 		return forgeErrorExplanation{"The credential lacks a permission this needs (error_scopes names it). Sign in as someone who has it, or ask an organization admin for the grant.", []string{c.login}, "no"}
 	}},
+	{[]string{reasonAccessPersonRequired}, func(explainCtx) forgeErrorExplanation {
+		return forgeErrorExplanation{"Making a bypass token or share link for an env behind an access gate is a person's act, and this credential is software's (a machine credential, or the sign-in an agent's forge has). Nothing was made. Do not retry: give your user the commands the error prints, which they run with standalone forge in their own terminal.", nil, "no"}
+	}},
 	{[]string{deploytarget.ReasonDeliveryPolicyChangeReasonRequired, deploytarget.ReasonDeliveryPolicyChangeQuorumRequired}, func(explainCtx) forgeErrorExplanation {
 		return forgeErrorExplanation{"This deploy's KCL loosens the env's delivery policy (policy_change.changes lists how), and the control plane admits that only from an org owner or admin signed in as themselves, with a reason (and, where the policy enforces approvals by several people, an owner). Nothing was recorded. Do not retry or add the flag yourself: ask your user whether the loosening is intended. If it is, they run the command themselves; if not, put the control back in the KCL. The person's command is the same one with --" + policyChangeReasonFlag + " \"<why>\".", nil, "no"}
 	}},

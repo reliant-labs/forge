@@ -54,7 +54,8 @@ secrets removed; the project's pinned forge_version; the agent harness
 forge detected; and a random install id used only for rate limiting. Never
 file contents or environment values. --dry-run prints the exact payload
 without sending it. forge sends no report unless someone runs this command
-(its anonymous usage events are another matter: forge telemetry --help).
+(its usage events with a random install id are another matter: forge
+telemetry --help).
 
 When you are logged in (forge login), the report carries your user id so
 the team can follow up; --anonymous leaves it off. A token in

@@ -69,21 +69,35 @@ func versionTableOf(cfg *postgres.Config) (schema, table string) {
 // version. A file that names the version table is left to the old way, where
 // the version is written after it.
 func (g *lockGuard) commitsWithItsVersion(body []byte) bool {
-	if g.versionTable == "" || !g.atomic {
-		return false
-	}
-	plan := planFile(body)
+	return g.versionTable != "" && g.atomic && isWhole(planFile(body), body, g.versionTable)
+}
+
+// isWhole reports whether a file planned as plan may run in one transaction
+// with the version it writes to versionTable.
+func isWhole(plan filePlan, body []byte, versionTable string) bool {
 	if !plan.atomic || len(plan.creates) > 0 {
 		return false
 	}
 	for _, s := range splitStatements(string(body)) {
 		for _, t := range s {
-			if identTok(t) && t.text == g.versionTable {
+			if identTok(t) && t.text == versionTable {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+// SurvivesKill reports whether a run that is killed in this migration file
+// needs no repair: the file commits together with its version, or it is one
+// concurrent index build or drop that is simply run again. Any other file
+// leaves the schema marked dirty, without saying whether it was applied.
+//
+// It is the migrator's own decision, for the default version table, so that
+// `forge lint --migration-safety` can name such a file before it ships.
+func SurvivesKill(body []byte) bool {
+	plan := planFile(body)
+	return plan.index != nil || isWhole(plan, body, postgres.DefaultMigrationsTable)
 }
 
 // runWhole runs the migration in flight in one transaction with its version,

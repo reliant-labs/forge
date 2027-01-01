@@ -177,11 +177,13 @@
 //     read from the record's PC, so a logger that builds its own record and
 //     calls Handler().Handle directly (Temporal's slog adapter) names its
 //     caller rather than a handler frame.
+//
 //   - exception.type and exception.message: the innermost error of the
 //     record's first error-valued attribute (svcerr's withheld cause first,
 //     then Unwrap to the end, the first branch of a multi-error). Type is
 //     %T; the message is bounded to MaxExceptionMessage (1 KiB). Attributes
 //     the call site already set are kept.
+//
 //   - exception.stacktrace, from LogPanic and from svcerr. LogPanic is what
 //     every recover path in forge calls; its record's PC is the panicking
 //     frame, so panics group by where they happened, not by where they were
@@ -193,6 +195,15 @@
 //     the interceptor that logged it). Client-class errors capture none, and a
 //     stack never crosses the wire to the client. The same stack rides the
 //     span's exception event and the log.error event.
+//
+//     Error text is recorded with the credential formats pkg/redact knows
+//     removed, then cut to MaxExceptionMessage: exception.message, an
+//     error-valued attribute and a span's status description. The log message
+//     and stacks are redacted but not shortened. Only what is recorded changes,
+//     never the error. It is a backstop, not a guarantee: a credential in an
+//     unknown format, an encoded one, or one in any other attribute is
+//     recorded as it is (error_text.go).
+//
 //   - error.group, from ErrorGroup(ctx, name) only: an explicit issue name
 //     for the failure whose derived grouping is wrong.
 //

@@ -20,7 +20,8 @@
 //	                             bridge's WithSource emits.
 //	exception.type,              the innermost error of the record's first
 //	exception.message            error-valued attribute; %T and the message
-//	                             bounded to MaxExceptionMessage bytes.
+//	                             with known credential formats removed, bounded
+//	                             to MaxExceptionMessage bytes.
 //	exception.stacktrace         LogPanic: the panic's stack. Otherwise the
 //	                             bounded stack svcerr captured where a server
 //	                             fault (Internal, Unknown, DataLoss,
@@ -67,8 +68,9 @@ const (
 )
 
 const (
-	// MaxExceptionMessage bounds exception.message, in bytes, ellipsis
-	// included.
+	// MaxExceptionMessage bounds recorded error text, in bytes, ellipsis
+	// included: exception.message, a log line's error, and a span's status
+	// description (error_text.go).
 	MaxExceptionMessage = 1 << 10
 	// maxStacktrace bounds exception.stacktrace. The top of the stack — where
 	// the panic happened — is the part kept.
@@ -135,8 +137,8 @@ func LogPanic(ctx context.Context, logger *slog.Logger, msg string, recovered an
 	}
 	r.AddAttrs(
 		slog.String(LogKeyExceptionType, typ),
-		slog.String(LogKeyExceptionMessage, boundString(message, MaxExceptionMessage)),
-		slog.String(LogKeyExceptionStacktrace, boundString(string(debug.Stack()), maxStacktrace)),
+		slog.String(LogKeyExceptionMessage, errorText(message, MaxExceptionMessage)),
+		slog.String(LogKeyExceptionStacktrace, boundString(wholeText(string(debug.Stack())), maxStacktrace)),
 	)
 	_ = logger.Handler().Handle(ctx, r)
 }
@@ -246,7 +248,7 @@ func addErrorInputs(r slog.Record) slog.Record {
 		err = innermostError(err)
 		r.AddAttrs(
 			slog.String(LogKeyExceptionType, fmt.Sprintf("%T", err)),
-			slog.String(LogKeyExceptionMessage, boundString(err.Error(), MaxExceptionMessage)),
+			slog.String(LogKeyExceptionMessage, errorText(err.Error(), MaxExceptionMessage)),
 		)
 	}
 	return r

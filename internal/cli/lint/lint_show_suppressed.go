@@ -26,8 +26,8 @@ package lint
 //     (suppress.Declarations), in Go, proto, SQL, TypeScript/JavaScript and
 //     YAML;
 //   - the rule-specific pragmas: -- forge:allow-destructive,
-//     -- forge:allow-unsafe-not-null and -- forge:allow-in-transaction in SQL
-//     (migrationlint.Allowances), and
+//     -- forge:allow-unsafe-not-null, -- forge:allow-in-transaction and
+//     -- forge:allow-killed-run-repair in SQL (migrationlint.Allowances), and
 //     // forge:optional-checked in Go (the optional-deps guard).
 //
 // Hand-written files only: a generated file's directives are forge's, and the

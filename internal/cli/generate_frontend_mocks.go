@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/codegen"
@@ -58,8 +59,8 @@ func generateFrontendMocks(cfg *config.ProjectConfig, services []codegen.Service
 		}
 
 		apiImportBase := "@/gen"
-		if cfg.IsFrontendWorkspacesEnabled() {
-			apiImportBase = generator.NewFrontendWorkspaceLayout(cfg.Name).APIPackage
+		if api := generator.SharedImportsFor(cfg, filepath.Join(projectDir, feDir)).API; api != "" {
+			apiImportBase = api
 		}
 		count, err := generator.EmitFrontendMockSurface(projectDir, feDir, services, entities, seed, cs, apiImportBase)
 		if err != nil {

@@ -124,6 +124,9 @@ type claimableDeployResult struct {
 	// DirectLLMCalls are files that call an LLM vendor's API directly
 	// ("path: host"), which next_steps warns require a server-side recovery.
 	DirectLLMCalls []string `json:"direct_llm_calls,omitempty"`
+	// VulnerabilityWarning is what the control plane will refuse later in
+	// this release although it promoted it now: its own sentences, to relay.
+	VulnerabilityWarning string `json:"vulnerability_warning,omitempty"`
 	// On failure: forge's exit code, its error, and the commands that move
 	// past it, best first.
 	ExitCode    int      `json:"exit_code"`
@@ -144,6 +147,8 @@ type deployDocument struct {
 	NextActions []string         `json:"next_actions"`
 	RetryAt     string           `json:"retry_at"`
 	Claim       *deployClaimJSON `json:"claim"`
+	// VulnerabilityWarning is promotePlan's; a status document has none.
+	VulnerabilityWarning string `json:"vulnerability_warning"`
 }
 
 func addDeployTools(srv *mcp.Server, r *mcpRunner) {
@@ -271,6 +276,7 @@ func (r *mcpRunner) deployClaimable(ctx context.Context, progress *progressSink,
 	if doc.Claim != nil {
 		fillClaim(res, doc.Claim)
 	}
+	res.VulnerabilityWarning = doc.VulnerabilityWarning
 	if runErr != nil || (doc.OK != nil && !*doc.OK) {
 		code := doc.ExitCode
 		if code == 0 {
@@ -504,6 +510,9 @@ func claimableToolResult(res *claimableDeployResult) *mcp.CallToolResult {
 		}
 		if res.Adopted {
 			fmt.Fprintf(&b, "Adopted:    %s\n", emptyAs(res.AdoptedFiles, "forge's files were added to the app"))
+		}
+		if res.VulnerabilityWarning != "" {
+			fmt.Fprintf(&b, "Warning:    %s\n", res.VulnerabilityWarning)
 		}
 	} else {
 		fmt.Fprintf(&b, "Deploy failed (exit %d", res.ExitCode)

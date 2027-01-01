@@ -160,6 +160,37 @@ func hasWarning(r MetricPanelResult, code string) bool {
 	return false
 }
 
+// A metrics panel takes as many filters as the other panels do, and one more is
+// refused before anything runs.
+func TestEvalMetricPanelChecksTheNumberOfFilters(t *testing.T) {
+	filters := func(n int) []PanelPredicate {
+		out := make([]PanelPredicate, n)
+		for i := range out {
+			out[i] = PanelPredicate{Field: "service.name", Op: "neq", Value: fmt.Sprintf("svc-%d", i)}
+		}
+		return out
+	}
+	p := linePanel(mser("A", "reqs", "rate", "sum"))
+	for _, explain := range []bool{false, true} {
+		db := &fakeDB{t: t}
+		o := evalOpts()
+		o.Explain, o.Filters = explain, filters(MaxPanelPredicates+1)
+		if _, err := EvalMetricPanel(context.Background(), db.run, scope(), p, o); !isInvalid(err) || !strings.Contains(err.Error(), fmt.Sprintf("at most %d filters", MaxPanelPredicates)) {
+			t.Errorf("explain %v: err = %v, want InvalidArgument naming the limit", explain, err)
+		}
+		if len(db.calls) != 0 {
+			t.Errorf("explain %v: %d statements ran", explain, len(db.calls))
+		}
+	}
+
+	o := evalOpts()
+	o.Explain, o.Filters = true, filters(MaxPanelPredicates)
+	res, err := EvalMetricPanel(context.Background(), (&fakeDB{t: t}).run, scope(), p, o)
+	if err != nil || len(res.Statements) == 0 {
+		t.Errorf("%d filters: %d statements, %v; want the panel's", MaxPanelPredicates, len(res.Statements), err)
+	}
+}
+
 func TestEvalMetricPanelUpDownRateIsInvalid(t *testing.T) {
 	db := &fakeDB{lookups: map[string][][]any{"conns": {lookupRow(MetricSum, "{conn}", false, 2, 1, 60)}}}
 	_, err := EvalMetricPanel(context.Background(), db.run, scope(), linePanel(mser("A", "conns", "rate", "sum")), evalOpts())

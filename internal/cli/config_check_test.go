@@ -386,7 +386,7 @@ func TestConfigCheckVerifiesAFreshProjectsMigrationJob(t *testing.T) {
 	testkit.Slow(t, "renders the scaffolded db.go into a module and builds it with go build",
 		testkit.Inputs("internal/templates/project/cmd-tree-db.go.tmpl", "pkg/config/**"))
 
-	bin := buildScaffoldedMigrator(t)
+	bin := buildScaffoldedMigrator(t, nil)
 	prev := configCheckRunner
 	configCheckRunner = hostConfigCheckRunner
 	t.Cleanup(func() { configCheckRunner = prev })
@@ -432,28 +432,34 @@ func TestConfigCheckVerifiesAFreshProjectsMigrationJob(t *testing.T) {
 }
 
 // buildScaffoldedMigrator renders cmd-tree-db.go.tmpl into a minimal module
-// shaped like a fresh project with no migrations (db/ embeds none; pkg/config
-// registers the DSN flag), builds it against this forge checkout through a
-// go.work, and returns the directory holding the binary, named "demo".
-func buildScaffoldedMigrator(t *testing.T) string {
+// shaped like a project whose db/ embeds migrations, none for a fresh one
+// (pkg/config registers the DSN flag), builds it against this forge checkout
+// through a go.work, and returns the directory holding the binary, named
+// "demo".
+func buildScaffoldedMigrator(t *testing.T, migrations map[string]string) string {
 	t.Helper()
 	forgeRoot, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
 	src, err := templates.ProjectTemplates().Render("cmd-tree-db.go.tmpl", map[string]any{
-		"Module": "example.com/demo", "Name": "demo", "HasMigrations": false,
+		"Module": "example.com/demo", "Name": "demo", "HasMigrations": len(migrations) > 0,
 	})
 	if err != nil {
 		t.Fatalf("render cmd-tree-db.go.tmpl: %v", err)
 	}
+	source := "package db\n\nimport \"io/fs\"\n\nconst SourceDir = \"migrations\"\n\nconst HasMigrations = false\n\n" +
+		"func Source() fs.FS { return nil }\n"
+	if len(migrations) > 0 {
+		source = "package db\n\nimport (\n\t\"embed\"\n\t\"io/fs\"\n)\n\n//go:embed migrations/*.sql\nvar files embed.FS\n\n" +
+			"const SourceDir = \"migrations\"\n\nconst HasMigrations = true\n\nfunc Source() fs.FS { return files }\n"
+	}
 	mod := t.TempDir()
 	files := map[string]string{
-		"go.mod":  "module example.com/demo\n\ngo 1.27.3\n",
-		"go.work": "go 1.27.3\n\nuse (\n\t.\n\t" + forgeRoot + "\n)\n",
-		"main.go": "package main\n\nimport \"example.com/demo/cmd\"\n\nfunc main() { cmd.Execute() }\n",
-		"db/source.go": "package db\n\nimport \"io/fs\"\n\nconst SourceDir = \"migrations\"\n\nconst HasMigrations = false\n\n" +
-			"func Source() fs.FS { return nil }\n",
+		"go.mod":       "module example.com/demo\n\ngo 1.27.3\n",
+		"go.work":      "go 1.27.3\n\nuse (\n\t.\n\t" + forgeRoot + "\n)\n",
+		"main.go":      "package main\n\nimport \"example.com/demo/cmd\"\n\nfunc main() { cmd.Execute() }\n",
+		"db/source.go": source,
 		"pkg/config/config.go": "package config\n\nimport \"github.com/spf13/cobra\"\n\n" +
 			"func RegisterFlags(cmd *cobra.Command) { cmd.PersistentFlags().String(\"database-url\", \"\", \"\") }\n",
 		// The root also has a `server` that loads a typed config, as every
@@ -468,6 +474,9 @@ func buildScaffoldedMigrator(t *testing.T) string {
 			"\tfor _, f := range factories {\n\t\troot.AddCommand(f(Deps{}))\n\t}\n" +
 			"\tif root.Execute() != nil {\n\t\tos.Exit(1)\n\t}\n}\n",
 		"cmd/db.go": string(src),
+	}
+	for name, sql := range migrations {
+		files["db/migrations/"+name] = sql
 	}
 	for rel, body := range files {
 		p := filepath.Join(mod, rel)

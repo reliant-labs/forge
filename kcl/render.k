@@ -1821,9 +1821,20 @@ _idn_no_mail_msg = lambda id: any -> str {
     ("declare smtp, or a forge.HostInfra with engine 'mailpit' (named by IdentityOnHost.mail when the env has several)" if _idn_rt(id) == "host" else "declare smtp, or drop email.delivery = \"none\" to use platform delivery") if id else ""
 }
 
+# A social provider's secret: an OAuth client secret, or Apple's private key.
+_idn_social_secret = lambda s: any -> any {
+    s.private_key if s.type == "apple" else s.client_secret
+}
+
+# Whether a provider hands its tokens on. Apple's has no pass_tokens: its
+# tokens open no API worth calling.
+_idn_passes_tokens = lambda s: any -> bool {
+    True if s.type != "apple" and s.pass_tokens else False
+}
+
 # The workloads whose env reads a social client secret by its store name.
 _idn_social_secret_readers = lambda workloads: [any], id: any -> [str] {
-    _names = [s.client_secret.name for s in id.social] if id else []
+    _names = [_idn_social_secret(s).name for s in id.social] if id else []
     [w.name for w in workloads if _names and w.env and any _, v in w.env { (typeof(v) == "ManagedSecret" and v.name in _names) or (typeof(v) == "SecretRef" and v.store_key and v.store_key in _names) }]
 }
 
@@ -1847,7 +1858,7 @@ _idn_inputs = lambda id: any, emails: [any] -> [[str]] {
     _snd = _idn_sender(id, emails)
     _pw = _snd.runtime.password if _snd and _email_rt(_snd) == "smtp" else None
     [["social[${s.type}].client_id", s.client_id.name] for s in id.social if typeof(s.client_id) != "str"] \
-    + [["social[${s.type}].client_secret", s.client_secret.name] for s in id.social] \
+    + [["social[${s.type}]." + ("private_key" if s.type == "apple" else "client_secret"), _idn_social_secret(s).name] for s in id.social] \
     + ([["smtp.password", id.smtp.password.name]] if id.smtp else []) \
     + ([["email.sender '${_snd.name}' password", _pw.name]] if _pw and typeof(_pw) == "ManagedSecret" else [])
 }
@@ -1913,8 +1924,8 @@ _idn_bundle_errors_of = lambda l: str, id: any, workloads: [any], infra: [any], 
         # pass_tokens is dev-only until the hosted control plane carries it
         # into the login policy it delivers: on a hosted instance the hook
         # would silently never run.
-        [True if _idn_rt(id) != "hosted" or all s in id.social { not s.pass_tokens } else False, \
-            "${l}.social ${[s.type for s in id.social if s.pass_tokens]} set pass_tokens, which works only on forge.IdentityOnHost for now: the hosted control plane does not yet deliver it to the login broker, so the upstream-tokens hook would never run. Drop pass_tokens from this env"]
+        [True if _idn_rt(id) != "hosted" or all s in id.social { not _idn_passes_tokens(s) } else False, \
+            "${l}.social ${[s.type for s in id.social if _idn_passes_tokens(s)]} set pass_tokens, which works only on forge.IdentityOnHost for now: the hosted control plane does not yet deliver it to the login broker, so the upstream-tokens hook would never run. Drop pass_tokens from this env"]
         [True if not id.share_with or id.share_with != env else False, \
             "${l}.share_with '${id.share_with}' is this env itself: share_with names ANOTHER env of the same project that owns the instance"]
         [len(_bad_apps) == 0, \
@@ -2396,11 +2407,14 @@ _render_identity = lambda b: Bundle, _id: any -> any {
                 "type": s.type
                 "client_id": s.client_id if typeof(s.client_id) == "str" else None
                 "client_id_secret": s.client_id.name if typeof(s.client_id) != "str" else None
-                "client_secret_secret": s.client_secret.name
+                "client_secret_secret": _idn_social_secret(s).name
                 "scopes": s.scopes
                 # Only when on, so a shape without it is unchanged.
-                if s.pass_tokens:
+                if _idn_passes_tokens(s):
                     "pass_tokens": True
+                if s.type == "apple":
+                    "team_id": s.team_id
+                    "key_id": s.key_id
             } for s in _id.social]
         if _id.email:
             "email": {

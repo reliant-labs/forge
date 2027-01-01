@@ -49,7 +49,7 @@ type UserPlan struct {
 	// password through a reset).
 	WithPassword, SocialOnly, NoCredential int
 	// LinksDropped counts identities of providers forge's identity does not
-	// declare (apple, azure, …), by provider.
+	// declare (azure, gitlab, …), by provider.
 	LinksDropped map[string]int `json:"links_dropped,omitempty"`
 	// Unverified counts imported addresses Supabase had not confirmed.
 	Unverified int
@@ -69,7 +69,7 @@ var gotrueMetadataKeys = map[string]bool{"sub": true, "email": true, "email_veri
 //
 // Kept: the user's id (the new token's `sub`, so every row keyed by
 // auth.uid() stays valid), the address and its confirmed flag, the bcrypt
-// hash GoTrue stored, GitHub and Google links by the provider's stable id,
+// hash GoTrue stored, GitHub, Google and Apple links by the provider's stable id,
 // and the display name. Left out, each with its reason: phone-only users
 // (the identity signs in by address), anonymous users, SSO users,
 // soft-deleted users and banned ones.
@@ -128,7 +128,7 @@ func MapUsers(users []AuthUser, identities []AuthIdentity) UserPlan {
 			switch id.Provider {
 			case "email", "phone", "anonymous":
 				continue
-			case string(identity.IdPGitHub), string(identity.IdPGoogle):
+			case string(identity.IdPGitHub), string(identity.IdPGoogle), string(identity.IdPApple):
 				pid := firstNonEmpty(id.ProviderID, stringField(jsonObject(id.IdentityData), "sub"), stringField(jsonObject(id.IdentityData), "provider_id"))
 				if pid == "" || seen[id.Provider+pid] {
 					continue

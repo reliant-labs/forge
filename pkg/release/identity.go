@@ -76,6 +76,7 @@ const (
 const (
 	IdentitySocialGoogle = "google"
 	IdentitySocialGitHub = "github"
+	IdentitySocialApple  = "apple"
 )
 
 // How a hosted instance's mail is delivered when no smtp is declared
@@ -296,23 +297,36 @@ type ShapeIdentitySignup struct {
 	Role string `json:"role,omitempty"`
 }
 
+// appleIDRE is an Apple Developer team id or key id.
+var appleIDRE = regexp.MustCompile(`^[A-Z0-9]{10}$`)
+
 // ShapeIdentitySocial is one social identity provider, with the app's own
 // OAuth client. The client secret (and a secret client id) are managed-secret
 // NAMES: only the identity reconciler reads them, and no workload is handed
 // them.
 type ShapeIdentitySocial struct {
-	// Type is [IdentitySocialGoogle] or [IdentitySocialGitHub].
+	// Type is [IdentitySocialGoogle], [IdentitySocialGitHub] or
+	// [IdentitySocialApple].
 	Type string `json:"type"`
 	// ClientID is the literal client id, OR ClientIDSecret names it.
 	ClientID       string `json:"client_id,omitempty"`
 	ClientIDSecret string `json:"client_id_secret,omitempty"`
-	// ClientSecretSecret names the client secret, always.
+	// ClientSecretSecret names the client secret, always. Apple's is the
+	// private key (.p8) the issuer signs its own client secrets with.
 	ClientSecretSecret string   `json:"client_secret_secret"`
 	Scopes             []string `json:"scopes"`
 	// PassTokens hands the provider's tokens from each sign-in to the app's
 	// login-broker hook, server-side (KCL `pass_tokens`). Omitted when
 	// false, so a shape recorded before it encodes and hashes as it did.
 	PassTokens bool `json:"pass_tokens,omitempty"`
+	// TeamID and KeyID are Apple's: the developer team and the id of the key
+	// ClientSecretSecret names. Set for [IdentitySocialApple] and no other
+	// type. An Apple provider is a [BundleFeatureIdentitySocialApple] part,
+	// honoured only by a control plane that advertises
+	// [CapabilityConvergesIdentitySocialApple]
+	// ([BundleReader.CheckIdentitySocialApple]).
+	TeamID string `json:"team_id,omitempty"`
+	KeyID  string `json:"key_id,omitempty"`
 }
 
 // ShapeIdentityEmail is how the instance's mail is addressed.
@@ -1234,8 +1248,8 @@ func (i ShapeIdentity) validateSignIn(roles map[string]ShapeIdentityRole, bad fu
 	// V9, V10: social.
 	seenSocial := map[string]bool{}
 	for _, s := range i.Social {
-		if s.Type != IdentitySocialGoogle && s.Type != IdentitySocialGitHub {
-			return bad("social type %q (expected %s or %s)", s.Type, IdentitySocialGoogle, IdentitySocialGitHub)
+		if s.Type != IdentitySocialGoogle && s.Type != IdentitySocialGitHub && s.Type != IdentitySocialApple {
+			return bad("social type %q (expected %s, %s or %s)", s.Type, IdentitySocialGoogle, IdentitySocialGitHub, IdentitySocialApple)
 		}
 		if seenSocial[s.Type] {
 			return bad("social %s declared twice", s.Type)
@@ -1250,6 +1264,10 @@ func (i ShapeIdentity) validateSignIn(roles map[string]ShapeIdentityRole, bad fu
 			return bad("social %s: client_secret_secret %q must be a managed-secret NAME, never the secret", s.Type, s.ClientSecretSecret)
 		case len(s.Scopes) == 0:
 			return bad("social %s has no scopes", s.Type)
+		case s.Type == IdentitySocialApple && (!appleIDRE.MatchString(s.TeamID) || !appleIDRE.MatchString(s.KeyID)):
+			return bad("social %s: team_id %q and key_id %q must each be Apple's 10 upper-case letters and digits", s.Type, s.TeamID, s.KeyID)
+		case s.Type != IdentitySocialApple && (s.TeamID != "" || s.KeyID != ""):
+			return bad("social %s: team_id and key_id are Apple's alone", s.Type)
 		}
 	}
 

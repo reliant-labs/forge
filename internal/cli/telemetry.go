@@ -1,16 +1,16 @@
 package cli
 
-// telemetry.go — forge's own Events (pkg/observe/cliev): the anonymous
-// forge_cli_first_run event a release build sends once per install (and
-// forge_claimable_refused, claimable_telemetry.go), and
+// telemetry.go — forge's own Events (pkg/observe/cliev), usage events with a
+// random install id: the forge_cli_first_run event a release build sends once
+// per install (and forge_claimable_refused, claimable_telemetry.go), and
 // `forge telemetry on|off|status`.
 //
 // On by default with a one-time notice on stderr; off with DO_NOT_TRACK=1,
 // FORGE_TELEMETRY=off or `forge telemetry off`, and always on a CI runner
-// (cliev.InCI). Only a release build sends anything: the endpoint (the platform's
+// (cliev.InCI). Only a release build sends them: the endpoint (the platform's
 // keyed ingest, with the forge CLI's native key in Reliant's telemetry org) is
 // stamped by scripts/build-release-assets.sh; a dev build has none. An
-// embedded forge (`reliant forge`) never calls Execute, so it sends nothing.
+// embedded forge (`reliant forge`) never calls Execute, so it sends none.
 
 import (
 	"context"
@@ -95,14 +95,20 @@ func startTelemetry(args []string) func() {
 func newTelemetryCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "telemetry",
-		Short: "Show or change whether forge sends anonymous usage events",
-		Long: `forge sends anonymous usage events so the Reliant team can see how forge is
-used. There are two: the first run of an install (version, OS, architecture,
-the coding agent running it), and a refused claimable deploy, when forge
-itself refuses ` + "`forge env deploy --claimable`" + ` before the control plane hears
-of it (the reason, from a fixed list, with the same version, OS, architecture
-and agent, and the kind of app and its auth mode). Events carry a random
-install id and never code, paths, names, error messages or personal data.
+		Short: "Show or change whether forge sends usage events with a random install id",
+		Long: `forge sends usage events with a random install id so the Reliant team can see
+how forge is used. There are two: the first run of an install (version, OS,
+architecture, the coding agent running it), and a refused claimable deploy,
+when forge itself refuses ` + "`forge env deploy --claimable`" + ` before the control
+plane hears of it (the reason, from a fixed list, with the same version, OS,
+architecture and agent, and the kind of app and its auth mode). Events never
+carry code, paths, names or error messages.
+
+Every call to the control plane names forge's version, the operating system and
+architecture, the coding agent running it and whether it runs on CI, whether
+these events are on or off. While they are on, it also carries the install id
+and where the install came from, and a sign-in links the install id to the
+account.
 
 A claimable deploy also names its app template (vite, nextjs-static,
 dockerfile-app, forge-native or other) and auth mode (managed or none) to the
@@ -110,7 +116,7 @@ control plane, in its X-Forge-Client header.
 
 It is off when DO_NOT_TRACK=1 or FORGE_TELEMETRY=off, always on a CI runner
 (CI=true, GITHUB_ACTIONS and the like), and after
-` + "`forge telemetry off`" + `. Development builds never send anything.`,
+` + "`forge telemetry off`" + `. Development builds never send these events.`,
 	}
 	status := func(cmd *cobra.Command, c *cliev.Client) {
 		st := c.Status()
@@ -146,7 +152,7 @@ It is off when DO_NOT_TRACK=1 or FORGE_TELEMETRY=off, always on a CI runner
 	for _, on := range []bool{true, false} {
 		use, short := "off", "Stop sending usage events from this machine"
 		if on {
-			use, short = "on", "Send anonymous usage events from this machine"
+			use, short = "on", "Send usage events with a random install id from this machine"
 		}
 		cmd.AddCommand(&cobra.Command{
 			Use:   use,

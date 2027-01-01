@@ -207,7 +207,7 @@ func TestAutoMigrateDirtyRefusalNamesARealForceCommand(t *testing.T) {
 	if err == nil {
 		t.Fatal("AutoMigrate booted over a dirty schema")
 	}
-	for _, want := range []string{"dirty at version 3", "`" + ForceCommand + " 3`", "`db migrate force 3`"} {
+	for _, want := range []string{"dirty at version 3", "`" + ForceCommand + " 3 --applied`", "--stopped-at 3`", "`db migrate force 3`", "with `--applied` if its `--help` lists it"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("dirty refusal does not carry %q:\n%v", want, err)
 		}

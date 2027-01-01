@@ -236,7 +236,7 @@ func (e *LockTimeoutError) Error() string {
 	fmt.Fprintf(&b, "migration %s could not get its lock in %d attempt(s) of %s each: another session holds a conflicting lock — an open transaction or a long query on a table it changes",
 		e.Name, e.Attempts, e.Timeout)
 	if e.PartlyApplied {
-		fmt.Fprintf(&b, ". This migration was not retried: it is not provably all-or-nothing (it controls its own transaction, or runs outside one), so part of it may be committed and the schema is left dirty at version %d — inspect it, finish or undo the partial migration, then clear the dirty flag with `db migrate force`", e.Version)
+		fmt.Fprintf(&b, ". This migration was not retried: it is not provably all-or-nothing (it controls its own transaction, or runs outside one), so part of it may be committed and the schema is left dirty at version %d — inspect it, finish or undo the partial migration, then clear the dirty flag. %s", e.Version, clearDirtyAdvice(e.Version))
 	} else if e.Drop && len(e.Leftover) > 0 {
 		fmt.Fprintf(&b, ". The drop had begun, so index %s is INVALID and no query uses it any more. The schema is clean at the version before this migration, so running again finishes the drop",
 			strings.Join(e.Leftover, ", "))

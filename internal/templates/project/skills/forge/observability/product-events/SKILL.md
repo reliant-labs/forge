@@ -61,7 +61,7 @@ rule, and opt-outs (`observe.SetConsentSource`): load
 
 ### From a CLI
 
-A command-line program records events with `pkg/observe/cliev` (an anonymous
+A command-line program records events with `pkg/observe/cliev` (a random
 install id, a one-time notice, opt-out, a batch at exit). Load
 `observability/product-events/cli`.
 

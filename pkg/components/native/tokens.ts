@@ -5,11 +5,10 @@
  * tokens directly and pick between `colors.light` / `colors.dark`
  * based on `useColorScheme()`.
  *
- * Naming mirrors the web component library's semantic palette
- * (primary, secondary, destructive, muted) so cross-platform code can
- * carry the same mental model. The actual hex values are kept close
- * to the web defaults (Tailwind blue-600 / red-600 / gray-100/500/900)
- * so a primary button on iOS reads the same as on the web.
+ * For filled buttons, native primary / primaryForeground serve the same
+ * roles as web accent / on-accent, and destructive / destructiveForeground
+ * correspond to danger / on-danger. The native hex values and the web
+ * OKLCH values are independent; other roles need not map one-to-one.
  *
  * If you outgrow this — want runtime theme switching, brand variants,
  * a token graph — install Tamagui or Unistyles; see the

@@ -3,6 +3,8 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"go.opentelemetry.io/otel"
@@ -15,6 +17,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/reliant-labs/forge/pkg/observe"
 )
 
 // Every reconcile is a root span named for the kind, and the user's reconcile
@@ -61,5 +65,29 @@ func TestRun_ReconcileIsARootSpan(t *testing.T) {
 	}
 	if span.Status().Code != codes.Error {
 		t.Error("reconcile error not recorded on the span")
+	}
+}
+
+// The exporter observe.Setup installs removes a credential from the error a
+// reconcile's span records; the caller gets the error as it was.
+func TestRun_SpanExportsNoPlantedCredential(t *testing.T) {
+	const secret = "not-a-real-" + "password"
+	exp := tracetest.NewInMemoryExporter()
+	prev := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSyncer(observe.NewRedactSpanExporter(exp))))
+	t.Cleanup(func() { otel.SetTracerProvider(prev) })
+
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cm1", Namespace: "default"}}
+	r := &Reconciler[*corev1.ConfigMap]{Client: fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(cm).Build()}
+	failure := errors.New("dial postgres://app:" + secret + "@db:5432/orders: connection refused")
+	_, err := r.Run(context.Background(),
+		ctrl.Request{NamespacedName: types.NamespacedName{Name: "cm1", Namespace: "default"}},
+		&corev1.ConfigMap{},
+		func(context.Context, *corev1.ConfigMap) (Result, error) { return Done(), failure }, nil)
+	if !errors.Is(err, failure) {
+		t.Fatalf("err = %v, want the reconcile's own", err)
+	}
+	if got := fmt.Sprintf("%+v", exp.GetSpans()); strings.Contains(got, secret) || !strings.Contains(got, "@db:5432/orders") {
+		t.Errorf("exported spans: %s", got)
 	}
 }

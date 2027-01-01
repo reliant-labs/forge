@@ -201,7 +201,7 @@ func generateNextjsFrontend(cfg *config.ProjectConfig, projectDir string, fe con
 	if err := emitRouteAccessGen(projectDir, feDir, data, cs); err != nil {
 		return err
 	}
-	if err := emitNavRegistries(projectDir, feDir, data, cs); err != nil {
+	if err := emitNavRegistries(projectDir, feDir, data, generator.SharedImportsFor(cfg, filepath.Join(projectDir, feDir)), cs); err != nil {
 		return err
 	}
 	navRel := filepath.Join(feDir, "src", "components", "nav.tsx")
@@ -268,7 +268,7 @@ func emitRouteAccessGen(projectDir, feDir string, data templates.FrontendTemplat
 // entity: nav.tsx and dashboard.tsx render the same for every entity set, so
 // they no longer churn while pristine, and an edited one still gains new
 // entities. A dropped entity's modules are reclaimed by the stale-file sweep.
-func emitNavRegistries(projectDir, feDir string, data templates.FrontendTemplateData, cs *checksums.FileChecksums) error {
+func emitNavRegistries(projectDir, feDir string, data templates.FrontendTemplateData, imports generator.SharedImports, cs *checksums.FileChecksums) error {
 	for _, f := range []struct{ tmpl, rel string }{
 		{"nextjs/src/lib/nav-routes_gen.ts.tmpl", filepath.Join(feDir, "src", "lib", "nav-routes_gen.ts")},
 		{"nextjs/src/components/dashboard-tiles_gen.ts.tmpl", filepath.Join(feDir, "src", "components", "dashboard-tiles_gen.ts")},
@@ -293,7 +293,7 @@ func emitNavRegistries(projectDir, feDir string, data templates.FrontendTemplate
 			if err := os.MkdirAll(filepath.Join(projectDir, filepath.Dir(f.rel)), 0o755); err != nil {
 				return fmt.Errorf("mkdir for %s: %w", f.rel, err)
 			}
-			if _, err := checksums.WriteGeneratedFileTier1(projectDir, f.rel, content, cs, true); err != nil {
+			if _, err := checksums.WriteGeneratedFileTier1(projectDir, f.rel, imports.Repoint(content), cs, true); err != nil {
 				return fmt.Errorf("write %s: %w", f.rel, err)
 			}
 		}

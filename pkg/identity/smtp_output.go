@@ -462,7 +462,7 @@ func (p *run) buildOutput(ctx context.Context) error {
 }
 
 // socialLabels are the button labels of the managed IdP types.
-var socialLabels = map[IdPType]string{IdPGoogle: "Google", IdPGitHub: "GitHub"}
+var socialLabels = map[IdPType]string{IdPGoogle: "Google", IdPGitHub: "GitHub", IdPApple: "Apple"}
 
 // loginPolicyDoc builds the LOGIN_POLICY document from the declaration and
 // what this pass converged: the IdPs' ids exist only after ensureIdPs, and the

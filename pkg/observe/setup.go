@@ -123,6 +123,10 @@ type Config struct {
 // (and the per-signal variants) applied by the exporter; Go runtime metrics are
 // recorded; and, only when explicitly switched on, logs are exported too.
 //
+// Error text on the spans and logs it exports has known credential formats
+// removed and is cut to MaxExceptionMessage bytes, whoever wrote it
+// (error_text.go).
+//
 // It returns a shutdown function (flushes/stops the providers), an http.Handler
 // for /metrics, and any error.
 func Setup(ctx context.Context, cfg Config) (func(context.Context) error, http.Handler, error) {
@@ -182,7 +186,7 @@ func Setup(ctx context.Context, cfg Config) (func(context.Context) error, http.H
 			slog.WarnContext(ctx, "observe: database span policy", "error", w)
 		}
 		tp := sdktrace.NewTracerProvider(
-			sdktrace.WithSpanProcessor(newDBSpanFilter(sdktrace.NewBatchSpanProcessor(exp), dbSpans)),
+			sdktrace.WithSpanProcessor(newDBSpanFilter(sdktrace.NewBatchSpanProcessor(NewRedactSpanExporter(exp)), dbSpans)),
 			sdktrace.WithResource(res),
 			sdktrace.WithSampler(genai.KeepSampler(envSampler())))
 		otel.SetTracerProvider(tp)
@@ -213,7 +217,7 @@ func Setup(ctx context.Context, cfg Config) (func(context.Context) error, http.H
 			return fail(fmt.Errorf("creating log exporter: %w", err))
 		}
 		lp := sdklog.NewLoggerProvider(
-			sdklog.WithProcessor(sdklog.NewBatchProcessor(exp)),
+			sdklog.WithProcessor(sdklog.NewBatchProcessor(NewRedactLogExporter(exp))),
 			sdklog.WithResource(res),
 		)
 		otel.SetLoggerProvider(lp)

@@ -29,6 +29,12 @@
 #                       release, a runner image — is reported even on a day
 #                       nothing merged.
 #
+#   browser smoke       web-runtime's `npm run test:browser`: the telemetry SDK
+#                       and session replay in a real Chromium, which the Vitest
+#                       suite on every pull request does not start. Until it
+#                       ran here nothing ran it, and a dependency added to the
+#                       runtime broke 11 of its 12 tests for 12 days unseen.
+#
 # NOT HERE EITHER: the consumer canary (reliant at main built against forge
 # main), deleted 2026-12-16. Its reds were reliant tests that assert forge's
 # exact scope catalog or version, which fail at forge HEAD by design and are
@@ -97,3 +103,27 @@ jobs:
   e2e-scaffold:
     name: e2e scaffold
     uses: ./.github/workflows/e2e-scaffold.yml
+
+  browser-smoke:
+    name: web-runtime browser smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web-runtime
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # Builds dist/ too, which the tests serve to the browser.
+      - name: Install web-runtime's npm dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install Chromium
+        run: |
+          npx playwright install --with-deps chromium || {
+            echo "::error title=Chromium did not install::The browser smoke test did not run, so nothing is known about web-runtime in a browser. See this step's log."
+            exit 1
+          }
+      - name: npm run test:browser
+        run: npm run test:browser

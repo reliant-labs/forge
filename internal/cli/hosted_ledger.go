@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -896,6 +897,9 @@ type hostedStore struct {
 	// holds is promotion id → what the write said it is queued on, for the
 	// promotions THIS process appended (see QueuedHolds).
 	holds map[string][]deploytarget.HostedHold
+	// vulnWarnings is promotion id → the vulnerability warning the write
+	// came back with (see VulnerabilityWarning).
+	vulnWarnings map[string]string
 
 	// mirror is the local read-through copy of this ledger (hosted_cache.go).
 	// Nil when the project has none (a test, an unnamed project).
@@ -1253,6 +1257,11 @@ func (s *hostedStore) Append(ctx context.Context, p release.Promotion, guard app
 		// DeliveryPolicy is what the promotion did about a release whose
 		// delivery policy is looser than the env's stored one.
 		DeliveryPolicy *deploytarget.PolicyOutcome `json:"deliveryPolicy"`
+		// VulnerabilityWarning is what vuln_gate or provenance_sbom will
+		// refuse in this release although it was promoted: the control
+		// plane's own sentences, printed as they are. Empty from a control
+		// plane that predates it.
+		VulnerabilityWarning string `json:"vulnerabilityWarning"`
 	}
 	// A vuln_gate_unscanned refusal whose scans are still running on the
 	// control plane is retried within the scan wait's budget
@@ -1279,7 +1288,29 @@ func (s *hostedStore) Append(ctx context.Context, p release.Promotion, guard app
 		s.holds[written.ID] = resp.Holds
 		s.mu.Unlock()
 	}
+	if warning := strings.TrimSpace(resp.VulnerabilityWarning); err == nil && warning != "" {
+		warn := s.warn
+		if warn == nil {
+			warn = os.Stderr
+		}
+		fmt.Fprintf(warn, "warning: %s\n", warning)
+		s.mu.Lock()
+		if s.vulnWarnings == nil {
+			s.vulnWarnings = map[string]string{}
+		}
+		s.vulnWarnings[written.ID] = warning
+		s.mu.Unlock()
+	}
 	return written, err
+}
+
+// VulnerabilityWarning is what the control plane said, on the write, that it
+// will refuse later in the release of a promotion this store appended. "" for
+// nothing to say, and for a promotion appended by someone else.
+func (s *hostedStore) VulnerabilityWarning(promotionID string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.vulnWarnings[promotionID]
 }
 
 // QueuedHolds reports what the control plane said, on the write, that a

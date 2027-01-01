@@ -186,7 +186,7 @@ func (r *Report) CompileLeft() {
 	}
 	sort.Strings(providers)
 	for _, p := range providers {
-		add("auth", p+" sign-in", fmt.Sprintf("%d %s identities: forge's identity declares GitHub and Google", r.Users.LinksDropped[p], p), "these users sign in by address (a password reset or magic link)")
+		add("auth", p+" sign-in", fmt.Sprintf("%d %s identities: forge's identity declares GitHub, Google and Apple", r.Users.LinksDropped[p], p), "these users sign in by address (a password reset or magic link)")
 	}
 	if r.Users.AppRoles > 0 {
 		add("auth", "roles", fmt.Sprintf("%d users carry a role in app_metadata", r.Users.AppRoles), "declare the roles on the identity and add them to the import file's `roles`")

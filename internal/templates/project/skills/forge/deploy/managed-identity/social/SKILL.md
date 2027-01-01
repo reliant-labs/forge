@@ -1,9 +1,9 @@
 ---
 name: social
-description: Add GitHub and Google sign-in to a forge.ManagedIdentity, step by step — declare forge.IdentityGitHub / forge.IdentityGoogle with client id and secret as managed-secret names under the reserved RELIANT_IDENTITY_INPUT_ prefix, get each env's callback (forge env up in dev, forge cloud identity status hosted), register one OAuth app per env, store the credentials, the control plane's social_enabled, and prove it with `forge cloud identity status --check-social`.
+description: Add GitHub, Google and Apple sign-in to a forge.ManagedIdentity, step by step — declare forge.IdentityGitHub / forge.IdentityGoogle / forge.IdentityApple with client id and secret as managed-secret names under the reserved RELIANT_IDENTITY_INPUT_ prefix, get each env's callback (forge env up in dev, forge cloud identity status hosted), register one OAuth app per env, store the credentials, the control plane's social_enabled, and prove it with `forge cloud identity status --check-social`.
 ---
 
-# Add GitHub / Google sign-in
+# Add GitHub / Google / Apple sign-in
 
 The issuer (not your app) does the OAuth code exchange, so each provider's OAuth app registers the ISSUER's callback, `<issuer>/idps/callback`, and its client secret lives only in the issuer. An OAuth app has one callback, so **every env (each its own issuer) needs its own OAuth app**.
 
@@ -34,6 +34,27 @@ The issuer (not your app) does the OAuth code exchange, so each provider's OAuth
 6. **Check it**: `reliant forge cloud identity status <env> --check-social` starts a sign-in with each applied provider and fails unless the authorize URL is the provider's (github.com / accounts.google.com) with a client id, scopes and `redirect_uri` equal to the printed callback. `--app <url>` starts them through your deployed login broker (`POST <url>/auth/social/start`) instead of the control plane, which also proves the release in that env offers both buttons.
 
 The sign-in screen shows a button per provider (`GET /auth/options` lists them). A person who cancels at the provider lands on `/auth/sign-in?social=failed` (the issuer replaces `error` with the provider's own). An account is linked to a provider identity only when both assert the same verified address; otherwise sign-up follows `signup`. Changing `scopes` is applied on the next pass, and an existing user grants the wider scopes at their next sign-in, through the provider's consent screen.
+
+## Sign in with Apple
+
+Apple issues no client secret, only a private key that signs one lasting at most 6 months. Give the issuer the key and it signs a fresh secret itself, so **nothing needs renewing**:
+
+```python
+forge.IdentityApple {
+    client_id = "com.example.web"   # the Services ID, NOT the app's bundle id
+    team_id = "ABCDE12345"
+    key_id = "FGHIJ67890"
+    private_key = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_APPLE_PRIVATE_KEY"}
+    # scopes default to ["name", "email"]
+}
+```
+
+- **Register:** in Apple's Certificates, Identifiers & Profiles, add the env's callback to the Services ID's *Return URLs* and its host to *Domains*. One Services ID takes several, so an existing one can be shared.
+- **Store the key** as the whole `.p8` file: `reliant forge secret set --env <env> RELIANT_IDENTITY_INPUT_APPLE_PRIVATE_KEY --from-file AuthKey_<key id>.p8`. A value that is not such a key is refused and the working provider is kept.
+- **Hosted only, in practice:** Apple refuses `http://localhost` callbacks, so a dev identity can start a sign-in but not finish one.
+- **The control plane must support it:** one that does not advertise `converges-identity-social-apple` is refused before anything is sent. Running your own gateway, let `/idps/callback` accept **POST** as well as GET, which is how Apple answers.
+- **What Apple sends:** the name at a person's first sign-in only, and a `privaterelay.appleid.com` address when they choose Hide My Email. That address matches no existing account, so such a person gets a new one unless they connect Apple from their account page. Mail to it needs your sending domain registered with Apple.
+- `pass_tokens` is not offered.
 
 ## What each piece does
 

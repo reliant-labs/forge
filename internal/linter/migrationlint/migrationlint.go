@@ -266,6 +266,9 @@ func LintMigrationsDir(dir string, cfg RuleConfig) (Result, error) {
 		}
 	}
 	findings = append(findings, lintAdoptionPlacement(files, adopting)...)
+	if haveDefaultBranch {
+		findings = append(findings, lintKilledRuns(dir, contents, adopting, defaultBranch)...)
+	}
 	findings = append(findings, lintCompatDeclarations(contents, adopting, cfg.RequireCompatDeclaration)...)
 	findings = dropCheckProvenSetNotNull(contents, findings)
 	return Result{Findings: findings, Dir: dir, Scanned: files}, nil
@@ -606,12 +609,17 @@ func Allowances(content string) []Allowance {
 		{"forge:allow-destructive", allowDestructivePragmaRe, []string{"destructive-change"}},
 		{"forge:allow-unsafe-not-null", allowUnsafeNotNullPragmaRe, []string{"unsafe-add-not-null-column", "set-not-null-without-backfill"}},
 		{"forge:allow-in-transaction", allowInTransactionPragmaRe, []string{RuleNonTransactionalStatement, RuleEnumValueUsedBeforeCommit}},
+		{"forge:allow-killed-run-repair", allowKilledRunPragmaRe, []string{RuleKilledRunNeedsRepair}},
 	} {
-		for _, loc := range p.re.FindAllStringIndex(content, -1) {
+		for _, loc := range p.re.FindAllStringSubmatchIndex(content, -1) {
 			// The regex's leading \s* can span blank lines; the pragma's
 			// line is the one its `--` is on.
 			start := loc[0] + strings.Index(content[loc[0]:loc[1]], "--")
-			rest := content[loc[1]:]
+			end := loc[1]
+			if len(loc) > 2 {
+				end = loc[3] // a pragma that takes a reason matches into it
+			}
+			rest := content[end:]
 			if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
 				rest = rest[:nl]
 			}
@@ -663,6 +671,8 @@ func RemediationFor(rule string) string {
 		return BlockingIndexBuildRemediation
 	case RuleBlockingPrimaryKeyBuild:
 		return blockingPrimaryKeyBuildRemediation
+	case RuleKilledRunNeedsRepair:
+		return KilledRunNeedsRepairRemediation
 	case RuleCompatUndeclared:
 		return CompatUndeclaredRemediation
 	case RuleCompatReason:

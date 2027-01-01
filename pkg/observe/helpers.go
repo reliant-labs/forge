@@ -107,6 +107,9 @@ func TraceVoidCall(ctx context.Context, tracer trace.Tracer, operationName strin
 // TracingInterceptor): there a user-class error is not a failure either, and
 // the status is OK rather than Error.
 //
+// The text recorded is err.Error(). Setup's exporter removes known credential
+// formats from it and shortens it when the span leaves (error_text.go).
+//
 // nil-safe on both span and err (a nil err is the no-op success path).
 func RecordSpanError(span trace.Span, err error) {
 	if span == nil || err == nil {

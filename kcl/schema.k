@@ -12429,6 +12429,38 @@ schema IdentityGitHub:
         typeof(client_id) != "str" or client_id, "IdentityGitHub.client_id is required: the OAuth client id (a literal, or a forge.ManagedSecret name)"
         len(scopes) > 0, "IdentityGitHub.scopes must not be empty"
 
+schema IdentityApple:
+    """Sign in with Apple, through the APP'S OWN Services ID. Apple takes no
+    fixed client secret: it wants one signed with your private key that lasts
+    at most 6 months. `private_key` is that key (the .p8 file, whole), and the
+    issuer signs a fresh secret itself, so there is none to renew.
+
+    `private_key` is a ManagedSecret NAME, under RELIANT_IDENTITY_INPUT_ on a
+    hosted identity, read only by the identity reconciler. `client_id` is the
+    Services ID (not the app's bundle id). None of client_id, team_id and
+    key_id is secret. Register the callback `reliant forge cloud identity
+    status` (hosted) prints as a Return URL of that Services ID; Apple accepts
+    https hosts only, so a host-run dev identity cannot complete a sign-in.
+
+        forge.IdentityApple {
+            client_id = "com.example.web"
+            team_id = "ABCDE12345"
+            key_id = "FGHIJ67890"
+            private_key = forge.ManagedSecret {name = "RELIANT_IDENTITY_INPUT_APPLE_PRIVATE_KEY"}
+        }"""
+    type: "apple" = "apple"
+    client_id: str | ManagedSecret
+    team_id: str
+    key_id: str
+    private_key: ManagedSecret
+    scopes: [str] = ["name", "email"]
+
+    check:
+        typeof(client_id) != "str" or client_id, "IdentityApple.client_id is required: the Services ID (a literal, or a forge.ManagedSecret name)"
+        regex.match(team_id, r"^[A-Z0-9]{10}$"), "IdentityApple.team_id '${team_id}' must be the 10-character Apple Developer Team ID"
+        regex.match(key_id, r"^[A-Z0-9]{10}$"), "IdentityApple.key_id '${key_id}' must be the 10-character ID of the Sign in with Apple key"
+        len(scopes) > 0, "IdentityApple.scopes must not be empty"
+
 schema IdentityEmail:
     """How the instance's mail (invitations, verification, password reset,
     magic links) is addressed. Hosted: delivered by the platform's identity
@@ -12650,8 +12682,8 @@ schema ManagedIdentity:
     # www.acme.com.
     passkey_rp_id: str = ""
 
-    # Google / GitHub sign-in with the APP'S OWN OAuth app.
-    social: [IdentityGoogle | IdentityGitHub] = []
+    # Google / GitHub / Apple sign-in with the APP'S OWN OAuth app.
+    social: [IdentityGoogle | IdentityGitHub | IdentityApple] = []
 
     # How the instance's mail (invitations, verification, reset, magic links)
     # is addressed. Hosted: delivered by the platform relay unless `smtp` is

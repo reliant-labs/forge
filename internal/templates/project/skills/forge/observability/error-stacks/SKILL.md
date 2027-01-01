@@ -20,6 +20,8 @@ as OTel `exception.stacktrace` in Go's traceback layout, and its innermost
 application frame becomes `code.function.name` / `code.file.path` /
 `code.line.number`, so the fingerprint groups the issue by where the failure began (a record that also carries its cause in `error` with no `exception.type` is further split by that cause; see `observability/query`). It
 never reaches the client: it is not in the message, the metadata or the details.
+Known credential formats are removed from it as from the error's text, and it is
+not shortened with it.
 
 Return `svcerr.Wrap` / `svcerr.WrapOr` from the handler, or build the error with
 a constructor: an error first wrapped by the interceptor after the handler has

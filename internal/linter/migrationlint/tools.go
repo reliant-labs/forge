@@ -80,6 +80,8 @@ var ruleTools = map[string]ruleScope{
 	RuleCompatUndeclared: forgeOnly("the -- forge:backward-compatible / -- forge:breaks-rollback declaration is ordered against forge's versions and baseline"),
 	RuleCompatReason:     forgeOnly("the -- forge:backward-compatible / -- forge:breaks-rollback declaration is ordered against forge's versions and baseline"),
 
+	RuleKilledRunNeedsRepair: forgeOnly("what a killed run leaves behind is the migrator's doing; this is how forge's records a version"),
+
 	RuleInvalidAdoption: forgeOnly("-- forge:adopts is how forge's migrator takes over another tool's history"),
 }
 

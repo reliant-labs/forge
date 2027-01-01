@@ -501,6 +501,10 @@ var newRules = []rolloutGroup{
 	// forge lint --graph judged nothing beside a legacy composition; it now
 	// judges the roots such a project adopted, under the rules above.
 	{IntroducedIn: nextRelease, Grace: &rolloutGrace{Reason: "A project adopting roots one at a time was never judged by forge lint --graph; warn for a release so each can fix an audience or an unguarded optional component on the roots it already runs"}, Rules: []string{ruleGraphAdoptedRoots}},
+	// forge lint --migration-safety: a new migration a killed run leaves
+	// marked dirty. A warning at any pin (some statements have to be as they
+	// are); the row lets lint.rules raise it.
+	{IntroducedIn: nextRelease, Rules: []string{migrationlint.RuleKilledRunNeedsRepair}},
 }
 
 // rolloutLinkFixture is a grace row linked into a test build of the forge

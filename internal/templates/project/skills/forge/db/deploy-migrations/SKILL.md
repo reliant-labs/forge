@@ -112,8 +112,8 @@ against the Deployments at all.
   release. Both call `Migrator.Force`: no SQL runs; the version and
   `schema_migrations_applied` are updated so `up` can proceed. To rerun, use
   `forge db migrate force <previous> --stopped-at <stopped>`: requires the
-  schema still dirty there (`db/recovery`). Each completed version is recorded,
-  even if the process is killed. If an older binary lacks `force`, copy it from
+  schema still dirty there (`db/recovery`). After a kill only some files need
+  this (`db/migration-timeouts`). If an older binary lacks `force`, copy it from
   a fresh scaffold's `cmd/<binary>/cmd/db.go`.
 - **A migration's lock is busy.** It fails fast, is retried, and if the blocker
   outlasts the attempts the run fails with the schema unchanged. See

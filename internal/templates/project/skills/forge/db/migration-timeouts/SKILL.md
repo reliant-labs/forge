@@ -1,6 +1,6 @@
 ---
 name: migration-timeouts
-description: Why a migration never waits forever for a lock — the default lock_timeout (5s), statement_timeout (30m) and retry (5 attempts), the per-migration `-- forge:lock-timeout` / `-- forge:statement-timeout` header directives, CREATE INDEX CONCURRENTLY and its INVALID-index cleanup, index migrations that survive a killed run, and the run-wide flags.
+description: Why a migration never waits forever for a lock — the default lock_timeout (5s), statement_timeout (30m) and retry (5 attempts), the per-migration `-- forge:lock-timeout` / `-- forge:statement-timeout` header directives, CREATE INDEX CONCURRENTLY and its INVALID-index cleanup, which migrations survive a killed run, and the run-wide flags.
 ---
 
 # Lock and statement timeouts
@@ -43,6 +43,25 @@ runs long (better still, backfill in batches, one short transaction each); raise
 brief. Run-wide values: `db migrate up --lock-timeout 10s --statement-timeout 1h
 --lock-attempts 3` (the scaffolded binary's `db migrate up` has the same flags),
 or `migratekit.Options.Run` / `migratekit.AutoMigrateWith` from Go.
+
+**A run that is killed** (an evicted pod, a cancelled job, a lost connection)
+needs no repair when its file is plain transactional work, the same files that
+are retried (below). Such a file commits in one transaction with its version, so
+the schema has both or neither, is never marked dirty in between, and the next
+run goes on from there. Each file of a run is a transaction of its own: the ones
+before it stay applied. While it runs, everything that reads the version sees
+the one before it.
+
+- If the connection is lost in the `COMMIT` itself, the run opens a new one and
+  reads the version. If it cannot, it fails with a
+  `*migratekit.CommitUnknownError`; run it again, there is nothing to repair.
+- A file that fails with an error of its own is rolled back and marked dirty.
+- A file with a statement postgres refuses in a transaction block (`SET
+  TRANSACTION`, for one), or that names `schema_migrations`, runs without this,
+  so a kill in it leaves the schema dirty. The first case is logged as a warning.
+- Any other file, one with a `DO` block included, is marked dirty while it runs.
+  Killed in a lock wait, postgres may still apply it once it gets the lock: look
+  what is there before a `force` (`db/recovery`).
 
 **`CREATE INDEX CONCURRENTLY`** must be the only statement in its file, so it
 runs outside a transaction block and the limits are set on the session, not with

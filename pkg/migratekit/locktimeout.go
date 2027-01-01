@@ -134,6 +134,13 @@ type RunOptions struct {
 	Logger *slog.Logger
 }
 
+func (o RunOptions) logger() *slog.Logger {
+	if o.Logger == nil {
+		return slog.Default()
+	}
+	return o.Logger
+}
+
 func (l Limits) resolved() Limits {
 	if l.LockTimeout == 0 {
 		l.LockTimeout = DefaultLockTimeout
@@ -279,7 +286,8 @@ func postgresError(err error) *pgconn.PgError {
 // and puts every migration under the run's limits. golang-migrate calls
 // SetVersion(v, true), then Run, then SetVersion(v, false), for each file;
 // the guard sets the limits in the first, retries inside the second, and
-// resets them in the third — or on whichever step fails.
+// resets them in the third — or on whichever step fails. The dirty mark waits
+// for the second, which knows whether the file needs one (wholefile.go).
 type lockGuard struct {
 	database.Driver
 	conn   *sql.Conn
@@ -293,6 +301,10 @@ type lockGuard struct {
 	atomic bool
 	// sleep is time.Sleep; a test swaps it.
 	sleep func(time.Duration)
+
+	// versionSchema and versionTable name golang-migrate's version table.
+	// Without one, as in a test, the guard makes every file run the old way (wholefile.go).
+	versionSchema, versionTable string
 
 	// appliedAt is appliedTable qualified with its schema, "" until it is
 	// resolved (recordOne).
@@ -313,14 +325,13 @@ type lockGuard struct {
 	// index is set when the migration in flight runs as an indexFile: the
 	// schema is then still clean at prev.
 	index *indexFile
+	// committed is set once the migration in flight was committed with its
+	// version.
+	committed bool
 }
 
 func newLockGuard(conn *sql.Conn, drv database.Driver, source sourceSet, run RunOptions, atomic bool) *lockGuard {
-	log := run.Logger
-	if log == nil {
-		log = slog.Default()
-	}
-	return &lockGuard{Driver: drv, conn: conn, source: source, limits: run.Limits.resolved(), log: log, atomic: atomic, sleep: time.Sleep}
+	return &lockGuard{Driver: drv, conn: conn, source: source, limits: run.Limits.resolved(), log: run.logger(), atomic: atomic, sleep: time.Sleep}
 }
 
 func (g *lockGuard) file(version int) (compat.Migration, bool) {
@@ -380,7 +391,7 @@ func (g *lockGuard) set(ctx context.Context, version int) error {
 
 // reset gives the session the settings it had before the migration.
 func (g *lockGuard) reset() {
-	g.active, g.index = false, nil
+	g.active, g.index, g.committed = false, nil, false
 	g.session.restore(g.conn)
 }
 
@@ -403,9 +414,14 @@ func (g *lockGuard) SetVersion(version int, dirty bool) error {
 			g.reset()
 			return err
 		}
-		if g.index != nil {
-			return nil
+		if g.index != nil || g.versionTable != "" {
+			return nil // Run knows the file, and marks the version when it has to.
 		}
+	}
+	if g.committed && !dirty {
+		err := g.checkCommitted(version)
+		g.reset()
+		return err
 	}
 	// A Force sets a version with no migration in flight, and keeps the
 	// applied record itself (forceApplied).
@@ -457,15 +473,30 @@ FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = to_r
 // record at the end of the run is still written as it always was. (A file that
 // also left its own transaction open is the exception: the failed row ends it.)
 func (g *lockGuard) recordOne(ctx context.Context, version int) {
-	f, ok := g.file(version)
-	if !ok || g.appliedAt == "" {
+	q := g.appliedRow(version)
+	if q == "" {
 		return
 	}
-	if _, err := g.conn.ExecContext(ctx, fmt.Sprintf("INSERT INTO %s (version, name) VALUES (%d, %s) ON CONFLICT (version) DO NOTHING",
-		g.appliedAt, f.Version, quoteLiteral(f.Descriptor))); err != nil {
-		g.log.WarnContext(ctx, "could not record the migration as it finished; the end of the run records it",
-			"migration", f.Name, "error", err.Error())
+	if _, err := g.conn.ExecContext(ctx, q); err != nil {
+		g.notRecorded(ctx, version, err)
 	}
+}
+
+// appliedRow is the statement that records version in the applied record, ""
+// when there is none.
+func (g *lockGuard) appliedRow(version int) string {
+	f, ok := g.file(version)
+	if !ok || g.appliedAt == "" {
+		return ""
+	}
+	return fmt.Sprintf("INSERT INTO %s (version, name) VALUES (%d, %s) ON CONFLICT (version) DO NOTHING",
+		g.appliedAt, f.Version, quoteLiteral(f.Descriptor))
+}
+
+func (g *lockGuard) notRecorded(ctx context.Context, version int, err error) {
+	f, _ := g.file(version)
+	g.log.WarnContext(ctx, "could not record the migration as it finished; the end of the run records it",
+		"migration", f.Name, "error", err.Error())
 }
 
 func (g *lockGuard) Run(migration io.Reader) error {
@@ -474,9 +505,14 @@ func (g *lockGuard) Run(migration io.Reader) error {
 		g.reset()
 		return err
 	}
-	if g.index != nil {
+	switch {
+	case g.index != nil:
 		err = g.runIndexFile(g.index, body)
-	} else {
+	case g.commitsWithItsVersion(body):
+		err = g.runWhole(body)
+	case g.versionTable != "":
+		err = g.runMarked(body)
+	default:
 		err = g.runWithRetry(body)
 	}
 	if err != nil {

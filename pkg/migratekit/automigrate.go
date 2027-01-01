@@ -160,20 +160,23 @@ func ApplyWith(ctx context.Context, db *sql.DB, fsys fs.FS, dir string, run RunO
 		_ = src.Close()
 		return Result{}, err
 	}
-	mg, err := openSession(ctx, db, src, embedded, index, run, &postgres.Config{})
+	cfg := &postgres.Config{}
+	mg, err := openSession(ctx, db, src, embedded, index, run, cfg)
 	if err != nil {
 		return Result{}, err
 	}
+	mg.reopenOn(db, func(ctx context.Context) (*Migrator, error) {
+		src, err := iofs.New(fsys, dir)
+		if err != nil {
+			return nil, err
+		}
+		return openSession(ctx, db, src, embedded, index, run, cfg)
+	})
 	mg.grants = grants
 	mg.dashRefs = dashRefs
 	defer func() { _ = mg.Close() }()
 
-	var res Result
-	err = withRunLock(ctx, mg.conn, func() error {
-		res, err = mg.boot(ctx)
-		return err
-	})
-	return res, err
+	return mg.goOn(ctx, mg.boot)
 }
 
 // boot is Apply's run, on mg.conn while it holds the run lock: refuse a dirty

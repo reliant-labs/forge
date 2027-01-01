@@ -27,8 +27,10 @@ import (
 // corePackageRel is the package's directory below the project root.
 const corePackageRel = "packages/core"
 
-// coreModule is one module of packages/core, rendered from the same shared
-// frontend template that renders the self-contained app file.
+// coreModule is one module of packages/core. Where an app file can be the
+// module as it stands, both render from the same shared frontend template, so
+// they cannot drift; the factories, which take what the app file imports, live
+// under frontend/core/.
 type coreModule struct {
 	name     string // "format": exported as ./format from src/format.ts
 	template string // below the frontend template category
@@ -36,16 +38,21 @@ type coreModule struct {
 
 func coreModules() []coreModule {
 	return []coreModule{
+		{name: "event-bus", template: "shared/src/lib/events.ts.tmpl"},
+		{name: "event-hooks", template: "core/event-hooks.ts"},
 		{name: "format", template: "shared/src/lib/format-utils.ts.tmpl"},
 		{name: "query-key", template: "shared/src/lib/query-client.ts.tmpl"},
+		{name: "query-policy", template: "core/query-policy.ts"},
 	}
 }
 
 // coreFacadeTemplates are the shared templates whose app render imports from
 // packages/core when the app depends on it.
 var coreFacadeTemplates = map[string]bool{
+	"shared/src/lib/events.ts.tmpl":       true,
 	"shared/src/lib/format-utils.ts.tmpl": true,
 	"shared/src/lib/query-client.ts.tmpl": true,
+	"shared/src/lib/use-event.ts.tmpl":    true,
 }
 
 func (m coreModule) rel() string { return "src/" + m.name + ".ts" }
@@ -113,6 +120,7 @@ func writeCorePackage(projectDir string, layout FrontendWorkspaceLayout) error {
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@types/react": "^19.1.0",
     "typescript": "^5.8.0"
   }
 }

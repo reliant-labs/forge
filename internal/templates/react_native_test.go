@@ -32,7 +32,7 @@ func TestReactNativeTemplatesList(t *testing.T) {
 		"app/+not-found.tsx",
 		"app/auth/handoff/callback.tsx",
 		"tests/stray-callback.test.ts",
-		"src/lib/events.ts",
+		"src/lib/events.ts.tmpl",
 		"src/lib/event-context.tsx.tmpl",
 		"src/lib/auth/context.tsx.tmpl",
 		"src/lib/auth/browser.ts",

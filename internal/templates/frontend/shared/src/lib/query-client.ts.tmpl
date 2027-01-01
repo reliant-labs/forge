@@ -1,24 +1,56 @@
 {{- if eq .CoreModule "query-key" -}}
-{{template "queryKeyHash" .}}{{else -}}
+{{template "queryKeyHash" .}}{{else if .CorePackage -}}
+import { Code, ConnectError } from "@connectrpc/connect";
+// The portable /interceptors entry, never the root barrel: the barrel also
+// re-exports browser-only modules, which Metro would ship in a native bundle.
+import { normalizeError } from "@reliantlabs/forge-web-runtime/interceptors";
+import { MutationCache, QueryClient } from "@tanstack/react-query";
+import { createQueryPolicy } from "{{.CorePackage}}/query-policy";
+
+import { emitToast } from "@/lib/events";
+
+export { bigintSafeHashKey, bigintSafeReplacer } from "{{.CorePackage}}/query-key";
+
+// Typed mutation meta — `meta: { silenceErrorToast: true }` is the opt-out
+// for pages that render the mutation error inline (form banner) and don't
+// want the global toast doubling it.
+declare module "@tanstack/react-query" {
+  interface Register {
+    mutationMeta: {
+      /** Suppress the app-wide error toast for this mutation. */
+      silenceErrorToast?: boolean;
+    };
+  }
+}
+
+// The retry, error-toast and cache-key rules every app in this workspace
+// shares (packages/core/src/query-policy.ts), applied to this app's libraries
+// and toasts.
+const policy = createQueryPolicy({ Code, ConnectError, normalizeError, onToast: emitToast });
+
+/**
+ * Shared QueryClient for the app. To change a default for this app only,
+ * spread over it here:
+ *
+ *   defaultOptions: {
+ *     ...policy.defaultOptions,
+ *     queries: { ...policy.defaultOptions.queries, staleTime: 0 },
+ *   },
+ */
+export const queryClient = new QueryClient({
+  mutationCache: new MutationCache({ onError: policy.onMutationError }),
+  defaultOptions: policy.defaultOptions,
+});
+{{else -}}
 import { Code, ConnectError } from "@connectrpc/connect";
 // The portable /interceptors entry, never the root barrel: the barrel also
 // re-exports browser-only modules (the web dev-log forwarder, DOM telemetry),
 // and Metro does not tree-shake them out of a native production bundle.
 // normalizeError's message is the server text without "[code] " framing.
 import { normalizeError } from "@reliantlabs/forge-web-runtime/interceptors";
-{{- if .CorePackage}}
-import { MutationCache, QueryClient } from "@tanstack/react-query";
-
-import { bigintSafeHashKey } from "{{.CorePackage}}/query-key";
-{{- else}}
 import { MutationCache, QueryClient, type QueryKey } from "@tanstack/react-query";
-{{- end}}
 
 import { emitToast } from "@/lib/events";
-{{- if .CorePackage}}
-
-export { bigintSafeHashKey, bigintSafeReplacer } from "{{.CorePackage}}/query-key";
-{{- end}}
 
 const FALLBACK_MESSAGE = "Something went wrong. Please try again.";
 
@@ -58,8 +90,8 @@ function isUnauthenticated(err: unknown): boolean {
   return err instanceof ConnectError && err.code === Code.Unauthenticated;
 }
 
-{{if not .CorePackage}}{{template "queryKeyHash" .}}
-{{end}}// Typed mutation meta — `meta: { silenceErrorToast: true }` is the opt-out
+{{template "queryKeyHash" .}}
+// Typed mutation meta — `meta: { silenceErrorToast: true }` is the opt-out
 // for pages that render the mutation error inline (form banner) and don't
 // want the global toast doubling it.
 declare module "@tanstack/react-query" {

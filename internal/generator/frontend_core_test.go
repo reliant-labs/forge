@@ -29,7 +29,7 @@ func appFile(t *testing.T, dir, app, rel string) string {
 // assertSelfContained is an app that does not consume packages/core.
 func assertSelfContained(t *testing.T, dir, app string) {
 	t.Helper()
-	for _, rel := range []string{"package.json", "src/lib/format-utils.ts", "src/lib/query-client.ts"} {
+	for _, rel := range []string{"package.json", "src/lib/events.ts", "src/lib/use-event.ts", "src/lib/format-utils.ts", "src/lib/query-client.ts"} {
 		if body := appFile(t, dir, app, rel); strings.Contains(body, "@demo/core") {
 			t.Errorf("%s/%s must not depend on packages/core:\n%s", app, rel, body)
 		}
@@ -54,8 +54,15 @@ func TestFrontendCore_EveryWorkspaceAppKindConsumesIt(t *testing.T) {
 	}
 	for _, m := range coreModules() {
 		body := mustRead(t, filepath.Join(dir, "packages", "core", filepath.FromSlash(m.rel())))
-		if strings.Contains(body, "{{") || strings.Contains(body, "\nimport ") {
-			t.Errorf("packages/core/%s must be rendered and import nothing:\n%s", m.rel(), body)
+		if strings.Contains(body, "{{") {
+			t.Errorf("packages/core/%s was not rendered:\n%s", m.rel(), body)
+		}
+		// A module may import its siblings and React's types, nothing else:
+		// a value import could bring a second copy of a library into an app.
+		for _, line := range strings.Split(body, "\n") {
+			if strings.HasPrefix(line, "import ") && !strings.HasPrefix(line, "import type ") && !strings.Contains(line, `from "./`) {
+				t.Errorf("packages/core/%s imports a library: %s", m.rel(), line)
+			}
 		}
 	}
 
@@ -69,8 +76,19 @@ func TestFrontendCore_EveryWorkspaceAppKindConsumesIt(t *testing.T) {
 				t.Errorf("%s format-utils lacks %s:\n%s", name, want, format)
 			}
 		}
+		// The state stays in the app: its EventMap seam and bus singleton,
+		// its React context and its QueryClient.
+		events := appFile(t, dir, name, "src/lib/events.ts")
+		for _, want := range []string{`export interface EventMap {`, `export class EventBus extends CoreEventBus<EventMap> {}`, `let _bus: EventBus | null = null;`, `export function emitToast(`} {
+			if !strings.Contains(events, want) {
+				t.Errorf("%s events lacks %s", name, want)
+			}
+		}
+		if hooks := appFile(t, dir, name, "src/lib/use-event.ts"); !strings.Contains(hooks, "createEventHooks<EventMap, EventBus>({") {
+			t.Errorf("%s use-event does not bind its own hooks:\n%s", name, hooks)
+		}
 		client := appFile(t, dir, name, "src/lib/query-client.ts")
-		for _, want := range []string{`export { bigintSafeHashKey, bigintSafeReplacer } from "@demo/core/query-key";`, `queryKeyHashFn: bigintSafeHashKey,`, `export const queryClient = new QueryClient(`} {
+		for _, want := range []string{`export { bigintSafeHashKey, bigintSafeReplacer } from "@demo/core/query-key";`, `createQueryPolicy({ Code, ConnectError, normalizeError, onToast: emitToast })`, `export const queryClient = new QueryClient(`} {
 			if !strings.Contains(client, want) {
 				t.Errorf("%s query-client lacks %s", name, want)
 			}
@@ -187,7 +205,9 @@ func TestFrontendCore_AdvisoriesFollowTheAppsDependency(t *testing.T) {
 	results := inspect(t, dir, &cfg, ForceNone(), true)
 	for _, path := range []string{
 		"frontends/web/src/lib/format-utils.ts", "frontends/web/src/lib/query-client.ts",
+		"frontends/web/src/lib/events.ts", "frontends/web/src/lib/use-event.ts",
 		"frontends/old/src/lib/format-utils.ts", "packages/core/src/format.ts", "packages/core/src/query-key.ts",
+		"packages/core/src/event-bus.ts", "packages/core/src/query-policy.ts",
 	} {
 		r, ok := results[filepath.FromSlash(path)]
 		switch {

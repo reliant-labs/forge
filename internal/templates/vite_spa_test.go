@@ -37,7 +37,7 @@ func TestViteSPATemplatesList(t *testing.T) {
 		"src/lib/connect.ts.tmpl",
 		"src/lib/apiurl_gen.ts.tmpl",
 		"src/lib/query-client.ts.tmpl",
-		"src/lib/events.ts",
+		"src/lib/events.ts.tmpl",
 		"src/lib/event-context.tsx.tmpl",
 		"src/lib/search-schemas.ts",
 		"src/lib/format-utils.ts.tmpl",

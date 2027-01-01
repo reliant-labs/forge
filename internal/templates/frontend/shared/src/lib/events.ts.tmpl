@@ -1,3 +1,58 @@
+{{- define "eventBus" -}}
+{{- $map := "EventMap"}}{{if .CoreModule}}{{$map = "Events"}}{{end -}}
+type EventHandler<T> = (payload: T) => void;
+
+export class EventBus{{if .CoreModule}}<Events extends object>{{end}} {
+  private listeners = new Map<string, Set<EventHandler<unknown>>>();
+  private devMode: boolean;
+
+  constructor(devMode = false) {
+    this.devMode = devMode;
+  }
+
+  emit<K extends keyof {{$map}}>(
+    event: K,
+    ...args: {{$map}}[K] extends undefined ? [] : [{{$map}}[K]]
+  ): void {
+    if (this.devMode) {
+      console.debug(`[event] ${String(event)}`, args[0] ?? "");
+    }
+    const handlers = this.listeners.get(event as string);
+    if (handlers) {
+      for (const handler of handlers) {
+        handler(args[0]);
+      }
+    }
+  }
+
+  on<K extends keyof {{$map}}>(event: K, handler: EventHandler<{{$map}}[K]>): () => void {
+    const key = event as string;
+    if (!this.listeners.has(key)) {
+      this.listeners.set(key, new Set());
+    }
+    this.listeners.get(key)!.add(handler as EventHandler<unknown>);
+
+    // Return unsubscribe function
+    return () => {
+      this.listeners.get(key)?.delete(handler as EventHandler<unknown>);
+    };
+  }
+
+  off<K extends keyof {{$map}}>(event: K, handler: EventHandler<{{$map}}[K]>): void {
+    this.listeners.get(event as string)?.delete(handler as EventHandler<unknown>);
+  }
+}
+{{end -}}
+{{- if .CoreModule -}}
+/**
+ * A typed pub/sub bus over an event map. Each app in this workspace extends it
+ * with its own EventMap in src/lib/events.ts, and keeps its own instance.
+ */
+
+// Neither the ES library nor React Native's types promise a console here.
+declare const console: { debug(...data: unknown[]): void };
+
+{{template "eventBus" .}}{{- else -}}
 /**
  * Forge Event Bus — typed pub/sub for imperative cross-cutting actions.
  *
@@ -15,6 +70,10 @@
  * ```
  */
 
+{{if .CorePackage -}}
+import { EventBus as CoreEventBus } from "{{.CorePackage}}/event-bus";
+
+{{end -}}
 export interface ToastEvent {
   message: string;
   variant?: "success" | "error" | "warning" | "info";
@@ -38,49 +97,14 @@ export interface EventMap {
   "app:ready": undefined;
 }
 
-type EventHandler<T> = (payload: T) => void;
-
-export class EventBus {
-  private listeners = new Map<string, Set<EventHandler<unknown>>>();
-  private devMode: boolean;
-
-  constructor(devMode = false) {
-    this.devMode = devMode;
-  }
-
-  emit<K extends keyof EventMap>(
-    event: K,
-    ...args: EventMap[K] extends undefined ? [] : [EventMap[K]]
-  ): void {
-    if (this.devMode) {
-      console.debug(`[event] ${String(event)}`, args[0] ?? "");
-    }
-    const handlers = this.listeners.get(event as string);
-    if (handlers) {
-      for (const handler of handlers) {
-        handler(args[0]);
-      }
-    }
-  }
-
-  on<K extends keyof EventMap>(event: K, handler: EventHandler<EventMap[K]>): () => void {
-    const key = event as string;
-    if (!this.listeners.has(key)) {
-      this.listeners.set(key, new Set());
-    }
-    this.listeners.get(key)!.add(handler as EventHandler<unknown>);
-
-    // Return unsubscribe function
-    return () => {
-      this.listeners.get(key)?.delete(handler as EventHandler<unknown>);
-    };
-  }
-
-  off<K extends keyof EventMap>(event: K, handler: EventHandler<EventMap[K]>): void {
-    this.listeners.get(event as string)?.delete(handler as EventHandler<unknown>);
-  }
-}
-
+{{if .CorePackage -}}
+/**
+ * This app's bus: {{.CorePackage}}'s typed pub/sub (packages/core) over this
+ * app's EventMap, including what is merged into it above.
+ */
+export class EventBus extends CoreEventBus<EventMap> {}
+{{else -}}
+{{template "eventBus" .}}{{end}}
 // Singleton — initialized in EventBusProvider (src/lib/event-context.tsx)
 let _bus: EventBus | null = null;
 
@@ -121,3 +145,4 @@ export function emitAuthExpired(): void {
   if (!_bus) return;
   _bus.emit("auth:expired");
 }
+{{end -}}

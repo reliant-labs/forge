@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
@@ -239,8 +240,9 @@ func checkApplePrivateKey(key string) error {
 	if err != nil {
 		return errors.New("the private key is not a PKCS #8 key: store the .p8 file Apple gave you, unchanged")
 	}
-	if _, ok := k.(*ecdsa.PrivateKey); !ok {
-		return errors.New("the private key is not an elliptic-curve key, so it is not a Sign in with Apple key")
+	// Apple takes ES256 alone, which is P-256.
+	if ec, ok := k.(*ecdsa.PrivateKey); !ok || ec.Curve != elliptic.P256() {
+		return errors.New("the private key is not a P-256 elliptic-curve key, so it is not a Sign in with Apple key: store the .p8 file Apple gave you")
 	}
 	return nil
 }

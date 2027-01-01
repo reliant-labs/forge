@@ -14,7 +14,12 @@ import (
 // appleKey is a private key in the form of Apple's .p8 file.
 func appleKey(t *testing.T) string {
 	t.Helper()
-	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	return ecKey(t, elliptic.P256())
+}
+
+func ecKey(t *testing.T, curve elliptic.Curve) string {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(curve, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,6 +101,8 @@ func TestAnUnusableAppleKeyIsRefusedAndKeepsTheOldOne(t *testing.T) {
 	apple := f.idp("forge:apple")
 	for name, bad := range map[string]string{
 		"not PEM":     "hunter2-not-a-key",
+		"P-384":       ecKey(t, elliptic.P384()),
+		"P-521":       ecKey(t, elliptic.P521()),
 		"not PKCS #8": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("hunter2")})),
 	} {
 		_, err := r.Reconcile(ctx, appleSpec(bad))

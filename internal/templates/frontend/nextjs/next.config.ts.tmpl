@@ -360,7 +360,7 @@ const nextConfig: NextConfig = {
   // `--webpack` is the supported opt-out and keeps both protections real.
   // Note `@next/bundle-analyzer` also no-ops under Turbopack (it warns and
   // returns the config untouched), which `--webpack` likewise keeps working.
-  webpack: (config) => {
+  webpack: (config{{if .Workspaces}}, { webpack }{{end}}) => {
     // protobuf-es generates imports with .js extensions (e.g. './foo_pb.js').
     // Next.js with moduleResolution: bundler can't resolve .js to .ts files
     // without this alias mapping.
@@ -446,6 +446,34 @@ const nextConfig: NextConfig = {
         },
       });
     }
+{{- if .Workspaces}}
+
+    // packages/* is compiled as part of this app, but pnpm links each shared
+    // package against its OWN copies of what it depends on. Those differ from
+    // this app's as soon as another member needs a different React (an Expo app
+    // pins one exactly), and the bundle then holds two React Query instances: a
+    // hook from packages/hooks reads a context this app's <QueryClientProvider>
+    // never wrote ("No QueryClient set") while tsc stays green. So the libraries
+    // that must be ONE copy (the runtime and its peers) are resolved from this
+    // app when packages/* imports them. Anything else a shared package depends
+    // on stays its own.
+    const sharedPackages = path.resolve(__dirname, "../../packages") + path.sep;
+    const singletons = [
+      "@reliantlabs/forge-web-runtime",
+{{- range .WebRuntimeTypePins}}
+      "{{.}}",
+{{- end}}
+      "react-dom",
+    ];
+    config.plugins.push(
+      new webpack.NormalModuleReplacementPlugin(
+        new RegExp(`^(${singletons.join("|")})(/|$)`),
+        (resolveData: { context: string }) => {
+          if (resolveData.context.startsWith(sharedPackages)) resolveData.context = __dirname;
+        },
+      ),
+    );
+{{- end}}
 
     return config;
   },
@@ -735,7 +763,7 @@ const nextConfig: NextConfig = {
   // `--webpack` is the supported opt-out and keeps both protections real.
   // Note `@next/bundle-analyzer` also no-ops under Turbopack (it warns and
   // returns the config untouched), which `--webpack` likewise keeps working.
-  webpack: (config) => {
+  webpack: (config{{if .Workspaces}}, { webpack }{{end}}) => {
     // protobuf-es generates imports with .js extensions (e.g. './foo_pb.js').
     // Next.js with moduleResolution: bundler can't resolve .js to .ts files
     // without this alias mapping.
@@ -821,6 +849,34 @@ const nextConfig: NextConfig = {
         },
       });
     }
+{{- if .Workspaces}}
+
+    // packages/* is compiled as part of this app, but pnpm links each shared
+    // package against its OWN copies of what it depends on. Those differ from
+    // this app's as soon as another member needs a different React (an Expo app
+    // pins one exactly), and the bundle then holds two React Query instances: a
+    // hook from packages/hooks reads a context this app's <QueryClientProvider>
+    // never wrote ("No QueryClient set") while tsc stays green. So the libraries
+    // that must be ONE copy (the runtime and its peers) are resolved from this
+    // app when packages/* imports them. Anything else a shared package depends
+    // on stays its own.
+    const sharedPackages = path.resolve(__dirname, "../../packages") + path.sep;
+    const singletons = [
+      "@reliantlabs/forge-web-runtime",
+{{- range .WebRuntimeTypePins}}
+      "{{.}}",
+{{- end}}
+      "react-dom",
+    ];
+    config.plugins.push(
+      new webpack.NormalModuleReplacementPlugin(
+        new RegExp(`^(${singletons.join("|")})(/|$)`),
+        (resolveData: { context: string }) => {
+          if (resolveData.context.startsWith(sharedPackages)) resolveData.context = __dirname;
+        },
+      ),
+    );
+{{- end}}
 
     return config;
   },
@@ -1174,7 +1230,7 @@ const nextConfig: NextConfig = {
   // `--webpack` is the supported opt-out and keeps both protections real.
   // Note `@next/bundle-analyzer` also no-ops under Turbopack (it warns and
   // returns the config untouched), which `--webpack` likewise keeps working.
-  webpack: (config) => {
+  webpack: (config{{if .Workspaces}}, { webpack }{{end}}) => {
     // protobuf-es generates imports with .js extensions (e.g. './foo_pb.js').
     // Next.js with moduleResolution: bundler can't resolve .js to .ts files
     // without this alias mapping.
@@ -1260,6 +1316,34 @@ const nextConfig: NextConfig = {
         },
       });
     }
+{{- if .Workspaces}}
+
+    // packages/* is compiled as part of this app, but pnpm links each shared
+    // package against its OWN copies of what it depends on. Those differ from
+    // this app's as soon as another member needs a different React (an Expo app
+    // pins one exactly), and the bundle then holds two React Query instances: a
+    // hook from packages/hooks reads a context this app's <QueryClientProvider>
+    // never wrote ("No QueryClient set") while tsc stays green. So the libraries
+    // that must be ONE copy (the runtime and its peers) are resolved from this
+    // app when packages/* imports them. Anything else a shared package depends
+    // on stays its own.
+    const sharedPackages = path.resolve(__dirname, "../../packages") + path.sep;
+    const singletons = [
+      "@reliantlabs/forge-web-runtime",
+{{- range .WebRuntimeTypePins}}
+      "{{.}}",
+{{- end}}
+      "react-dom",
+    ];
+    config.plugins.push(
+      new webpack.NormalModuleReplacementPlugin(
+        new RegExp(`^(${singletons.join("|")})(/|$)`),
+        (resolveData: { context: string }) => {
+          if (resolveData.context.startsWith(sharedPackages)) resolveData.context = __dirname;
+        },
+      ),
+    );
+{{- end}}
 
     return config;
   },

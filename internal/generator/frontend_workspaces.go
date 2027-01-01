@@ -273,6 +273,12 @@ verifyDepsBeforeRun: false
 # entry once the recorder's own range reaches it.
 overrides:
   "@hyperdx/otel-web-session-recorder>fflate": ^0.7.5
+  # parse5: GHSA-wp8c-jm64-5g84, fixed only in 8.1.1. The Expo app's tests get
+  # jsdom 26 from jest-expo, which asks for parse5 7. Both are test-only.
+  # parse5 8 is ESM only, so that app's jest.config.cjs transforms it. Drop
+  # these two entries, and that, once jest-expo brings jsdom 27.4 or later.
+  "jsdom@26>parse5": ^8.1.1
+  "@types/jsdom@21>parse5": ^8.1.1
 
 # The dependencies whose install scripts may run. An unlisted one fails the
 # install (ERR_PNPM_IGNORED_BUILDS) rather than being skipped silently.

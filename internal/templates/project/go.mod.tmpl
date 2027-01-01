@@ -1,6 +1,8 @@
 module {{.Module}}
 
-go {{.GoVersion}}
+go {{.GoVersion}}{{with goToolchain .GoVersion}}
+
+toolchain {{.}}{{end}}
 
 require (
 {{- if connectV2 .}}

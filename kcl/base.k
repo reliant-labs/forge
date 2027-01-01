@@ -125,7 +125,7 @@ OTEL_COLLECTOR_IMAGE: str = "ghcr.io/open-telemetry/opentelemetry-collector-rele
 # where RemediationExecutor.image names an image, this one included
 # (`image = forge.ML_REMEDIATOR_IMAGE`), so pinning a new image starts no
 # executor anywhere.
-ML_REMEDIATOR_IMAGE: str = "ghcr.io/reliant-labs/forge-ml-remediator:v1.65.0@sha256:5b8362715d4434566e0e91deb7668dcee134d8b7341f193997be40226938d791"
+ML_REMEDIATOR_IMAGE: str = "ghcr.io/reliant-labs/forge-ml-remediator:v1.69.0@sha256:340e4a764b7f0dc71462a2edde68f615b7fd1fb9fc8b84462dd523cd14bbb2ed"
 
 # The forge query component (cmd/forge-query): forge's own image, built,
 # signed and attested by forge's release

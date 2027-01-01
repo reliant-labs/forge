@@ -25,6 +25,13 @@ import (
 // command tree it cannot know, so that one can only be described.
 const ForceCommand = "forge db migrate force"
 
+// clearDirtyAdvice names the command for each of the two repairs of a
+// migration that stopped at version.
+func clearDirtyAdvice(version uint) string {
+	return fmt.Sprintf("Finished: `%s %d --applied` from a checkout of this release. Undone: `%s <the version before> --stopped-at %d`. "+
+		"Or this binary's own `db migrate force %d` where it has one, with `--applied` if its `--help` lists it", ForceCommand, version, ForceCommand, version, version)
+}
+
 // AutoMigrate is the BOOT-TIME half of the migration story, the counterpart to
 // the Migrator the `db migrate` CLI drives.
 //
@@ -192,9 +199,8 @@ func (mg *Migrator) boot(ctx context.Context) (Result, error) {
 	// (force and retry) because Force is exported; boot deliberately cannot.
 	if before.Dirty {
 		return Result{Before: before, After: before}, fmt.Errorf("database schema is dirty at version %d — a previous migration failed partway; "+
-			"inspect the database, finish or undo the partial migration, then clear the dirty flag before restarting: "+
-			"`%s %d` from a checkout of this release, or this binary's own `db migrate force %d` where it has one",
-			before.Version, ForceCommand, before.Version, before.Version)
+			"inspect the database, finish or undo the partial migration, then clear the dirty flag before restarting. %s",
+			before.Version, clearDirtyAdvice(before.Version))
 	}
 	// A database another tool migrated (goose) is adopted; a version
 	// applied from a different file than this binary's, or one the schema

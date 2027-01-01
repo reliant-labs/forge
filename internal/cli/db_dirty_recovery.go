@@ -35,12 +35,12 @@ func dirtyRecoveryMessage(lead, version string, steps []string, tail string) str
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "%smigration %s failed part-way and is marked dirty, so the schema is in an unknown state and no further migration will run until that flag is cleared.\n\nTo recover:\n\n", lead, version)
-	fmt.Fprintf(&b, "  1. Inspect what migration %s actually applied (`forge db introspect`), and finish or undo it by hand so the schema matches what %s intended.\n", version, version)
-	fmt.Fprintf(&b, "  2. Clear the flag:  forge db migrate force %s\n", version)
+	fmt.Fprintf(&b, "  1. Print what migration %s should have done:  forge db migrate force %s --applied\n     It records nothing. Compare its SQL with the database (`forge db introspect`), and finish or undo it by hand.\n", version, version)
+	fmt.Fprintf(&b, "  2. Clear the flag:  forge db migrate force %s --applied --reason \"<what you found>\"\n", version)
 	for i, step := range steps {
 		fmt.Fprintf(&b, "  %d. %s\n", i+3, step)
 	}
-	fmt.Fprintf(&b, "\nStep 2 is the one that unwedges this: golang-migrate will not run a migration over a dirty version, so re-running the same command on its own refuses again. Forcing records %s as applied WITHOUT running any SQL — which is why step 1 comes first: forge cannot know how much of %s landed, so you are asserting the schema is correct, not asking forge to verify it.\n", version, version)
+	fmt.Fprintf(&b, "\nStep 2 is the one that unwedges this: golang-migrate will not run a migration over a dirty version, so re-running the same command on its own refuses again. Forcing records %s as applied WITHOUT running any SQL — which is why step 1 comes first: forge cannot know how much of %s landed, so you are asserting the schema is correct, not asking forge to verify it. If you undid it instead, step back so it runs again: `forge db migrate force <the version before> --stopped-at %s`.\n", version, version, version)
 	if tail != "" {
 		fmt.Fprintf(&b, "\n%s", tail)
 	}

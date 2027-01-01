@@ -59,7 +59,8 @@ When something is wedged:
   A migration failed part-way and the state is marked dirty
     No further migration will run until the flag clears, and 'migrate up'
     refuses too. Repair the schema by hand, then:
-      forge db migrate force <version>   # record it as applied, runs no SQL
+      forge db migrate force <version> --applied   # print its SQL, to check against
+      forge db migrate force <version> --applied --reason "<what you found>"   # record it
       forge db migrate up
     Or, on a scratch dev database, skip the repair entirely:
       forge db reset                     # DROP, recreate, migrate, seed (dev-only)
@@ -795,7 +796,7 @@ Examples:
   forge db migrate up                   # picks up $DATABASE_URL
   DATABASE_URL=... forge db migrate status
   forge db migrate version
-  forge db migrate force 20240102150405`,
+  forge db migrate force 20240102150405 --applied`,
 	}
 
 	migrateCmd.AddCommand(newDBMigrateUpCommand())
@@ -918,6 +919,7 @@ func newDBMigrateForceCommand() *cobra.Command {
 		dsn       string
 		migDir    string
 		stoppedAt uint
+		opts      migrateForceOptions
 	)
 
 	forceCmd := &cobra.Command{
@@ -948,19 +950,32 @@ force is refused, writing nothing, unless the schema is still dirty at exactly
 that version and <version> is a migration in this directory below it. A
 repair that has gone stale (another repair already cleared the state, and an
 'up' may have run since) changes nothing, and neither does one whose database
-session is lost before it writes. Without --stopped-at the force is
-unconditional, as it always was: the way to assert a migration you finished by
-hand.
+session is lost before it writes.
+
+If the stopped migration turns out to be applied (the run was killed after
+postgres applied it, or you finished it by hand), pass its version with
+--applied. Its SQL is printed, so that you can check the database for every
+change; run it again with --reason to record it. The same check is made under
+the same lock: refused unless the schema is dirty at exactly that version.
+
+Without either flag the force is unconditional, as it always was.
 
 Examples:
-  forge db introspect                    # see what actually landed
-  forge db migrate force 20240102150405  # then clear the flag
-  forge db migrate up                    # and catch up
+  forge db introspect                              # see what actually landed
+  forge db migrate force 20240102150405 --applied  # print what it should have done
+  forge db migrate force 20240102150405 --applied --reason "column and index are there"
+  forge db migrate up                              # and catch up
 
   # undo what 20240102150405 left, then step back so 'up' reruns it:
   forge db migrate force 20240101090000 --stopped-at 20240102150405`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("stopped-at") {
+				opts.stoppedAt = &stoppedAt
+			}
+			if err := opts.validate(); err != nil {
+				return err
+			}
 			resolved, err := resolveDSN(dsn)
 			if err != nil {
 				return err
@@ -969,17 +984,15 @@ Examples:
 			if err != nil {
 				return err
 			}
-			var stopped *uint
-			if cmd.Flags().Changed("stopped-at") {
-				stopped = &stoppedAt
-			}
-			return runMigrateForce(cmd.OutOrStdout(), resolved, dir, args[0], stopped)
+			return runMigrateForce(cmd.OutOrStdout(), resolved, dir, args[0], opts)
 		},
 	}
 
 	forceCmd.Flags().StringVar(&dsn, "dsn", "", "Database connection string (falls back to $DATABASE_URL)")
 	forceCmd.Flags().StringVar(&migDir, "dir", "", migrationsDirFlagUsage)
 	forceCmd.Flags().UintVar(&stoppedAt, "stopped-at", 0, "the version 'forge db migrate status' showed dirty: step back from it only if the schema is still dirty there, checked under the migration run lock")
+	forceCmd.Flags().BoolVar(&opts.applied, "applied", false, "<version> is the stopped migration and all of it is in the database: print its SQL, and record it if --reason is given and the schema is still dirty there")
+	forceCmd.Flags().StringVar(&opts.reason, "reason", "", "with --applied: what you found in the database (logged)")
 
 	return forceCmd
 }

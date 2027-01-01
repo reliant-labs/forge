@@ -216,9 +216,9 @@ func TestDBMigrate_DirtyRecoveryRunsThroughForceAndUp(t *testing.T) {
 	if out, err := run("up"); err == nil {
 		t.Fatalf("up over a broken migration succeeded:\n%s", out)
 	}
-	_, err := run("up")
-	if err == nil || !strings.Contains(err.Error(), "forge db migrate force 20260102000000") {
-		t.Fatalf("up on the dirty database must print the recovery naming `forge db migrate force 20260102000000`; got %v", err)
+	_, upErr := run("up")
+	if upErr == nil || !strings.Contains(upErr.Error(), "forge db migrate force 20260102000000 --applied") {
+		t.Fatalf("up on the dirty database must print the recovery naming `forge db migrate force 20260102000000 --applied`; got %v", upErr)
 	}
 	if out, err := run("version"); err != nil || strings.TrimSpace(out) != "20260102000000 (dirty)" {
 		t.Errorf("version on the dirty database = %q, %v; want \"20260102000000 (dirty)\"", out, err)
@@ -228,12 +228,20 @@ func TestDBMigrate_DirtyRecoveryRunsThroughForceAndUp(t *testing.T) {
 	if _, err := db.Exec("CREATE TABLE ledger (id INT PRIMARY KEY)"); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := run("force", "20260102000000"); err != nil || !strings.Contains(out, "forced version 20260102000000") {
-		t.Fatalf("force: %v\n%s", err, out)
+	// Without a reason it prints what to look for, and records nothing.
+	out, err := run("force", "20260102000000", "--applied")
+	if err == nil || !strings.Contains(err.Error(), "nothing was recorded") || !strings.Contains(out, "INSERT INTO no_such_table") {
+		t.Fatalf("force --applied without a reason: %v\n%s", err, out)
+	}
+	if out, err := run("version"); err != nil || strings.TrimSpace(out) != "20260102000000 (dirty)" {
+		t.Fatalf("version after it = %q, %v; want still dirty", out, err)
+	}
+	if out, err := run("force", "20260102000000", "--applied", "--reason", "ledger is there"); err != nil || !strings.Contains(out, "recorded migration 20260102000000 as applied") {
+		t.Fatalf("force --applied: %v\n%s", err, out)
 	}
 	// Step 3: up — through the next release's migration.
 	addMigrations(t, proj, map[string]string{"20260103000000_audit.up.sql": "CREATE TABLE audit (id INT PRIMARY KEY);"})
-	out, err := run("up")
+	out, err = run("up")
 	if err != nil {
 		t.Fatalf("up after the documented recovery: %v\n%s", err, out)
 	}

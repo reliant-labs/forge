@@ -16,6 +16,7 @@ import (
 	"github.com/reliant-labs/forge/internal/cli/factory"
 	"github.com/reliant-labs/forge/internal/cluster"
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/pkg/pgtest"
 )
 
@@ -196,7 +197,7 @@ path from an empty directory to authored protos, in one call.`,
 			kclContexts.Lock()
 			clear(kclContexts.byTarget)
 			kclContexts.Unlock()
-			cmd.SetContext(cluster.WithKCLRunner(cmd.Context(), evalKCLSubprocess))
+			cmd.SetContext(deploytarget.WithPolicyOutcomesOnce(cluster.WithKCLRunner(cmd.Context(), evalKCLSubprocess)))
 			// Install (or clear) the project resolution root before
 			// anything below can resolve a project. Clearing on the
 			// empty value matters for in-process embedders, which

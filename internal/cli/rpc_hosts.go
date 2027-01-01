@@ -62,6 +62,13 @@ func buildHost(w WorkloadEntity) obsbackend.RPCHost {
 		h.Main = pgoProjectPath(b.Go.Cmd)
 	case b.Docker != nil:
 		d := b.Docker
+		if d.DockerfileSource != nil {
+			return h // The selected Dockerfile is not in this checkout.
+		}
+		h.Dockerfile = pgoProjectPath(d.Dockerfile)
+		if h.Dockerfile == "" {
+			h.Dockerfile = "Dockerfile"
+		}
 		switch {
 		case d.ContextSource != nil:
 			h.Repo = gitSourcePath(d.ContextSource.Repo)
@@ -179,11 +186,24 @@ func (r rpcHostRules) separateProject(h obsbackend.RPCHost, handlerPkg string) b
 	if dir == "." || path.IsAbs(dir) || strings.HasPrefix(dir, "..") || strings.HasPrefix(handlerPkg+"/", dir+"/") {
 		return false
 	}
+	df := path.Clean(h.Dockerfile)
+	if h.Dockerfile == "" || path.IsAbs(df) || df == ".." || strings.HasPrefix(df, "../") {
+		return false
+	}
+	dockerfile := filepath.Join(r.dir, filepath.FromSlash(df))
+	if _, err := os.ReadFile(dockerfile); err != nil {
+		return false
+	}
+	// A recipe outside the context can inherit or fetch the server regardless
+	// of the language or modules found in the context.
+	if !strings.HasPrefix(df, dir+"/") && (h.BuildArgs || !r.codelessDockerfile(dockerfile)) {
+		return false
+	}
 	root := filepath.Join(r.dir, filepath.FromSlash(dir))
 	if isModule, separate := r.separateModule(root); isModule {
 		return separate
 	}
-	return r.onlySeparateModules(root, h.BuildArgs) || slices.ContainsFunc(foreignManifests, func(name string) bool {
+	return (!h.BuildArgs && r.codelessDockerfile(dockerfile) && r.onlySeparateModules(root, h.BuildArgs)) || slices.ContainsFunc(foreignManifests, func(name string) bool {
 		_, err := os.Stat(filepath.Join(root, name))
 		return err == nil
 	})
@@ -253,7 +273,7 @@ var (
 	// dockerfileName matches the names a Dockerfile goes by.
 	dockerfileName = regexp.MustCompile(`(?i)^(Dockerfile|Containerfile)(\.|$)|\.Dockerfile$`)
 	// dockerfileFetch matches an instruction that downloads something.
-	dockerfileFetch = regexp.MustCompile(`://|git@`)
+	dockerfileFetch = regexp.MustCompile(`(?i)://|git@|\b(wget|curl|git|scp|sftp|ftp|rsync)\b`)
 	// dockerfileFrom matches the image or stage a COPY or a RUN mount reads.
 	dockerfileFrom = regexp.MustCompile(`(?i)(?:--|[=,])from=([^\s,]+)`)
 	// plainImages are official Docker Hub images that hold a toolchain or a
@@ -308,14 +328,15 @@ func (r rpcHostRules) codelessDockerfile(p string) bool {
 }
 
 // plainImage reports whether ref is scratch, a distroless image, or one of
-// plainImages, from Docker Hub or a mirror that keeps its library/ path.
+// plainImages from Docker Hub. A library/ path alone does not prove that a
+// different registry mirrors official images.
 func plainImage(ref string) bool {
 	if ref == "scratch" {
 		return true
 	}
 	repo := canonicalRepository(ref)
 	return strings.HasPrefix(repo, "gcr.io/distroless/") ||
-		(path.Base(path.Dir(repo)) == "library" && slices.Contains(plainImages, path.Base(repo)))
+		(path.Dir(repo) == "index.docker.io/library" && slices.Contains(plainImages, path.Base(repo)))
 }
 
 // ciEnvServesRPCs reports whether the env runs a workload that could serve the

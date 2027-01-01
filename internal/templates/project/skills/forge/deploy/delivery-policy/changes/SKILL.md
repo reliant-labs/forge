@@ -24,6 +24,11 @@ The refusal is judged before anything is written, so a refused declaration
 changes nothing. An admitted loosening is recorded on the env as the activity
 event `weaken_delivery_policy`, with the reason and every loosening.
 
+A deploy that is not refused can still leave the policy as it was. forge then
+prints the control plane's own message on stderr (`warning:` where the policy
+stays, `note:` otherwise) and still exits 0: read it before you report a policy
+as loosened.
+
 **Strengthening is immediate**, from anyone who may deploy the env. So is an
 env's **first declaration**: there is no stored policy to loosen.
 

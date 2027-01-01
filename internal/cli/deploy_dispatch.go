@@ -539,8 +539,10 @@ func applyOptsBuilderFromContext(p applyOptsContext) func(deploytarget.ServiceGr
 			ClusterScope: scopeFor(group),
 			Render:       render,
 			HelmCharts:   charts,
-			Rollout:      p.Rollout,
-			SkipUnits:    p.SkipUnits,
+			// The env's order, as a targeted deploy sees it too.
+			HelmChartOrder: helmChartOrder(topologyEntities),
+			Rollout:        p.Rollout,
+			SkipUnits:      p.SkipUnits,
 			// DeliveryUnits: the env's declared order, applied across every
 			// group this builder emits (cluster/unit_waves.go).
 			DeliveryUnits: p.DeliveryUnits,
@@ -548,6 +550,14 @@ func applyOptsBuilderFromContext(p applyOptsContext) func(deploytarget.ServiceGr
 			OnRollout:     p.OnRollout,
 		}
 	}
+}
+
+// helmChartOrder is the env's Bundle.helm_chart_order.
+func helmChartOrder(e *KCLEntities) string {
+	if e == nil {
+		return ""
+	}
+	return e.HelmChartOrder
 }
 
 // clusterScopeForGroups returns a closure that maps one k8s-cluster group

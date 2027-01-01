@@ -106,6 +106,9 @@ type RPCHost struct {
 	// Context is the project subdirectory its image is built from: the docker
 	// context, or the frontend whose Dockerfile it is.
 	Context string `json:"context,omitempty"`
+	// Dockerfile is the selected project-relative Dockerfile. Empty means its
+	// contents are unavailable (for example, a separately sourced Dockerfile).
+	Dockerfile string `json:"dockerfile,omitempty"`
 	// BuildArgs is true when the docker build is handed build arguments,
 	// which may change the images its Dockerfile starts from.
 	BuildArgs bool `json:"build_args,omitempty"`

@@ -119,6 +119,7 @@ With a NOUN it scaffolds exactly that one thing, no marker required:
   forge scaffold handler-file <svc> <name>        an additional RPC-group file in handlers/<svc>/
   forge scaffold variant <pkg> <Name> [--root R]  one more configuration of internal/<pkg>, as its own type
   forge scaffold rpc <svc> <Name>                 a custom RPC: pb-through *Service stub when the RPC is in the proto; signed stub + proto snippet otherwise
+  forge scaffold regression-test <issue-id> <env>  a failing test's skeleton, from a production issue
 
 Everything written is scaffold-once and yours from birth — re-running
 with nothing missing is a clean no-op. Births are one-time: after birth,

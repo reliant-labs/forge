@@ -32,6 +32,9 @@
 //   - [AssertConnectError] asserts that an error is a Connect error with
 //     the expected code, with a clear message on mismatch.
 //
+//   - [NoServerFault] asserts that a call ends in no server fault and no
+//     panic: the assertion of `forge scaffold regression-test`.
+//
 //   - [WriteTwice] makes the same write twice and fails if the second call
 //     changes the database or ends in a server fault. forge scaffolds a test
 //     with it for each custom write declared idempotent.

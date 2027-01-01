@@ -52,11 +52,7 @@ function okResponse() {
 
 // A JWT-shaped value to redact, joined here so that no whole token is in the
 // source: a secret scanner cannot tell a made-up one from a real one.
-const fakeJWT = [
-  "eyJhbGciOiJIUzI1NiJ9",
-  "eyJzdWIiOiIxMjM0NTY3ODkwIn0",
-  "abcdefghijk",
-].join(".");
+const fakeJWT = ["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "abcdefghijk"].join(".");
 
 const realConsole = { ...console };
 const g = globalThis as unknown as {

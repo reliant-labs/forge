@@ -1,0 +1,41 @@
+// Copyright (c) 2025 Reliant Labs
+package store
+
+import (
+	"github.com/reliant-labs/forge/pkg/orm"
+	"github.com/uptrace/bun"
+
+	"github.com/reliant-labs/reliant/internal/db/core"
+)
+
+// The statements the external store_test plan tests EXPLAIN, exported to them
+// only.
+const (
+	CascadeTerminalStatusToThreadSubtreeSQL = cascadeTerminalStatusToThreadSubtreeSQL
+	ReapOrphanedThreadsSQL                  = reapOrphanedThreadsSQL
+	ListRunLogOrgsSQL                       = listRunLogOrgsSQL
+	ListMemberAgentMessagesSQL              = listMemberAgentMessagesSQL
+	MemberVisibleMessage                    = memberVisibleMessage
+	ListBackgroundedProcessToolCallsSQL     = listBackgroundedProcessToolCallsSQL
+	MemoryRecentMessagesSQL                 = memoryRecentMessages + ` SELECT id FROM recent`
+	MemoryTouchedMessages                   = memoryTouchedMessages
+	ChatHeldAttachmentsSQL                  = chatHeldAttachmentsSQL
+)
+
+func MemberLiveRunsSQL(daemonExpr, poolExpr string) string {
+	return memberLiveRunsSQL(daemonExpr, poolExpr)
+}
+
+// SharedChatsQuery is the statement ListSharedChats runs, its values written in.
+func SharedChatsQuery(db orm.Context, f core.SharedChatFilters) string {
+	q := db.Bun().NewSelect().Model((*ChatsWithActivity)(nil))
+	for _, opt := range sharedChatsOptions(f) {
+		opt(q)
+	}
+	return q.String()
+}
+
+// ListRunsQuery is the statement ListRuns runs.
+func ListRunsQuery(db orm.Context, filters core.RunListFilters) *bun.SelectQuery {
+	return listRunsQuery(db, filters)
+}

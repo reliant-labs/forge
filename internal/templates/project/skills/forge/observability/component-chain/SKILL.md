@@ -196,6 +196,9 @@ only on a failed or slow call: a fast success allocates nothing extra.
   every parameter of the method.
 - `observability: {forensics: false}` in forge.yaml generates no capture code
   at all (spans keep their code location and `forge.slow`).
+- `observability: {forensics_requests: false}` is accepted already and takes
+  effect with the version of forge that records the requests of failed RPCs: set
+  it now to keep that recording off from the start.
 - In the seam, `observe.TraceMiddlewareWith(tracer, opts...)` tunes it for one
   package: `observe.WithSlowFactor(k)`, `WithSlowFloor(d)`, `WithSlowWarmup(n)`,
   `WithForensics(false)`, `WithForensicsRate(burst, every)`.

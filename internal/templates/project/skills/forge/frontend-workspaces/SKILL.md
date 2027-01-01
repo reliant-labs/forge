@@ -130,10 +130,14 @@ is a smaller traced runtime.
 
 ## How the pieces fit together
 
-The `@<project>/hooks` package is **DOM-free** — its `tsconfig.json`
-omits the `DOM` lib so accidentally reaching for `document` or
-`window` is a compile error. This is what makes the same hooks usable
-from Next.js and React Native.
+The `@<project>/hooks` package is intended to be usable from both
+Next.js and React Native. Its `tsconfig.json` omits the `DOM` lib but
+includes `WebWorker` types for shared APIs such as `AbortSignal`. This is
+not a portability guarantee: for example, TypeScript accepts `location`
+and `indexedDB` with those types even though a native runtime may not
+provide them. Keep platform-specific globals and behavior in frontend-owned
+adapters, and verify shared code on each target rather than relying on
+typechecking alone.
 
 Because the hooks package can't construct its own fetch-based
 Transport (that's frontend-specific), it exposes a tiny `transport.ts`

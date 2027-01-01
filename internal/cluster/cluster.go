@@ -707,14 +707,19 @@ func renderSelectedCharts(ctx context.Context, specs []HelmChartSpec) ([]rendere
 		if cerr != nil {
 			return nil, cerr
 		}
+		// A chart that ships CRDs as templates (flux-operator with
+		// installCRDs) has them in `rendered` already, with forge's labels.
+		// A second, unlabelled copy would make every deploy write them twice.
+		ownCRDs = dropCRDsIn(ownCRDs, rendered)
 		// Self-describing objects: write the chart's namespace onto every
 		// provably-namespaced object, so the stream `forge env render` prints
 		// is the stream the deploy applies and means the same wherever it is
-		// applied. See chart_namespace.go.
+		// applied. The riding manifests may use a CRD that only `rendered`
+		// holds, so it resolves their scopes too. See chart_namespace.go.
 		crds := joinNonEmpty(spec.CRDs, ownCRDs)
 		out = append(out, renderedChart{
 			spec: spec, manifests: stampChartNamespace(rendered, spec.Namespace, crds),
-			crds: crds, extra: stampChartNamespace(extra, spec.Namespace, crds),
+			crds: crds, extra: stampChartNamespace(extra, spec.Namespace, crds, rendered),
 		})
 	}
 	return out, nil

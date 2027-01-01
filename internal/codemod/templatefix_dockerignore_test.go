@@ -53,7 +53,7 @@ func TestDockerfileInstructionsContinuationWhitespace(t *testing.T) {
 		{"COPY\\\n  frontends/web/out /srv/web\n", "COPY  frontends/web/out /srv/web"},
 		{"COPY frontends/web/ou\\\n  t /srv/web\n", "COPY frontends/web/ou  t /srv/web"},
 	} {
-		got := dockerfileInstructions(tc.src)
+		got := DockerfileInstructions(tc.src)
 		if len(got) != 1 || got[0] != tc.want {
 			t.Errorf("instructions(%q) = %q, want [%q]", tc.src, got, tc.want)
 		}

@@ -230,7 +230,8 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
   main's gate runs the e2e lane (no `TestE2ENightly*`) for every push; E2E Scaffold, which no
   main-gate red in 30 days was, runs only nightly.
 - **Nightly** — `nightly.yml` (schedule + dispatch): the full windows/arm64 `go vet`, the
-  whole e2e suite (`select: all`, so `TestE2ENightly*` too) and E2E Scaffold.
+  whole e2e suite (`select: all`, so `TestE2ENightly*` too), E2E Scaffold, and web-runtime's
+  browser smoke test (`npm run test:browser`, real Chromium).
 - **Red schedules** — `scheduled-red.yml` (twice a day): every workflow here with a `schedule:`
   whose newest scheduled run is red has one open issue, "Scheduled run is red: <workflow>",
   labelled `ci:scheduled-red`; the schedule's next green run closes it. A new scheduled

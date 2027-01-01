@@ -86,6 +86,7 @@ func gradableRules() []string {
 		migrationlint.RuleInvalidAdoption, migrationlint.RuleNoDownMigration,
 		migrationlint.RuleNonTimestampVersion, migrationlint.RuleNonTransactionalStatement,
 		migrationlint.RuleVersionBelowMergedHead, migrationlint.RuleBlockingIndexBuild, migrationlint.RuleBlockingPrimaryKeyBuild,
+		migrationlint.RuleKilledRunNeedsRepair,
 		"destructive-change", "set-not-null-without-backfill", "unsafe-add-not-null-column", "volatile-default",
 		// forge conventions (proto, Go tree, frontend env)
 		"forgeconv-activity-declared", "forgeconv-admin-described", "forgeconv-admin-processes", "forgeconv-admin-roles",

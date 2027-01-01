@@ -27,6 +27,7 @@ func TestEveryRuleDeclaresItsTools(t *testing.T) {
 		"RuleCompatConflict": RuleCompatConflict, "RuleCompatUndeclared": RuleCompatUndeclared,
 		"RuleCompatReason": RuleCompatReason, "RuleInvalidAdoption": RuleInvalidAdoption,
 		"RuleBlockingIndexBuild": RuleBlockingIndexBuild, "RuleBlockingPrimaryKeyBuild": RuleBlockingPrimaryKeyBuild,
+		"RuleKilledRunNeedsRepair": RuleKilledRunNeedsRepair,
 	}
 	for _, e := range entries {
 		if !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {

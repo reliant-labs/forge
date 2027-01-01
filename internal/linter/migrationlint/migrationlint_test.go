@@ -395,12 +395,14 @@ func assertFinding(t *testing.T, result Result, rule string, severity Severity) 
 func TestAllowancesListsEachPragma(t *testing.T) {
 	src := "\n\n-- forge:allow-destructive: dropping the legacy table\nDROP TABLE legacy;\n" +
 		"-- forge-safety: allow-unsafe-not-null\nALTER TABLE t ALTER COLUMN c SET NOT NULL;\n" +
-		"-- forge:allow-in-transaction: the subscription has no slot\n"
+		"-- forge:allow-in-transaction: the subscription has no slot\n" +
+		"-- forge:allow-killed-run-repair: batches, each can run again\n"
 	got := Allowances(src)
 	want := []Allowance{
 		{Pragma: "forge:allow-destructive", Rules: []string{"destructive-change"}, Line: 3, Reason: "dropping the legacy table"},
 		{Pragma: "forge:allow-unsafe-not-null", Rules: []string{"unsafe-add-not-null-column", "set-not-null-without-backfill"}, Line: 5},
 		{Pragma: "forge:allow-in-transaction", Rules: []string{"non-transactional-statement", "enum-value-used-before-commit"}, Line: 7, Reason: "the subscription has no slot"},
+		{Pragma: "forge:allow-killed-run-repair", Rules: []string{"killed-run-needs-repair"}, Line: 8, Reason: "batches, each can run again"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Allowances:\n got %+v\nwant %+v", got, want)
@@ -416,6 +418,9 @@ func TestAllowancesListsEachPragma(t *testing.T) {
 		fired[f.Rule] = true
 	}
 	for _, a := range got {
+		if a.Pragma == "forge:allow-killed-run-repair" {
+			continue // it needs a reason and git: TestAKilledRunThatNeedsRepairIsReported
+		}
 		silenced := map[string]bool{}
 		for _, f := range lintMigrationFile("m.up.sql", "-- "+a.Pragma+"\n"+bare, cfg) {
 			silenced[f.Rule] = true

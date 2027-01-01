@@ -124,6 +124,7 @@ forge db migration rebase <file>   # re-version one the schema already passed
 forge db migrate up                # apply pending migrations
 forge db migrate status            # show what's applied
 forge db migrate force <version>   # clear a dirty migration state (runs no SQL)
+forge db migrate force <dirty> --applied   # print its SQL; with --reason, record it as applied
 forge db migrate force <previous> --stopped-at <dirty>   # step back so it reruns, only if still dirty there
 forge db introspect                # show live schema
 task dev-psql                      # interactive shell (no --dsn)
@@ -139,7 +140,7 @@ Never hand-edit `schema_migrations` or `DROP DATABASE` — measured, two runs di
 
 | Symptom | Do this |
 |---|---|
-| `migration N failed part-way and is marked dirty` — nothing will migrate until the flag clears, and `forge db migrate up` refuses too | repair the schema, then `forge db migrate force N`, then `forge db migrate up` |
+| `migration N failed part-way and is marked dirty` — nothing will migrate until the flag clears, and `forge db migrate up` refuses too | repair the schema, then `forge db migrate force N --applied --reason "<what you found>"`, then `forge db migrate up` |
 | `applied version N is behind latest on disk M` — nothing is broken | `forge db migrate up` |
 | dev rows are stale, wrong, or hand-mangled | `forge db seed reset` |
 

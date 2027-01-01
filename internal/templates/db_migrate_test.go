@@ -372,8 +372,15 @@ func TestCmdTreeDB_DirtyRefusalNamesACommandTheBinaryHas(t *testing.T) {
 	}
 
 	force := dbSubcommandBody(t, src, "force <version>")
-	if !strings.Contains(force, "m.Force(version)") {
-		t.Errorf("`db migrate force` does not run migratekit's Force:\n%s", force)
+	for _, call := range []string{"m.Force(version)", "m.ShowStopped(", "m.ConfirmStopped(uint(version), reason)", "m.ForceStopped(stoppedAt, uint(version))"} {
+		if !strings.Contains(force, call) {
+			t.Errorf("`db migrate force` does not call migratekit's %s:\n%s", call, force)
+		}
+	}
+	for _, flag := range []string{`"applied"`, `"reason"`, `"stopped-at"`} {
+		if !strings.Contains(src, "forceCmd.Flags()") || !strings.Contains(src, flag) {
+			t.Errorf("`db migrate force` does not declare --%s", strings.Trim(flag, `"`))
+		}
 	}
 }
 

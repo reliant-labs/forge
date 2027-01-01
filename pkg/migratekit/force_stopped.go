@@ -37,18 +37,30 @@ import (
 //
 // What it does not do: step past the stopped migration, or to it. Recording a
 // version at or above a migration that stopped records SQL as applied that
-// may not have run; a caller who finished the stopped migration by hand and
-// means to assert it has Force for that. And it has nothing below a stopped
+// may not have run; a caller who looked and found the stopped migration
+// applied has ConfirmStopped for that. And it has nothing below a stopped
 // first migration to step back to; Force(-1) records no version.
 func (mg *Migrator) ForceStopped(stoppedAt, version uint) error {
+	err := mg.repairStopped(version, func(st State) error {
+		return checkStopped(mg.source, st, stoppedAt, version)
+	})
+	if err != nil {
+		return fmt.Errorf("force migration version %d (stopped at %d): %w", version, stoppedAt, err)
+	}
+	return nil
+}
+
+// repairStopped forces version if check accepts the state, read under the
+// locks the writes are made under.
+func (mg *Migrator) repairStopped(version uint, check func(State) error) error {
 	ctx := context.Background()
-	err := withRunLock(ctx, mg.conn, func() error {
+	return withRunLock(ctx, mg.conn, func() error {
 		return withSessionLock(ctx, mg.conn, appliedLockKey, func() error {
 			before, err := mg.State()
 			if err != nil {
 				return err
 			}
-			if err := checkStopped(mg.source, before, stoppedAt, version); err != nil {
+			if err := check(before); err != nil {
 				return err
 			}
 			if mg.afterStoppedCheck != nil {
@@ -57,16 +69,12 @@ func (mg *Migrator) ForceStopped(stoppedAt, version uint) error {
 			return mg.forceFrom(ctx, before, int(version))
 		})
 	})
-	if err != nil {
-		return fmt.Errorf("force migration version %d (stopped at %d): %w", version, stoppedAt, err)
-	}
-	return nil
 }
 
-// ForceRefusal says why ForceStopped refused.
+// ForceRefusal says why ForceStopped or ConfirmStopped refused.
 type ForceRefusal string
 
-// The reasons ForceStopped refuses. Each leaves the schema as it was.
+// The reasons they refuse. Each leaves the schema as it was.
 const (
 	// ForceNotDirty: no migration is stopped. Another repair may already
 	// have run, and a later Up may have applied on top of it.
@@ -80,8 +88,8 @@ const (
 	ForceNotEmbedded ForceRefusal = "not-embedded"
 )
 
-// ForceRefusedError is ForceStopped's refusal. State is the state it read
-// under the run lock; nothing was written.
+// ForceRefusedError is ForceStopped's refusal, and ConfirmStopped's, whose
+// Version is StoppedAt. State is the state it read; nothing was written.
 type ForceRefusedError struct {
 	Reason    ForceRefusal
 	StoppedAt uint
@@ -101,6 +109,9 @@ func (e *ForceRefusedError) Error() string {
 	case ForceNotBelow:
 		return fmt.Sprintf("nothing was forced: version %d is not below the stopped migration %d; stepping back reruns the stopped migration, and forcing at or past it would record SQL as applied that may not have run", e.Version, e.StoppedAt)
 	case ForceNotEmbedded:
+		if e.Version == e.StoppedAt {
+			return fmt.Sprintf("nothing was forced: version %d is not a migration this binary embeds; run the release that has it", e.Version)
+		}
 		return fmt.Sprintf("nothing was forced: version %d is not a migration this binary embeds; step back to an embedded version below %d", e.Version, e.StoppedAt)
 	}
 	return fmt.Sprintf("nothing was forced: %s", e.Reason)

@@ -121,6 +121,16 @@ func (s sourceSet) has(version uint) bool {
 	return false
 }
 
+// name is the filename of version, "" for one not in s.
+func (s sourceSet) name(version uint) string {
+	for _, m := range s {
+		if m.Version == version {
+			return m.Name
+		}
+	}
+	return ""
+}
+
 func (s sourceSet) latest() uint {
 	if len(s) == 0 {
 		return 0

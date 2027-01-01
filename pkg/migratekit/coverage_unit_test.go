@@ -175,7 +175,7 @@ func TestAwaitMigrationsOverNothingNeedsNoDatabase(t *testing.T) {
 func TestLockTimeoutErrorOfAPartlyAppliedMigrationSaysToInspectIt(t *testing.T) {
 	msg := (&LockTimeoutError{Version: 7, Name: "7_x.up.sql", Attempts: 1, Timeout: 5 * time.Second, PartlyApplied: true,
 		Err: &pgconn.PgError{Code: "55P03", Message: "lock timeout"}}).Error()
-	for _, w := range []string{"was not retried", "dirty at version 7", "db migrate force"} {
+	for _, w := range []string{"was not retried", "dirty at version 7", "force 7 --applied", "--stopped-at 7"} {
 		if !strings.Contains(msg, w) {
 			t.Errorf("message lacks %q:\n%s", w, msg)
 		}

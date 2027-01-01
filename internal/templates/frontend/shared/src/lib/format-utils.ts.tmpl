@@ -1,6 +1,28 @@
+{{- if and .CorePackage (not .CoreModule) -}}
 /**
  * Presentation formatting for generated pages — YOURS to edit.
  * Used by list, detail, and edit page templates.
+ *
+ * The formatters are shared with your other apps: they live in
+ * {{.CorePackage}} (packages/core/src/format.ts). What stays here is this
+ * app's own status-colour registry. To change one formatter for this app
+ * only, declare it in this file: a local export replaces the shared one of
+ * the same name.
+ */
+import { createStatusVariants } from "{{.CorePackage}}/format";
+
+export * from "{{.CorePackage}}/format";
+
+export const { registerStatusVariants, enumBadgeVariant } = createStatusVariants();
+{{else -}}
+/**
+ * Presentation formatting for generated pages — YOURS to edit.
+{{- if .CoreModule}}
+ * Shared by every app in this workspace: each one re-exports this module
+ * from its src/lib/format-utils.ts.
+{{- else}}
+ * Used by list, detail, and edit page templates.
+{{- end}}
  *
  * What is NOT here, deliberately: error copy. `userMessage` and
  * `stripServerFraming` mirror the framing forge's own backend writes
@@ -159,7 +181,7 @@ function normalizeStatusKey(value: string): string {
  * Do NOT edit this object to add product vocabulary — call
  * registerStatusVariants() from your app so the seam stays owned/extensible.
  */
-const statusVariants: Record<string, BadgeVariant> = {
+{{if .CoreModule}}const defaultStatusVariants{{else}}const statusVariants{{end}}: Record<string, BadgeVariant> = {
   active: "success",
   approved: "success",
   captured: "success",
@@ -261,7 +283,14 @@ const statusVariants: Record<string, BadgeVariant> = {
  * "nobody has assigned this a meaning yet", which is recoverable; a wrong
  * color reads "this is fine", which is not.
  */
+{{if .CoreModule -}}
+function register(
+  statusVariants: Record<string, BadgeVariant>,
+  entries: Record<string, BadgeVariantInput>,
+): void {
+{{- else -}}
 export function registerStatusVariants(entries: Record<string, BadgeVariantInput>): void {
+{{- end}}
   for (const [key, variant] of Object.entries(entries)) {
     statusVariants[normalizeStatusKey(key)] = normalizeVariant(variant);
   }
@@ -406,7 +435,12 @@ function enumToken(value: string | number, enumType?: EnumRef): string {
  * A color nobody declared is grey; grey is recoverable, green is a lie.
  * Declare domain vocabulary with {@link registerStatusVariants}.
  */
+{{if .CoreModule -}}
+function badgeVariant(
+  statusVariants: Record<string, BadgeVariant>,
+{{- else -}}
 export function enumBadgeVariant(
+{{- end}}
   value: string | number | null | undefined,
   enumType?: EnumRef,
 ): BadgeVariant {
@@ -703,3 +737,25 @@ export function formatAge(ts: WireTimestamp | undefined | null, now: Date = new 
   if (months < 24) return `${months} months ago`;
   return `${Math.floor(days / 365)} years ago`;
 }
+{{- if .CoreModule}}
+
+/**
+ * createStatusVariants — one app's status-word → badge-variant registry,
+ * seeded from the built-in map. Each app creates its own (in its
+ * src/lib/format-utils.ts), so a word one app registers never recolours
+ * another's. `registerStatusVariants` and `enumBadgeVariant`, as the other
+ * comments here name them, are the two functions it returns.
+ */
+export function createStatusVariants() {
+  const statusVariants: Record<string, BadgeVariant> = { ...defaultStatusVariants };
+  return {
+    registerStatusVariants: (entries: Record<string, BadgeVariantInput>): void =>
+      register(statusVariants, entries),
+    enumBadgeVariant: (
+      value: string | number | null | undefined,
+      enumType?: EnumRef,
+    ): BadgeVariant => badgeVariant(statusVariants, value, enumType),
+  };
+}
+{{- end}}
+{{end -}}

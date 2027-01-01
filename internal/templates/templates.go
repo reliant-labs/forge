@@ -963,6 +963,17 @@ type FrontendTemplateData struct {
 	// React Native templates reference this in their package.json
 	// workspace deps and example screens.
 	UINativePackage string
+	// CorePackage is the npm package name of the shared DOM-free logic
+	// package (packages/core), e.g. "@myapp/core". Set only for an app that
+	// consumes it; the app's src/lib modules then import their portable
+	// halves from it and keep their app-owned state. Empty renders the same
+	// modules self-contained.
+	CorePackage string
+	// CoreModule selects which module of packages/core a src/lib template
+	// renders ("format", "query-key", …): the shared templates are the one
+	// source of both the self-contained app files and the package's modules.
+	// Empty renders the app file.
+	CoreModule string
 	// Output selects the Next.js build/runtime shape. Mirrors
 	// config.FrontendConfig.Output. Only the nextjs templates read it
 	// (`next.config.ts.tmpl`); other template trees ignore it.

@@ -59,6 +59,10 @@ type FrontendWorkspaceLayout struct {
 	// Only emitted when the project has at least one RN frontend AND
 	// workspaces are enabled — empty otherwise.
 	UINativePackage string
+	// CorePackage is the fully-qualified npm package name for the
+	// DOM-free shared-logic workspace (e.g. "@myapp/core"); see
+	// frontend_core.go.
+	CorePackage string
 }
 
 // NewFrontendWorkspaceLayout builds the canonical layout from a raw
@@ -75,6 +79,7 @@ func NewFrontendWorkspaceLayout(projectName string) FrontendWorkspaceLayout {
 		HooksPackage:    "@" + scope + "/hooks",
 		UIWebPackage:    "@" + scope + "/ui-web",
 		UINativePackage: "@" + scope + "/ui-native",
+		CorePackage:     "@" + scope + "/core",
 	}
 }
 
@@ -112,6 +117,8 @@ func sanitizeNpmScopeSegment(name string) string {
 //   - packages/hooks/package.json + tsconfig.json + use-api-{query,mutation}.ts
 //   - packages/ui-web/package.json + tsconfig.json + src/components/*.tsx
 //
+// packages/core is not among them: see WriteFrontendWorkspaceFilesForFrontend.
+//
 // Idempotent: writes files only if they do not already exist, so re-
 // running `forge generate` after the user customizes (e.g.) the
 // packages/api/package.json does not clobber their edits.
@@ -133,8 +140,17 @@ func WriteFrontendWorkspaceFiles(projectDir, projectName string, workspaces bool
 // first one: public says that frontend has no sign-in
 // (FrontendGenOptions.Public). packages/ui-web gets the sign-in components
 // unless it is public AND no web frontend already in the workspace signs in.
+//
+// It also writes packages/core, which only a frontend scaffolded from here on
+// consumes; see frontend_core.go for why `forge generate` never does.
 func WriteFrontendWorkspaceFilesForFrontend(projectDir, projectName string, workspaces, public bool) error {
-	return writeFrontendWorkspaceFiles(projectDir, projectName, workspaces, !public || anyWorkspaceFrontendSignsIn(projectDir))
+	if err := writeFrontendWorkspaceFiles(projectDir, projectName, workspaces, !public || anyWorkspaceFrontendSignsIn(projectDir)); err != nil {
+		return err
+	}
+	if !workspaces {
+		return nil
+	}
+	return writeCorePackage(projectDir, NewFrontendWorkspaceLayout(projectName))
 }
 
 func writeFrontendWorkspaceFiles(projectDir, projectName string, workspaces, signIn bool) error {

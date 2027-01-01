@@ -1,0 +1,385 @@
+---
+title: "Privacy & Security: what leaves your machine"
+description: "Where your code, prompts and chats go when you use Reliant, what we store, what your model provider sees, and how to delete it"
+---
+
+Reliant is a cloud service, and you need an account to use it. The desktop and web apps talk to Reliant's API and workflow servers in Google Cloud (us-central1), and those servers run the agent loop. They call the AI model. When the model wants to read a file or run a command, they send that tool call to a **daemon**: one running on your own machine, on any machine you own, or on a cloud machine we host for you. The daemon returns the result. Our servers store it in your chat and send it to the model as context. Model calls are always made from our servers, never from your device, whether you use your own API key, a provider login, or Reliant AI.
+
+So your repository stays wherever the daemon runs. But **anything the agent reads, and anything a command prints, is sent to our servers, stored with your chat, and sent to your model provider.**
+
+## How data flows
+
+```mermaid
+flowchart LR
+    subgraph device["Your computer"]
+        app["Reliant app<br/>desktop or web"]
+        localDaemon["Local daemon (optional)<br/>reads files, runs commands"]
+        repo[("Your repo")]
+    end
+
+    subgraph cloud["Reliant cloud: Google Cloud, us-central1"]
+        api["API and workflow servers"]
+        db[("Database<br/>chats, tool output,<br/>attachments, credentials")]
+        cloudMachine["Cloud machine (optional)<br/>your repo on our disk"]
+        proxy["Reliant AI proxy"]
+    end
+
+    byok["Your model provider<br/>your key or login"]
+    vertex["Google Vertex AI"]
+
+    app <-->|"prompts, replies"| api
+    api <--> db
+    localDaemon <-->|"tool calls and output"| api
+    localDaemon --- repo
+    api <-->|"tool calls and output"| cloudMachine
+    api -->|"prompt + context"| byok
+    api -->|"prompt + context"| proxy
+    proxy --> vertex
+```
+
+A local daemon connects outbound to our gateway; it doesn't open any inbound ports on your machine. It only reads files and runs commands when the agent asks it to.
+
+## What goes where
+
+| Data | Stays on your machine? | Stored by Reliant? | Sent to the model provider? |
+| --- | --- | --- | --- |
+| Files in your repo the agent never opens | Yes, with a local daemon | Only on a cloud machine, where the whole repo lives on its disk | No |
+| Files the agent reads, search results, diffs, command output | A copy stays on your machine | **Yes**, as tool output in your chat | **Yes** |
+| Your prompts and the model's replies | No | Yes | Yes |
+| Attachments you upload | No | Yes | Yes, when included in the conversation |
+| Memories (`reliant.md`), workflows and presets | Yes, as files where the daemon runs | Yes, copies with your project settings | Yes. Memories and workflow prompts are part of what the model sees |
+| Project details: paths, repo URLs, branch names | Yes | Yes | Often, because they appear in prompts and tool output |
+| Model API keys and provider logins | No | Yes, encrypted at the application layer. The connected account's email is stored, without that extra encryption, so we can show you which account is connected | Only to authenticate with that provider |
+| Integration credentials (GitHub, Gmail, Slack, Twilio) | No | Yes, encrypted at the application layer | No. The results of integration actions are sent, like any other tool output |
+| Secrets in your files or command output | Yes | **Yes, if the agent reads or prints them** | **Yes, if the agent reads or prints them** |
+| Your Reliant sign-in tokens (desktop) | Yes, in storage encrypted by your OS | No | No |
+| Analytics and crash reports | No | Yes, in our own telemetry store (both on by default; see [Telemetry](#telemetry)) | No |
+| Counts of each text model request (tokens, model, provider, time) | No | Yes, as a [usage record](#model-usage-records), whichever key or login you use | No |
+
+<Warning>
+Secrets get no special handling. If the agent opens a `.env` file, prints an environment variable, or runs a command that echoes a token, that text becomes tool output. It is stored with your chat and sent to your model provider. Keep secrets out of the agent's reach, use approval modes for commands you haven't reviewed, and store deployment secrets with [Secrets](/hosting/secrets). If a key has been exposed, rotate it.
+</Warning>
+
+### Local daemon vs. cloud machine
+
+| | Local daemon | Cloud machine |
+| --- | --- | --- |
+| Where your code lives | Your disk | A persistent disk in Google Cloud (us-central1), inside its own lightweight VM (Kata Containers) |
+| What reaches our servers | Whatever the agent reads or a command prints | The same, plus the entire contents of the machine's disk |
+| Where commands run | Your machine | Our infrastructure |
+| When it's deleted | Whenever you choose | When you delete the machine. We may also delete a suspended machine's disk if you have no compute subscription (only after at least 14 days and two emails, the second at least 3 days before deletion), or if it stays suspended for at least 60 days (after an email warning) |
+
+See [Machines](/machines/overview) for how to run a daemon on your own machines.
+
+### Local models
+
+You can point Reliant at a model server running on your own hardware (Ollama, LM Studio, or any OpenAI-compatible endpoint) in `~/.reliant/config.yaml`; see [Model Configuration](/settings/model-config). Because model calls are made by our servers, the request is relayed through your daemon to the local server. That means the prompt and the reply still pass through our servers and are stored in your chat like any other. A local model keeps the *inference* on your hardware, not the conversation. It needs a daemon on the machine that can reach the model server.
+
+### Other services the agent can reach
+
+- **Integrations** you connect (GitHub, Gmail, Slack, Twilio, custom HTTP): what the agent sends goes to that service under your account.
+- **MCP servers** you configure get the tool calls the agent makes to them.
+- **Web search and fetch:** a web search sends the agent's query to a search provider, and fetching a page sends a request to that site. These requests may come from our servers or from your daemon.
+
+## Your model provider and training
+
+### No training
+
+We don't use your content to train or fine-tune AI models. That includes your prompts, code, files, tool outputs, chats, attachments, and anything from services you connect. This applies to every user on every plan.
+
+### Your own API key or provider login
+
+If you add your own API key, or sign in with a provider subscription (Claude, Codex, GitHub Copilot and others), our servers call that provider on your behalf, **under your account**. The provider's terms and privacy policy apply to what it receives, including whether it keeps the data or trains on it. API plans and consumer subscriptions are often treated differently, so check your provider's settings:
+
+- [Anthropic privacy policy](https://www.anthropic.com/legal/privacy)
+- [OpenAI privacy policy](https://openai.com/policies/privacy-policy)
+- [Google AI terms](https://ai.google.dev/terms)
+
+### Reliant AI
+
+If you use the optional Reliant AI provider:
+
+- Requests go through a proxy we run ourselves (LiteLLM) to **Google Vertex AI**. The proxy records the model, token counts and cost, for billing.
+- Google Cloud's terms don't allow Google to use these requests to train or fine-tune AI models without our permission, and we haven't given it.
+- To respond faster, Google may hold inputs and outputs in memory for up to 24 hours. Google may also log prompts for a limited time to detect abuse, as [Google describes](https://cloud.google.com/vertex-ai/generative-ai/docs/vertex-ai-zero-data-retention).
+- We use Vertex AI's global endpoint, so a request can be processed in any Google region, not only the US.
+
+Whichever provider you use, the conversation is also stored in your chat history on our servers.
+
+## Model usage records
+
+Every model request is made by our servers, so we keep a **usage record** of each text request, whether it used Reliant AI, your own API key, a Claude, Codex or GitHub Copilot login, or a local model. That covers your chat turns and the requests Reliant makes for you in the background: summarizing a long conversation to free up context, titling a chat, and drafting an automation from a description.
+
+Two kinds of request are not recorded: image and video generation (the generation APIs report no token counts), and the tiny test request made when you add an API key to check that it works. This is a service record, separate from the analytics switch in [Telemetry](#telemetry): it stays on when you turn analytics off.
+
+**What a record contains, exactly:**
+
+- which of your chats and runs the call belonged to, and your account ID
+- where in that run it was made, as internal IDs and names: the project, the workflow and the step in it, the agent (and its preset, such as `researcher`), and the run it belongs to
+- the provider (for example `anthropic` or `claude`) and the model, and the ID the provider gave the request (so a record can be matched with the provider's own logs), and for a call on Reliant AI the ID our model gateway gave it (so it can be matched with your Reliant AI billing record)
+- how the call was paid for: Reliant AI, your own API key, a subscription login, or a local model
+- which of your connected accounts served it (an internal account ID; the key itself is never recorded)
+- who paid for it: an organization (which one, as an internal ID; with its own API key, a Claude or ChatGPT team seat it pays for, or its Reliant AI credits) or you (your own subscription or API key, or a local model)
+- the number of input, output, cache-read and cache-write tokens
+- what it cost, when Reliant AI reported a price for it, or that it has no per-call price (a subscription login or a local model)
+- whether it succeeded, was cancelled or failed, and for a failure one of a fixed set of categories (rate limit, usage limit, context length, sign-in, timeout, stalled, network or unknown)
+- what the request was for (a chat turn, summarizing a conversation, titling a chat or drafting an automation)
+- how long it took, how long until the model's first output, which attempt it was, and when it happened. A request that Reliant has to retry is recorded once per attempt, because each attempt is a real request to the provider
+
+**What it never contains:** your prompt, the model's reply, tool inputs or outputs, file names or paths, the text of an error message, or your API key. The database tables have no column that could hold any of these, and a test fails if one is added.
+
+**Why we keep it:** to show you your own usage (tokens, models, error rates) and to run the service: spotting a runaway loop, diagnosing a provider outage, and planning capacity.
+
+**Who can see it:** only you see the records themselves, and only your own. Organization admins can't see usage on your own API keys or logins. Usage on Reliant AI is also part of your billing records.
+
+A release page in your organization shows two things worked out from them. When one of your organization chats made a GitHub pull request in the release:
+
+- members of the organization whose own GitHub account can access the repository see that it was made with Reliant, with which workflow and which models
+- those of them who can also read the organization's billing see what the organization paid for it. What ran on your own API keys or logins is never shown or counted
+
+They don't see which chat or whose it was, and they can't open it. Chats outside the organization are never shown to anyone else.
+
+**What an organization keeps of calls it pays for:** for a call made on an organization's API key, a team seat it pays for, or its Reliant AI credits, a daily total per day, account, member, provider, model and purpose (token counts, calls and errors, and time taken), so its admins can see what their accounts are used for. It never includes calls on your own accounts. Deleting your account deletes your rows.
+
+**How long we keep it:** each call's record is normally deleted **90 days** after the call. We keep a daily total per model, provider, payment type and purpose, with no chat or run IDs, until you delete your account. Deleting your account deletes both.
+
+**Pull requests:** when Reliant links one of your chats to a pull request, we also keep a summary of the work behind it, such as the models used, tokens and cost, until you delete the chat, its project or your account.
+
+## Tool usage records
+
+Agents' tool calls (running a command, reading a file, calling an integration) are made by our servers too, so we keep the same kind of **usage record** of each tool call a chat or a workflow runs. It is a service record like the model usage records above, and stays on when you turn analytics off.
+
+**What a record contains, exactly:**
+
+- which of your chats, projects and runs the call belonged to, and your account ID
+- where in that run it was made, as internal IDs and names: the workflow and the step in it, the agent (and its preset), and the run it belongs to
+- the name of the tool, when it is one Reliant provides (for example `shell` or an integration action such as `slack__message_post`). For a tool of an MCP server you added, a workflow's own response tool, or a tool name the model made up, only which of those it was, never its name
+- whether it ran on your machine or on our servers
+- whether it succeeded, was cancelled or failed, and for a failure one of a fixed set of categories (refused, invalid input, no workspace, machine offline, could not be delivered, timeout, interrupted, the tool's own error, internal or unknown)
+- how long it took, which attempt it was, and when it happened
+
+**What it never contains:** the tool's inputs or outputs, the command, file names or paths, or the text of an error message. The database table has no column that could hold any of these, and a test fails if one is added.
+
+**Why we keep it, and who can see it:** to show tool and machine error rates, and to run the service. Only you can see your own.
+
+**How long we keep it:** each record is deleted **90 days** after the call. Deleting a project deletes its chats' records; deleting your account deletes all of yours.
+
+### What commands used of the machine
+
+When a command an agent or a workflow ran ends, the daemon also sends how much CPU time it used, the most memory it held and how many bytes it wrote to files. We keep these three numbers with the step that ran the command or, for a background command, with its tool call, and show them on the run's page. They are deleted with the chat at the latest. They never say what the command was, or which files it wrote.
+
+### What wrote to a machine's disk
+
+While work on a computer of your own waits for its disk, the daemon also sends what wrote most to that disk in the last minute, at most ten entries: the names of system services and containers, the IDs of the chats whose commands wrote, and how many bytes each wrote. It never sends a command or a file name. We keep them for **7 days** and show them to you alone, on the machine's page. Deleting your account deletes them.
+
+## Insights daily totals
+
+So that agent insights can cover more than the 90 days the records above are kept, we also keep **daily totals** of model and tool calls, added up as each call is recorded. They hold only what the records above already hold, summed per day, with no chat or run IDs:
+
+- **Per organization:** for calls made in an organization, totals per day, project, workflow, step, agent preset and the call's labels (provider and model, how it was paid for, what it was for, the tool's name and where it ran, and the outcome and failure category). These totals name no person: the tables that hold them have no column for an account ID. Their cost counts only calls that organization itself paid for, never your own subscription or API key.
+- **Per member:** the same totals with your account ID, for your own view of your usage and, in an organization, for its admins.
+
+Each total holds counts (calls, retried attempts, tokens, cost when it is known) and how long the calls took, as counts per range of durations. Never a prompt, a reply, a tool's input or output, a file name or the text of an error.
+
+**How long we keep them:** until you delete your account, which deletes your per-member totals. Deleting a project deletes the per-member totals of its calls, and folds the organization's totals for it into its totals with no project, so they no longer name the project. An organization's totals are kept after a member is deleted, because they name no one.
+
+## Telemetry
+
+Both kinds of telemetry are **on by default**. To turn them off, go to **Settings → Privacy**.
+
+Telemetry goes to our own telemetry store, which we run in Google Cloud (us-central1). No analytics or error-monitoring vendor receives it.
+
+| Toggle | What it covers |
+| --- | --- |
+| **Analytics and Usage Data** | How you use the apps, such as which features you use and whether an action worked, tied to identifiers such as your account. We use it to understand and improve the product. It never includes your prompts or the model's replies, but names you chose and error messages can appear. |
+| **Crash and Error Reporting** | Technical details about errors and performance, with identifiers. You're identified by an internal ID, not your email or name. Known credential formats are removed, but an error message can still contain a fragment of content. In the web app and desktop window it also covers session replay: some sessions can be recorded, with on-screen text and everything you type masked, and images and media blocked. |
+
+### Approximate location
+
+When our apps or the forge tool send telemetry, our servers add an **approximate location** (down to the city), worked out from your IP address. Telemetry from the apps also carries details of your browser, device and app version, including the browser's own description of itself, which on some phones names the model, and a [daily code](#the-daily-visitor-code) used to count visitors. **The IP address itself is then discarded: it isn't stored with your telemetry.** The lookup uses a copy of the [DB-IP IP to City Lite](https://db-ip.com/db/download/ip-to-city-lite) database on our own servers (licensed CC BY 4.0), so your address isn't sent to a third party for it.
+
+We use these details to fix problems and to understand how Reliant is used. We don't use them to identify you, to track you across other companies' sites or to decide what you can access. These details don't include fingerprinting signals such as installed fonts or plugins. Telemetry is also linked to the requests the Reliant apps made to our servers. All of this is kept as long as the telemetry it belongs to (see [How long we keep things](#how-long-we-keep-things)).
+
+### What the switches cover
+
+Turning off **Crash and Error Reporting** stops the telemetry the web and desktop apps send: crash and error reports, analytics events, session replay and the location and device details. Deployment administrators can also turn browser telemetry off with `OTEL_ENDPOINT` (empty or `off`), and session replay with `OTEL_REPLAY`.
+
+Turning off **Analytics and Usage Data** also stops the analytics events recorded about you by the servers that run your chats and workflows. The switches don't cover:
+
+- **Server logs** help us run, secure and debug Reliant. They're built to leave out the content of your prompts, chats and files, and your credentials. They contain account and technical information, such as identifiers, email and IP addresses, and names or paths you chose, and can sometimes include a fragment of content. If an agent reports a problem with Reliant, the report can quote from the chat, and we can keep it longer.
+- **Server-side error reports** go to our own telemetry store. They contain technical details about what went wrong, such as error messages, identifiers, settings and other values involved, and can sometimes include a fragment of content.
+- **Account events.** We also record events about your account, such as sign-up, billing and deployments.
+- **Daemon timings.** Your daemon reports how the work our servers ask of it went, such as the tool's name and how long it took. These timings cover only that work, and never include the tool's input or output, a command line, a file path, file contents, environment values or error messages. To turn them off on a machine, start its daemon with `reliant daemon start --no-trace-relay` (or set `RELIANT_DAEMON_NO_TRACE_RELAY=true`); the standard `OTEL_SDK_DISABLED=true` or `OTEL_TRACES_EXPORTER=none` turn them off too.
+- **Usage records**, which we need to bill you and to run the service: see [Model usage records](#model-usage-records) and [Tool usage records](#tool-usage-records).
+- **Update checks and app settings:** the desktop app contacts our servers to check for updates and load app settings, which sends your IP address and app version. Updates download only after you agree.
+
+This docs site is hosted by Mintlify, which may collect usage analytics about it under [its privacy policy](https://www.mintlify.com/legal/privacy). Our marketing site, reliantlabs.io, has its own cookie choices under **Your privacy choices** in its footer; they don't apply to this docs site.
+
+### The forge command-line tool
+
+The standalone `forge` command-line tool has its own usage telemetry, separate from the switches in Settings → Privacy. It is **on by default** and tells you so once on stderr. It sends a few usage events, about new installs and no-account deploys it refuses, with a random install ID and details such as forge's version, your operating system, the kind of app and which coding agent is running it. Our servers add an approximate location, as for other telemetry. It never sends code, paths, error messages or names.
+
+Telemetry is off when `DO_NOT_TRACK=1` or `FORGE_TELEMETRY=off` is set, after you run `forge telemetry off`, and always on a CI runner. Development builds never send usage events, and neither does the `forge` that ships inside the Reliant CLI (`reliant forge`). `forge telemetry status` says whether events are being sent and why.
+
+Whenever forge talks to our servers, for example to sign in or deploy, it also tells them a little about itself, such as its version, your operating system, which coding agent is running it and whether it runs on a CI server. While forge telemetry is on, it adds the install ID and where the install came from. When you sign in, we link the install ID to your account. Turning forge telemetry off leaves the install ID and its origin out; the rest is still sent.
+
+#### No-account (`--claimable`) deploys
+
+A [deploy without an account](/forge/deploy-without-an-account) also tells our servers a little about the app and the tool that sent it, such as what kind of app it is and how it signs people in, and, while forge telemetry is on, the install ID. We use this to see where such deploys fail and which kinds of app people publish. It is never the app's name, files or code. Turning forge telemetry off leaves the install ID out; the rest is still sent.
+
+### Visitors to apps you host with us
+
+This section is for people who deploy an app with Reliant (Forge), and for anyone who wants to know what a hosted app collects about its visitors. It is about the visitors to *your* app, not about your own use of Reliant, and the switches in Settings → Privacy don't control it.
+
+Apps you host with us send usage data about their visitors to our telemetry store, so that your app's dashboards can show how many people visit, which pages they view, where they came from and who signs up. We handle this data on your behalf: **you are the controller of your app's visitor data, and we are your processor.** That means you decide why it is collected, you give your visitors any notice the law requires, and you answer their requests. We help on request, and a data processing agreement is available from support@reliantlabs.io. This page describes what is collected so that you can write your own privacy notice.
+
+**Cookieless by default.** By default an app counts its visitors without cookies, without anything stored on the visitor's device and without a fingerprinting script. For visitors who aren't signed in there is no persistent identifier, because the daily code described below changes every day.
+
+By default the usage data includes:
+
+- the daily visitor code;
+- the pages viewed, and where the visit came from, such as the linking site and campaign tags;
+- approximate location (country and region, no city), browser, operating system and device type;
+- sign-ups, sign-ins and sign-outs, and how the person signed in; and
+- events that Forge records, or that your own code adds.
+
+For a signed-in visitor, events carry an opaque ID from your sign-in system, never their email address or name. Errors and performance data that your app's browser code sends us also carry the [location and device details](#approximate-location) above, city included.
+
+#### The daily visitor code
+
+Our servers work out a one-way code from the visitor's IP address, their browser's User-Agent and a random value that changes every day. Bots get none.
+
+- **The IP address isn't stored with the usage data.** Server logs are separate.
+- **The random value is deleted every day.** It is held only in memory, never on disk or in a backup. Once it is gone, nobody, including us, can work out that day's codes again.
+- **The code changes every day**, so it can't tell us that Monday's visitor is Tuesday's. Your organization's apps share it: one visitor to two of them on the same day can get the same code. Apps of different organizations never share it.
+
+The count is approximate.
+
+#### Analytics modes
+
+Each app has an analytics mode. The visitor's browser runs at the lowest of the mode, the consent your app has recorded, and the browser's privacy signals.
+
+| Mode | What it does |
+| --- | --- |
+| `off` | No product events from the browser |
+| `aggregate` | Anonymous: no user ID, and no linking of a visit to a person |
+| `identified` (the default) | Nothing is stored on the visitor's device. Signed-in users' events carry their opaque ID, and a visit can be linked to a sign-up on the same day |
+| `full` | Only after your app records the visitor's consent: a persistent visitor ID and a session cookie are stored in the browser, a visitor can be recognised across days, and session replay can be switched on |
+
+Our servers also pass the daily code to your app's backend, so a sign-up can be linked to its visit on the same day and you can see which source led to it. The link is never made across days unless the visitor has consented to `full` mode. Once a visit is linked to a user, that day's visit data is personal data about that user.
+
+#### Global Privacy Control and Do Not Track
+
+If a visitor's browser sends Global Privacy Control or Do Not Track, the visitor is still counted, as part of the totals, but is never identified or linked, and nothing is stored on the device. Events your app's server records for a signed-in user's own action, such as a sign-in, are still recorded, without a daily code.
+
+#### Who can see it
+
+Usage data is visible to you and to the Reliant staff who operate the service. We use it to show it to you and to run the service, not to advertise to your visitors, and we don't combine it across customers' apps. [How long we keep things](#how-long-we-keep-things) says when it is deleted.
+
+#### Our own sites
+
+reliantlabs.io and demo.reliantlabs.io are apps hosted on our own platform, so the same counting applies to them, and for these two sites we are the controller. The [Privacy Policy](https://reliantlabs.io/privacy#website-cookies) describes the cookie choices on reliantlabs.io. The public demo has no sign-in. It may record usage and masked session replays, and may keep a visitor ID in your browser, unless your browser sends Global Privacy Control or Do Not Track.
+
+#### Other tools in your app
+
+This section covers what Reliant Cloud collects. Anything else your app adds, such as a third-party analytics script, an advertising tag or your own cookies, is yours, and whether you need a consent banner depends on where your visitors are and on everything your app does. We don't give legal advice on that.
+
+## Deleting your data
+
+### Chats
+
+Deleting a chat **archives** it. Deleting the archived chat **permanently deletes** the conversation. Some files and records connected to it can stay until you delete your account, and a few after that.
+
+Commands the chat left running in the background are stopped on your machine, usually within two minutes if the machine is connected. Commands an agent started with `keep_alive` go on: stop them in the Commands panel.
+
+### Cloud machines
+
+Go to **Settings → Machines** and delete the machine. This deletes its disk and everything on it.
+
+### Credentials and integrations
+
+You can remove API keys and provider logins, and disconnect integrations, in the app's settings at any time. For Gmail, we also revoke the token with Google. Data an integration already pulled into a chat stays there until you delete the chat. Details of emails and other events that reached an automation can stay until you delete your account.
+
+### Your account
+
+Go to **Settings → Account → Delete account**, or email support@reliantlabs.io.
+
+- **Before you can delete:** deletion is blocked while a paid subscription is active, so cancel it in the billing settings first. A wallet balance doesn't block deletion.
+- **Your wallet balance:** Wallet top-ups include a 5% service fee; coupon credits carry none. Reliant AI usage is billed at the provider's price. When you delete your account, we refund the face value of your unused paid credit to the card you paid with (the service fee isn't refunded), and promotional credit, such as credit from coupons, is forfeited. Promotional credit counts as spent before paid credit, so a coupon can't be turned into cash. The confirmation screen shows both amounts before you confirm. Card refunds usually take 5–10 business days to appear. If a refund can't go back to your card automatically, our support team refunds it for you.
+- **What's deleted:** your sign-in identity, chats, projects, workflows, automations and their history, model usage records, the record of what your agents did in connected integrations, cloud machines, and most settings and credentials. If you host apps with us, delete them first, or ask support to remove them.
+- **What we keep:** invoices, usage records, subscription and wallet history, records of any refund made at deletion, and records at our payment processor, as the law requires. We remove or replace your account identifiers in them where we can. Some other records stay too, for example for security and running the service. They can include contact details, your organization's name, some content, settings and credentials, and copies in the systems we use for sales and marketing.
+
+### How long we keep things
+
+| Data | Retention |
+| --- | --- |
+| Chats, messages, tool outputs, attachments | Until you delete them, with the exceptions [above](#chats) |
+| Workflow run history (each step's inputs and outputs) | Until you delete the chat, or earlier |
+| Large stored workflow payloads | 30 days after they were last written |
+| Credentials | Until you remove or disconnect them, with the exceptions [above](#your-account) |
+| Record of what an agent did in a connected integration (what it wrote, and where) | 30 days |
+| Cloud machine disks | Until you delete the machine, except as described in [Local daemon vs. cloud machine](#local-daemon-vs-cloud-machine) |
+| Hosted app databases | Until you delete them. Databases in an account's environments are backed up continuously, with point-in-time restore over the last 7 days, and a deleted database's backups are purged about 14 days after it is deleted. The database of a [no-account deploy](/forge/deploy-without-an-account) is **not** backed up |
+| No-account (`--claimable`) deploys | Live for 72 hours, then offline for 7 days awaiting a claim, then deleted |
+| Database backups of Reliant's own service | Nightly backups are kept for 7 days. Backups taken on demand, for example before maintenance, are deleted when they're no longer needed |
+| Server logs | 3 days at TRACE and DEBUG, 30 days at INFO and above |
+| Server metrics | 30 days |
+| Request traces in our telemetry store | 30 days |
+| Model usage records, per call | 90 days, or up to 97 if the cost of a pull request still has to be added up |
+| Model usage daily totals | Until you delete your account |
+| Model usage totals of a pull request linked to one of your chats | Until you delete the chat, its project or your account |
+| Insights daily totals per member | Until you delete your account, or the project they belong to |
+| Insights daily totals per organization (no account IDs) | As long as the organization uses Reliant |
+| Analytics events | Up to 90 days |
+| Funnel events of no-account (`--claimable`) deploys, with the template kind, auth mode and forge install ID | Up to 90 days |
+| forge CLI usage events (first run, refused no-account deploy), with the random install ID | Up to 90 days |
+| Usage data about the visitors to a hosted app, including the daily visitor code | Up to 90 days by default, or the period the app is set to |
+| A day's random value for the daily visitor code | Held in memory only and deleted shortly after its day ends. Never written to disk or to a backup |
+| Crash and error data in our telemetry store | 30 days |
+| Session replays (web app and desktop window) in our telemetry store | 14 days |
+| Approximate location, browser and device details in our telemetry store | As long as the telemetry they belong to: 30 days with request traces, 14 days with session records, 30 days with crash and error data, up to 90 days with analytics events |
+| Backups of our telemetry store | Deleted data can remain in a backup until that backup is deleted |
+| Crash and error data and session replays sent to a provider we no longer use | According to that provider's retention settings for our account |
+| Billing records, including refunds made at deletion | As long as tax and accounting law requires, typically 7 years |
+
+The [Privacy Policy](https://reliantlabs.io/privacy#retention) has the complete list.
+
+### Clearing local app data
+
+These commands remove Reliant's files from your computer: your local config, the desktop app's data and sign-in state, and daemon credentials. They **don't** delete anything on our servers; delete your chats and account for that. Your project files (`reliant.md`, `.reliant/` in your repos) aren't touched.
+
+<Warning>
+`~/.reliant/` also contains the workspaces Reliant creates (`~/.reliant/worktrees/`). Commit or push any work in them before deleting it.
+</Warning>
+
+```bash
+# Local config, including workspaces (all platforms)
+rm -rf ~/.reliant/
+
+# macOS: desktop app data, daemon credentials, logs
+rm -rf ~/Library/Application\ Support/reliant
+rm -rf ~/Library/Logs/Reliant
+
+# Linux
+rm -rf ~/.config/reliant
+```
+
+```powershell
+# Windows
+Remove-Item -Recurse -Force "$env:APPDATA\reliant"
+```
+
+## Security practices
+
+**Credentials.** API keys, provider sign-in tokens and integration credentials are encrypted at the application layer, with a key specific to your account, before they're written to our database.
+
+**Code modifications.** In manual approval mode, Reliant shows each edit before applying it and waits for your confirmation. In auto modes, edits are applied directly and shown in the conversation as they happen.
+
+**Tool execution.** Shell commands and file operations are logged in the conversation, visible in the UI before execution, and controllable via approval modes.
+
+## More detail
+
+- [Privacy Policy](https://reliantlabs.io/privacy): the full legal version, including your rights under GDPR and CCPA
+- [Subprocessors](https://reliantlabs.io/subprocessors): the companies that process your data to provide the service, and what each one processes
+- **Need a data processing agreement?** Email support@reliantlabs.io.
+- **Security issues:** email [security@reliantlabs.io](mailto:security@reliantlabs.io).

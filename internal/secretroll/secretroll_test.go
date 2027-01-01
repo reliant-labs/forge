@@ -199,7 +199,8 @@ func (w *rollerWorld) run() (string, error) {
 		}
 	}
 	cmd.Env = append(cmd.Env, "ROLL_NAMESPACE=app", "FAKE_KUBECTL_DIR="+w.dir,
-		"KUBECONFIG="+filepath.Join(fakeKubectlBin, "kubeconfig"))
+		"KUBECONFIG="+filepath.Join(fakeKubectlBin, "kubeconfig"),
+		"TMPDIR="+w.t.TempDir()) // the script leaves its work directory to the container
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

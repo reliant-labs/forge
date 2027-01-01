@@ -461,6 +461,7 @@ forge scaffold handler-file	cmd	allow-version-skew:bool project-dir/C:string
 forge scaffold library	cmd	allow-version-skew:bool force:bool no-exclude:bool path:string project-dir/C:string
 forge scaffold operator	cmd	allow-version-skew:bool api-package:string crd-type:string group:string project-dir/C:string with-placeholder-crd:bool
 forge scaffold package	cmd	allow-version-skew:bool base-url-env:string base-url:bool dry-run:bool kind:string no-generate:bool project-dir/C:string type:string
+forge scaffold regression-test	cmd	allow-version-skew:bool json:bool project-dir/C:string
 forge scaffold rpc	cmd	allow-version-skew:bool project-dir/C:string stream:string
 forge scaffold scenario	cmd	allow-version-skew:bool description:string from:string frontend:string project-dir/C:string
 forge scaffold service	cmd	allow-version-skew:bool force:bool project-dir/C:string resume:bool

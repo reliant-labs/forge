@@ -2391,6 +2391,11 @@ type ObservabilityConfig struct {
 	// location and forge.slow. observe.WithForensics(false) is the runtime
 	// switch for one chain.
 	Forensics *bool `yaml:"forensics,omitempty"`
+	// ForensicsRequests is the switch for the recorded requests of failed
+	// rpcs, which this version does not record: the key is accepted so that a
+	// project can set it to false one version before recording starts. It has
+	// no effect until then.
+	ForensicsRequests *bool `yaml:"forensics_requests,omitempty"`
 }
 
 // ForensicsEnabled reports whether generated decorators capture forensics

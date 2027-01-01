@@ -177,7 +177,8 @@ func queryDatabaseHosted(ctx context.Context, caller dbQueryCaller, envID string
 		body["reason"] = r
 	}
 	var w wireQueryDatabase
-	if err := callWhileWaking(ctx, caller, body, &w, o.progress); err != nil {
+	retrying := &inFlightCaller{caller: caller, progress: o.progress}
+	if err := callWhileWaking(ctx, retrying, body, &w, o.progress); err != nil {
 		return nil, nil, "", dbQueryCloudError(err)
 	}
 	res, err := resultOfWire(w, o.maxRows)

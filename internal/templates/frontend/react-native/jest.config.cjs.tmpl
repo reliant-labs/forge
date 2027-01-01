@@ -10,8 +10,11 @@ const expo = require("jest-expo/jest-preset");
 // rather than replacing its native transforms (or transforming all dependencies).
 // pnpm's outer .pnpm directory is a container: the inner node_modules segment
 // still checks the actual package against Expo's and these exceptions.
+// parse5 and the entities it imports are ESM only: pnpm-workspace.yaml moves
+// jsdom to parse5 8 (GHSA-wp8c-jm64-5g84), and without this a test that imports
+// jsdom fails with "Must use import to load ES Module".
 const esmPackages =
-  "@reliantlabs/forge-web-runtime/|@connectrpc/connect-web/|@bufbuild/protobuf/";
+  "@reliantlabs/forge-web-runtime/|@connectrpc/connect-web/|@bufbuild/protobuf/|parse5/|entities/";
 const transformIgnorePatterns = expo.transformIgnorePatterns.map((pattern) =>
   pattern.replace("/node_modules/(?!", `/node_modules/(?!\\.pnpm/|${esmPackages}|`),
 );

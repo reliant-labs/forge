@@ -3,6 +3,15 @@
 # pnpm reads its settings from this file, never from package.json or .npmrc
 # (which it consults for registries and auth only).
 
+# Transitive-only pins.
+#   parse5: GHSA-wp8c-jm64-5g84, fixed only in 8.1.1. The tests get jsdom 26
+#     from jest-expo, which asks for parse5 7. Both are test-only. parse5 8 is
+#     ESM only, so jest.config.cjs transforms it. Drop these two entries, and
+#     that, once jest-expo brings jsdom 27.4 or later.
+overrides:
+  "jsdom@26>parse5": ^8.1.1
+  "@types/jsdom@21>parse5": ^8.1.1
+
 # The dependencies whose install scripts may run. pnpm runs none it is not
 # told about, and an unlisted one fails the install (ERR_PNPM_IGNORED_BUILDS)
 # rather than being skipped silently, so a new dependency that needs its

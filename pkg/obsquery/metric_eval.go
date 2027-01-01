@@ -131,7 +131,7 @@ type EvalOptions struct {
 	Now time.Time
 	// MaxSeries lowers the series cap (default MaxMetricSeries).
 	MaxSeries int
-	// Filters are ANDed onto every series' predicates.
+	// Filters are ANDed onto every series' predicates, at most MaxPanelPredicates.
 	Filters []PanelPredicate
 }
 
@@ -283,6 +283,9 @@ func EvalMetricPanel(ctx context.Context, run Runner, scope Scope, p Panel, o Ev
 	}
 	if p.Signal != "metrics" {
 		return MetricPanelResult{}, invalid("EvalMetricPanel runs metrics panels, not %q", p.Signal)
+	}
+	if len(o.Filters) > MaxPanelPredicates {
+		return MetricPanelResult{}, invalid("at most %d filters", MaxPanelPredicates)
 	}
 	if err := scope.validate(MaxRangeMetrics); err != nil {
 		return MetricPanelResult{}, err

@@ -145,6 +145,9 @@ type KCLEntities struct {
 	// SecretChecks is Bundle.secret_checks: "declared" keeps the deploy's
 	// checks off Secret objects; empty reads them ("live").
 	SecretChecks string `json:"secret_checks,omitempty"`
+	// HelmChartOrder is Bundle.helm_chart_order: "per_cluster" applies charts
+	// for different clusters at the same time; empty is the declared order.
+	HelmChartOrder string `json:"helm_chart_order,omitempty"`
 
 	// FluxDelivery is the resolved self-hosted delivery of an
 	// `applier = "flux"` env; nil for every other env.
@@ -306,7 +309,8 @@ type KCLEntities struct {
 	MLStacks []MLStackOutput `json:"-"`
 	// MLRemediation are the env's declared remediation policies
 	// (output.ml_remediation), read for the remediation alert defaults and
-	// their routes (env_alerts.go).
+	// their routes (env_alerts.go) and recorded in the shape
+	// (shapeRemediationOf).
 	MLRemediation []MLRemediationOutput `json:"-"`
 	// Models are the env's declared models (output.models), which a release
 	// cut records by digest (release_models.go).
@@ -324,6 +328,10 @@ type KCLEntities struct {
 	// forge.NodeAgents that change nothing, read for the render's warning
 	// (noopNodeAgentWarnings). Nil when there is none.
 	NoopNodeAgents []string `json:"-"`
+	// MLRemediationNoExecutor is output.ml_remediation_no_executor: the
+	// remediation policies whose executor names no image, read for the
+	// render's warning (componentImageWarnings). Nil when there is none.
+	MLRemediationNoExecutor []MLRemediationNoExecutorOutput `json:"-"`
 	// KubernetesInventories is output.kubernetes_inventories: each agent
 	// cluster's Kubernetes inventory, read for the render's warnings
 	// (kubernetesInventoryWarnings). Nil when none applies.
@@ -2220,6 +2228,7 @@ type kclRenderRaw struct {
 	PGO                      *PGOConfig                                `json:"pgo,omitempty"`
 	Applier                  string                                    `json:"applier,omitempty"`
 	SecretChecks             string                                    `json:"secret_checks,omitempty"`
+	HelmChartOrder           string                                    `json:"helm_chart_order,omitempty"`
 	FluxDelivery             *FluxDeliveryEntity                       `json:"flux_delivery,omitempty"`
 	DeliveryUnits            []deliveryUnitRaw                         `json:"delivery_units,omitempty"`
 	HubConverges             *[]string                                 `json:"hub_converges,omitempty"`
@@ -2288,6 +2297,10 @@ type kclRenderRaw struct {
 	// there) and the NodeAgent overrides nothing. forge env render warns for
 	// each. Absent when there is none.
 	NoopNodeAgents []string `json:"noop_node_agents,omitempty"`
+	// MLRemediationNoExecutor is each remediation policy that leaves its
+	// executor on and names no image for it, so none renders. forge env
+	// render and env deploy warn for each. Absent when there is none.
+	MLRemediationNoExecutor []MLRemediationNoExecutorOutput `json:"ml_remediation_no_executor,omitempty"`
 	// KubernetesInventories is each agent cluster's Kubernetes inventory
 	// record. forge env render warns for what it declares that ships
 	// nothing. Absent when none applies.
@@ -2727,6 +2740,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		PGO:                      raw.PGO,
 		Applier:                  raw.Applier,
 		SecretChecks:             raw.SecretChecks,
+		HelmChartOrder:           raw.HelmChartOrder,
 		FluxDelivery:             raw.FluxDelivery,
 		DeliveryUnits:            deliveryUnitsOf(raw.DeliveryUnits),
 		ReleaseManifestConsumers: raw.ReleaseManifestConsumers,
@@ -2808,6 +2822,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	out.UncollectedTelemetry = raw.UncollectedTelemetry
 	out.NodeAgents = raw.NodeAgents
 	out.NoopNodeAgents = raw.NoopNodeAgents
+	out.MLRemediationNoExecutor = raw.MLRemediationNoExecutor
 	out.KubernetesInventories = raw.KubernetesInventories
 	for _, c := range raw.BundledCharts {
 		out.ClusterWork = append(out.ClusterWork, "HelmChart/"+c.Name)

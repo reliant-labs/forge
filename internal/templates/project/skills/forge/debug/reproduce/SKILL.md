@@ -15,6 +15,20 @@ The bug requires runtime evidence — you can't determine the cause from code re
 2. Find API routes in `proto/` definitions
 3. Identify the service and handler involved in the bug
 
+## Start from the production issue
+
+`forge scaffold regression-test <issue-id> <env>` writes a Go test that makes
+the call that failed (a unary rpc handler or a component), with made-up values
+of the recorded shape and `tdd.NoServerFault` as the assertion. It copies no
+production text. It is a skeleton: telemetry holds no rows, no text and no
+dependency answers, so add what the test lists until it fails with the
+`server fault: origin=… type=… sqlstate=…` in its comment. A different failure is
+not the bug reproduced, and `not set up yet: …` is no failure of the code at all:
+it names the dependency to supply, with its type. A pass before any fix means
+"not reproduced", not "fixed", and a match the test calls weak needs the error
+itself compared with the issue's. After the fix, assert the right
+answer instead.
+
 ## Diagnostic Logging
 
 Mark all debug logging clearly so it can be cleaned up:

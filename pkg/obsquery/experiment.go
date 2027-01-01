@@ -45,6 +45,14 @@ import (
 //     units can be compared fairly: a unit assigned an hour ago has had an
 //     hour to convert, not WindowHours. The verdict reads them alone; the
 //     others are pending, never non-converters.
+//   - OUTCOME EVENTS: the events that match Outcome and OutcomeFilter in
+//     [Scope.Start, Scope.End], whoever recorded them, and how many of them
+//     name no unit. An event that names none converts nobody, so a run whose
+//     outcome events all lack the id counts zero conversions in every arm,
+//     the same numbers as a run nobody converted in. experimentstats reads
+//     these two counts to tell them apart. Some events without an id are
+//     normal (signed-out activity has no user or account), and no matching
+//     event at all cannot be told from a misspelled name.
 //
 // The unit column, the same on both sides of the join:
 //
@@ -189,6 +197,12 @@ type ExperimentReadout struct {
 	// FirstAssignedAt and LastAssignedAt bound every assignment read,
 	// conflicted units included; zero when there is none.
 	FirstAssignedAt, LastAssignedAt time.Time
+	// OutcomeEvents are the events matching Outcome and OutcomeFilter in
+	// [Scope.Start, Scope.End], by assigned units or not.
+	// OutcomeEventsWithoutUnit are those of them that name no unit of the
+	// query's kind, so they can convert nobody. Pass both to
+	// experimentstats.Input.
+	OutcomeEvents, OutcomeEventsWithoutUnit int64
 }
 
 // Pending is the assigned units whose window is still open: counted, never as
@@ -245,8 +259,10 @@ func (q ExperimentReadoutQuery) validate() error {
 //
 //	kind, variant, assigned, converted, window_complete, window_complete_converted, first_at, last_at
 //
-// with kind arm (one row per variant found) and conflicted (one row: the
-// conflicted units in assigned, and every assignment's first_at and last_at).
+// with kind arm (one row per variant found), conflicted (one row: the
+// conflicted units in assigned, and every assignment's first_at and last_at)
+// and outcome (one row: the matching outcome events in assigned, and those
+// that name no unit in converted).
 func (q ExperimentReadoutQuery) Compile() (Stmt, error) {
 	if err := q.validate(); err != nil {
 		return Stmt{}, err
@@ -319,7 +335,16 @@ func (q ExperimentReadoutQuery) Compile() (Stmt, error) {
 		"SELECT 'conflicted' AS kind, '' AS variant, countIf(n_variants > 1) AS assigned, toUInt64(0) AS converted,\n" +
 		"       toUInt64(0) AS window_complete, toUInt64(0) AS window_complete_converted,\n" +
 		"       min(assigned_at) AS first_at, max(assigned_at) AS last_at\n" +
-		"FROM units"
+		"FROM units\n" +
+		// The outcome events again, keeping the ones with no unit: one more
+		// scan of that event's rows, with no join and one row out.
+		"UNION ALL\n" +
+		"SELECT 'outcome' AS kind, '' AS variant, count() AS assigned, countIf(" + unit + " = '') AS converted,\n" +
+		"       toUInt64(0) AS window_complete, toUInt64(0) AS window_complete_converted,\n" +
+		"       min(Timestamp) AS first_at, max(Timestamp) AS last_at\n" +
+		"FROM " + table + "\n" +
+		"WHERE " + outcome + "\n" +
+		"  AND Timestamp >= " + from + " AND Timestamp <= " + to + scopeSQL
 	return b.stmt(sql), nil
 }
 
@@ -356,6 +381,8 @@ func (q ExperimentReadoutQuery) Parse(rows Rows) (ExperimentReadout, error) {
 		case "conflicted":
 			out.Conflicted = int64(assigned)
 			out.FirstAssignedAt, out.LastAssignedAt = firstAt, lastAt
+		case "outcome":
+			out.OutcomeEvents, out.OutcomeEventsWithoutUnit = int64(assigned), int64(converted)
 		}
 	}
 	if err := rows.Err(); err != nil {

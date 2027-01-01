@@ -39,6 +39,7 @@ var obsExperimentsSchema = obsout.Schema{
 		"experiments.metric.min_sample_per_arm", "experiments.metric.control_variant",
 		"experiments.alpha", "experiments.verdict", "experiments.reason", "experiments.best_variant",
 		"experiments.assigned", "experiments.pending", "experiments.conflicted",
+		"experiments.outcome_events", "experiments.outcome_events_without_unit",
 		"experiments.arms", "experiments.arms.variant", "experiments.arms.weight_bp", "experiments.arms.assigned", "experiments.arms.window_complete",
 		"experiments.arms.conversions", "experiments.arms.rate", "experiments.arms.ci_low", "experiments.arms.ci_high", "experiments.arms.pending",
 		"experiments.arms.expected_assigned",
@@ -126,8 +127,12 @@ The hint reads the verdict: roll_out (a treatment is better), stop (every
 treatment is worse), no_difference, keep_running (below the minimum sample, or
 windows still closing), wait (no one assigned yet), investigate (the
 sample-ratio check failed: assignment or its recording is broken, so no lift
-can be trusted) and relaunch (no success metric, no control to compare, or
-the run ended short of its minimum sample).
+can be trusted) and relaunch (no success metric, no control to compare, goal
+events that carry no unit id, or the run ended short of its minimum sample).
+An experiment whose goal events all lack the id of its unit (user, account or
+visitor) is inconclusive with reason outcome_missing_unit: it cannot be
+measured. outcome_events and outcome_events_without_unit count the goal events
+behind that; some without an id are normal.
 This is a fixed-horizon test: decide once, at the planned sample size, not at
 the first significant look.
 
@@ -245,6 +250,10 @@ func hintFor(e obsbackend.Experiment) experimentHint {
 		return experimentHint{Action: hintWait,
 			Why: "no one has been assigned yet: the app records an assignment (flag_evaluated) when it evaluates the change"}
 	case experimentstats.VerdictInconclusive:
+		if e.Reason == experimentstats.ReasonOutcomeMissingUnit {
+			return experimentHint{Action: hintRelaunch,
+				Why: noGoalEventCarries(e) + ", so this run cannot be measured: send it on the event, then relaunch"}
+		}
 		if !e.Running && (e.Reason == experimentstats.ReasonBelowMinSample || e.Reason == experimentstats.ReasonWindowNotComplete) {
 			return experimentHint{Action: hintRelaunch,
 				Why: "the run ended before enough units completed their goal window, so it supports no decision: relaunch to measure"}
@@ -258,6 +267,9 @@ func hintFor(e obsbackend.Experiment) experimentHint {
 			why := "no detectable difference at the planned sample: keep the control"
 			if e.Running {
 				why += ", or end the run"
+			}
+			if n := e.OutcomeEvents; n != nil && *n == 0 {
+				why = "no goal event was recorded during the test: check that your app sends it before reading this as no difference"
 			}
 			return experimentHint{Action: hintNoDifference, Variant: controlOf(e), Why: why}
 		}
@@ -385,12 +397,8 @@ func experimentHeading(now time.Time, e obsExperiment) string {
 // renderExperimentVerdict writes the goal, the verdict and the hint.
 func renderExperimentVerdict(w io.Writer, e obsExperiment) {
 	if m := e.Metric; m.Event != "" {
-		goal := m.Event
-		if m.Prop != "" {
-			goal += " where " + m.Prop + "=" + m.PropValue
-		}
 		fmt.Fprintf(w, "  goal: %s within %dh · min %s per variant · control %s · alpha %s\n",
-			goal, m.WindowHours, thousands(int(m.MinSamplePerArm)), controlOf(e.Experiment), expNum(e.Alpha))
+			goalOf(m), m.WindowHours, thousands(int(m.MinSamplePerArm)), controlOf(e.Experiment), expNum(e.Alpha))
 	}
 	verdict := experimentVerdicts[e.Verdict]
 	if verdict == "" {
@@ -401,6 +409,10 @@ func renderExperimentVerdict(w io.Writer, e obsExperiment) {
 	}
 	if why := experimentReasons[e.Reason]; why != "" {
 		verdict += ": " + why
+	}
+	if unmeasurable(e.Experiment) {
+		verdict = "this test can't be measured: " + noGoalEventCarries(e.Experiment) +
+			", so no conversion can be tied to who was assigned"
 	}
 	fmt.Fprintf(w, "  verdict: %s\n", verdict)
 	hint := e.Hint.Action
@@ -420,7 +432,7 @@ func renderExperimentTables(w io.Writer, e obsExperiment) {
 				split = strconv.FormatFloat(float64(a.WeightBP)/100, 'f', -1, 64) + "%"
 			}
 			rate, ci := "-", "-"
-			if a.WindowComplete > 0 {
+			if a.WindowComplete > 0 && !unmeasurable(e.Experiment) {
 				rate, ci = expPct(a.Rate), "["+expPct(a.CILow)+", "+expPct(a.CIHigh)+"]"
 			}
 			rows[i] = []string{a.Variant, split, thousands(int(a.Assigned)), thousands(int(a.WindowComplete)), thousands(int(a.Conversions)), rate, ci, thousands(int(a.Pending))}
@@ -441,6 +453,57 @@ func renderExperimentTables(w io.Writer, e obsExperiment) {
 			rows[i] = []string{c.Treatment + " vs " + c.Control, expPts(c.AbsLift), "[" + expPts(c.DiffCILow) + ", " + expPts(c.DiffCIHigh) + "]", rel, expNum(c.PValue), expNum(c.Alpha), sig}
 		}
 		obsout.Table(w, []string{"  COMPARISON", "LIFT (pts)", "CI (pts)", "RELATIVE", "P", "ALPHA", "SIGNIFICANT"}, indentFirst(rows), 60)
+	}
+}
+
+// unmeasurable says the goal events cannot be tied to the run's units, so the
+// readout's zeros are not rates.
+func unmeasurable(e obsbackend.Experiment) bool {
+	return e.Reason == experimentstats.ReasonOutcomeMissingUnit
+}
+
+// unitIDName names the id an event of e's unit must carry.
+func unitIDName(e obsbackend.Experiment) string {
+	if e.Run.Unit == "" {
+		return "unit id"
+	}
+	return e.Run.Unit + " id"
+}
+
+// noGoalEventCarries is why a run is unmeasurable, with the number of events
+// that says so: one early event is weaker evidence than thousands.
+func noGoalEventCarries(e obsbackend.Experiment) string {
+	id := "a " + unitIDName(e)
+	if e.Run.Unit == "account" {
+		id = "an " + unitIDName(e)
+	}
+	if n := e.OutcomeEvents; n != nil && *n == 1 {
+		return "the one goal event so far carries no " + unitIDName(e)
+	} else if n != nil && *n > 1 {
+		return "none of the " + thousands(int(*n)) + " goal events carries " + id
+	}
+	return "no goal event carries " + id
+}
+
+// goalOf is the run's success event, with the property it is narrowed by.
+func goalOf(m obsbackend.ExperimentMetric) string {
+	if m.Prop == "" {
+		return m.Event
+	}
+	return m.Event + " where " + m.Prop + "=" + m.PropValue
+}
+
+// renderOutcomeEvents says what the goal events could not count: that none was
+// recorded though units are assigned, or how many name no unit. Nothing when
+// the control plane did not count them, or the verdict already says it.
+func renderOutcomeEvents(w io.Writer, e obsExperiment) {
+	n, without := e.OutcomeEvents, e.OutcomeEventsWithoutUnit
+	switch {
+	case n == nil || unmeasurable(e.Experiment):
+	case *n == 0 && e.Assigned > 0:
+		fmt.Fprintf(w, "  no %s event was recorded during the test: check that your app sends it\n", goalOf(e.Metric))
+	case without != nil && *without > 0:
+		fmt.Fprintf(w, "  goal events with no %s: %s of %s, not counted\n", unitIDName(e.Experiment), thousands(int(*without)), thousands(int(*n)))
 	}
 }
 
@@ -465,6 +528,7 @@ func renderExperimentChecks(w io.Writer, e obsExperiment) {
 	if len(e.UndeclaredVariants) > 0 {
 		fmt.Fprintf(w, "  assigned variants the split does not have: %s\n", strings.Join(e.UndeclaredVariants, ", "))
 	}
+	renderOutcomeEvents(w, e)
 	window := "  counted from " + expTime(e.ReadoutStart)
 	switch {
 	case e.Final && !e.ReadoutEnd.IsZero():

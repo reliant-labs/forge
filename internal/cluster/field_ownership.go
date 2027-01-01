@@ -63,7 +63,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -1054,5 +1053,6 @@ func reportClaim(out io.Writer, c *ownershipClaim) {
 // convergeBeforeApply is the apply path's call: the real kubectl for kctx, the
 // report on stdout beside kubectl's own lines.
 func convergeBeforeApply(ctx context.Context, kctx, namespace, manifests string) error {
-	return convergeFieldOwnership(ctx, contextKubectl(kctx), namespace, manifests, os.Stdout)
+	out, _ := applyOutput(ctx)
+	return convergeFieldOwnership(ctx, contextKubectl(kctx), namespace, manifests, out)
 }

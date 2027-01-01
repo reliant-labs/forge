@@ -356,6 +356,35 @@ and the next run removes them, unless you edited a generated file or took it ove
 
 <a id="apps-not-on-reliant-hosting"></a>
 
+## When results can't be measured
+
+An experiment converts a unit only when the success event names that unit: the
+user id for `user`, the org id (else an `account` property) for `account`, the
+visitor id for `visitor`. An event without it converts nobody. A backend job or a
+payment webhook that records the event outside a signed-in request is the usual
+way to lose the id.
+
+The readout counts the success events recorded in its window
+(`outcome_events`) and how many of them carry no unit id
+(`outcome_events_without_unit`), after the metric's property filter:
+
+| What was recorded                  | What the readout says                                                                                                                                                        |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Events, and none names a unit      | `inconclusive`, reason `outcome_missing_unit`: the test can't be measured. No lift, interval or p-value is reported, and the zero conversions mean nothing.                  |
+| Events, and only some name no unit | The verdict as usual. Signed-out activity makes this normal; the count says how much was left out.                                                                           |
+| No matching event                  | The verdict as usual, with `outcome_events: 0`: the event was not recorded during the test. Nothing tells a misspelled or never-sent name from an event that did not happen. |
+
+A sample-ratio mismatch still overrides everything. To fix an unmeasurable test,
+send the id on the event and launch a new run: events recorded before the fix
+stay without it.
+
+The readout does not detect an id that is present but differs from the one the
+unit was assigned by (an `account` attribute that is not the org id the events
+carry): it reads as no conversions.
+
+The counts and the reason come from `pkg/obsquery` and `pkg/experimentstats`. A
+control plane that does not report them yet shows neither.
+
 ## Apps not on Reliant Cloud
 
 On Reliant Cloud the platform mounts each workload's snapshot as a file

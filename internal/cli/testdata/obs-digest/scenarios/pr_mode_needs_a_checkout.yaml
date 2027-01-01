@@ -10,7 +10,7 @@ events:
 - node: find
   output: {is_error: false, data: {items: []}}
 - node: repo_info
-  output: {is_error: false, data: {default_branch: main}}
+  output: {is_error: false, data: {private: true, visibility: private, default_branch: main}}
 - node: wt
   output: {path: /work/wt, branch: forge-obs-health-prod}
 - node: wdir

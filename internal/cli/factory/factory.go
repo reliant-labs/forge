@@ -30,6 +30,7 @@ import (
 	"github.com/reliant-labs/forge/internal/cli/audittype"
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/generator"
+	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/projectstore"
 )
 
@@ -78,7 +79,22 @@ type Factory struct {
 
 	// Debug is the env-resolution surface the debug group launches with.
 	Debug DebugAPI
+
+	// ReadIssue reads an issue of env and the trace of its newest event, for
+	// `scaffold regression-test`. An empty trace is one that is not stored
+	// any more.
+	ReadIssue ReadIssueFunc
 }
+
+// ReadIssueFunc is Factory.ReadIssue.
+type ReadIssueFunc func(cmd *cobra.Command, id, env string) (obsbackend.GetIssueResult, obsbackend.TraceResult, error)
+
+// readIssue is the ReadIssueFunc internal/cli registers.
+var readIssue ReadIssueFunc
+
+// SetReadIssue registers the issue reader. internal/cli calls this from an
+// init() so it is set before any Factory is built.
+func SetReadIssue(fn ReadIssueFunc) { readIssue = fn }
 
 // AuditAPI is the exported surface the `forge project audit` command group depends
 // on. The KCL-entity-typed categories return a finished audittype.Category
@@ -303,6 +319,7 @@ func New() *Factory {
 		Gen:              genAPI,
 		Audit:            auditAPI,
 		Debug:            debugAPI,
+		ReadIssue:        readIssue,
 	}
 }
 

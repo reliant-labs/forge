@@ -608,8 +608,8 @@ func runAppStepUp(ctx context.Context, t appTarget, opts appStepUpOptions, out i
 			return pending
 		}
 		fmt.Fprint(out, "Enter the code from the email: ")
-		_, _ = fmt.Fscanln(opts.In, &code)
-		if code = strings.TrimSpace(code); code == "" {
+		code, _ = readStepUpCode(opts.In)
+		if code == "" {
 			return fmt.Errorf("no step-up code was entered for app %q; nothing was changed\n"+
 				"fix: re-run `%s` and enter the code, or pass it as `--code-stdin` while it is valid", t.Project, opts.Retry)
 		}
@@ -1013,7 +1013,8 @@ reported as such, and nothing is changed.`,
 				if !cancel && !yes {
 					return errors.New("--code-stdin requires --yes for deletion so stdin is reserved for the code")
 				}
-				if _, err := fmt.Fscanln(lifecycleStdin, &code); err != nil || strings.TrimSpace(code) == "" {
+				var err error
+				if code, err = readStepUpCode(lifecycleStdin); err != nil || code == "" {
 					return errors.New("could not read a step-up code from stdin\nfix: supply one code on a line with --code-stdin")
 				}
 			}

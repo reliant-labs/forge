@@ -1689,6 +1689,13 @@ func runDeploy(ctx context.Context, envName string, opts deployOptions) error { 
 		}
 	}
 
+	// A policy or component this env declares and nothing runs: the deploy
+	// succeeds without it, so it says so. Not in the pre-write preflight,
+	// which the deploy itself follows.
+	if !opts.preflightOnly {
+		writeComponentImageWarnings(os.Stderr, fullEntities)
+	}
+
 	// Loud-by-default namespace mismatch guard: when KCL env_vars hardcode
 	// a project-prefixed `*.svc.cluster.local` reference that disagrees
 	// with the namespace we're about to deploy into, fail BEFORE any
@@ -2406,25 +2413,26 @@ func applyDeployGroups(ctx context.Context, in deployApplyInput) error {
 	}
 	if len(in.groups) == 0 && !frontendOnly {
 		return cluster.Apply(ctx, cluster.ApplyOpts{
-			MainK:         in.mainK,
-			ImageTag:      in.imageTag,
-			ImageDigests:  in.imageDigests,
-			Namespace:     in.namespace,
-			Env:           in.envName,
-			Context:       in.deployContext,
-			EnvConfigKV:   in.envCfgKV,
-			DryRun:        in.dryRun,
-			DryRunFramed:  true,
-			Prune:         in.prune,
-			Project:       projectNameOf(in.cfg),
-			PruneCRDs:     true,
-			Targets:       in.targets,
-			HelmCharts:    in.helmSpecs,
-			Rollout:       in.rollout,
-			SkipUnits:     in.skipUnits,
-			DeliveryUnits: declaredDeliveryUnits(in.topologyOrEntities()),
-			OnStream:      in.report.streamObserver(),
-			OnRollout:     in.report.rolloutObserver(),
+			MainK:          in.mainK,
+			ImageTag:       in.imageTag,
+			ImageDigests:   in.imageDigests,
+			Namespace:      in.namespace,
+			Env:            in.envName,
+			Context:        in.deployContext,
+			EnvConfigKV:    in.envCfgKV,
+			DryRun:         in.dryRun,
+			DryRunFramed:   true,
+			Prune:          in.prune,
+			Project:        projectNameOf(in.cfg),
+			PruneCRDs:      true,
+			Targets:        in.targets,
+			HelmCharts:     in.helmSpecs,
+			HelmChartOrder: helmChartOrder(in.topologyOrEntities()),
+			Rollout:        in.rollout,
+			SkipUnits:      in.skipUnits,
+			DeliveryUnits:  declaredDeliveryUnits(in.topologyOrEntities()),
+			OnStream:       in.report.streamObserver(),
+			OnRollout:      in.report.rolloutObserver(),
 		})
 	}
 	if len(in.groups) > 0 {

@@ -412,9 +412,12 @@ func (w cloudSecretWriter) stepUpCredentialDecision(ctx context.Context, out io.
 		return err
 	}
 	fmt.Fprintf(out, "Enter the one-time step-up code emailed to %s: ", challenge.SentTo)
-	var code string
-	if _, err := fmt.Fscanln(lifecycleStdin, &code); err != nil {
+	code, err := readStepUpCode(lifecycleStdin)
+	if err != nil {
 		return fmt.Errorf("read step-up code: %w", err)
+	}
+	if code == "" {
+		return errors.New("no step-up code was entered; nothing was decided")
 	}
 	if err := w.client.Call(ctx, "controlplane.v1.SecretStoreService/CompleteStepUp", map[string]any{"environmentId": w.environmentID, "code": code}, nil); err != nil {
 		return stepUpCompletionError(err)

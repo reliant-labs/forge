@@ -370,13 +370,26 @@ describe("the /_otel proxy", () => {
     });
 
     it("answers 502 when the upstream is unreachable", async () => {
-      const gone = upstream.url;
-      await upstream.close();
-      upstream = await fakeUpstream(); // afterEach closes something real
-      const relay = await startOtelRelay({ upstream: gone, headersFile });
-      expect((await send(relay, "/v1/traces", { body: "{}" })).status).toBe(
-        502,
-      );
+      // The local port of an open connection: taken, and nobody listens on it.
+      // The port of a server just closed can go to the next one that starts,
+      // the relay itself included, and then something answers.
+      const held = net.connect(Number(new URL(upstream.url).port), "127.0.0.1");
+      try {
+        await new Promise<void>((resolve, reject) => {
+          held.once("connect", resolve);
+          held.once("error", reject);
+        });
+        const relay = await startOtelRelay({
+          upstream: `http://127.0.0.1:${held.localPort}`,
+          headersFile,
+        });
+        expect((await send(relay, "/v1/traces", { body: "{}" })).status).toBe(
+          502,
+        );
+        expect(upstream.seen).toEqual([]);
+      } finally {
+        held.destroy(); // upstream.close() waits for it
+      }
     });
   });
 

@@ -133,7 +133,7 @@ ML_REMEDIATOR_IMAGE: str = "ghcr.io/reliant-labs/forge-ml-remediator:v1.65.0@sha
 # `ghcr.io/reliant-labs/forge-query:<v>@sha256:<d>`. The release's bump PR
 # writes it (docs/releasing.md, "The forge-query image"). A QueryComponent that
 # names no image runs this one, except beside a control_plane.
-FORGE_QUERY_IMAGE: str = "ghcr.io/reliant-labs/forge-query:v1.65.0@sha256:109b9a4318b3c37eb10d0d0eaf815746ffa9f808d1a84be95da7fa1dc49ee37b"
+FORGE_QUERY_IMAGE: str = "ghcr.io/reliant-labs/forge-query:v1.68.0@sha256:91f8fee6127c58d842e81460a694e13aa6533361b29b1007a8b0019ea637b270"
 
 # The restore drill (cmd/forge-dbdrill): forge's own image, published as the
 # one above is (.github/workflows/release-dbdrill-image.yml; docs/releasing.md,

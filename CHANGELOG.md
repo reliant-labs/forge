@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.70.0] - 2027-01-01
+
+### Added
+
+- **env:** `forge env access` makes, lists and ends the tokens and share links that pass an env's access gate ([#4262](https://github.com/reliant-labs/forge/pull/4262))
+- **env:** stopping a database says which restore points a start will delete ([#4269](https://github.com/reliant-labs/forge/pull/4269))
+
+### Changed
+
+- **web-runtime:** the browser smoke test loads its pages again ([#4270](https://github.com/reliant-labs/forge/pull/4270))
+
+### Fixed
+
+- **doctor:** warn about a helm older than 3.8.0 ([#4268](https://github.com/reliant-labs/forge/pull/4268))
+
 ## [v1.69.0] - 2027-01-01
 
 ### Added
@@ -11560,7 +11575,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.69.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.70.0...HEAD
+[v1.70.0]: https://github.com/reliant-labs/forge/compare/v1.69.0...v1.70.0
 [v1.69.0]: https://github.com/reliant-labs/forge/compare/v1.68.0...v1.69.0
 [v1.68.0]: https://github.com/reliant-labs/forge/compare/v1.67.0...v1.68.0
 [v1.67.0]: https://github.com/reliant-labs/forge/compare/v1.66.0...v1.67.0

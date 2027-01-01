@@ -23,7 +23,7 @@ func TestReactNativeTemplatesList(t *testing.T) {
 		"buf.gen.yaml.tmpl",
 		"src/lib/connect.ts.tmpl",
 		"src/lib/apiurl_gen.ts.tmpl",
-		"src/lib/query-client.ts",
+		"src/lib/query-client.ts.tmpl",
 		"src/hooks/use-api-query.ts",
 		"src/hooks/use-api-mutation.ts",
 		"app/_layout.tsx.tmpl",
@@ -32,7 +32,7 @@ func TestReactNativeTemplatesList(t *testing.T) {
 		"app/+not-found.tsx",
 		"app/auth/handoff/callback.tsx",
 		"tests/stray-callback.test.ts",
-		"src/lib/events.ts",
+		"src/lib/events.ts.tmpl",
 		"src/lib/event-context.tsx.tmpl",
 		"src/lib/auth/context.tsx.tmpl",
 		"src/lib/auth/browser.ts",
@@ -41,7 +41,7 @@ func TestReactNativeTemplatesList(t *testing.T) {
 		"tests/with-forge-links.test.js",
 		"src/lib/auth/provider.ts",
 		"src/lib/auth/session-provider.ts.tmpl",
-		"src/lib/format-utils.ts",
+		"src/lib/format-utils.ts.tmpl",
 		"src/hooks/use-query-resource.ts",
 	}
 

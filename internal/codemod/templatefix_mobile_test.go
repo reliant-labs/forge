@@ -184,7 +184,7 @@ func TestTemplateFix_DevLogForgedLines_LeavesAFrontendWithoutAReceiverAlone(t *t
 func TestTemplateFix_PortableRuntimeImports(t *testing.T) {
 	t.Parallel()
 	for _, h := range sharedHelpers {
-		current, err := templates.FrontendTemplates().Get(h.tmpl)
+		current, err := templates.FrontendTemplates().Render(h.tmpl, templates.FrontendTemplateData{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -262,7 +262,11 @@ func TestTemplateFix_WorkspaceHooks(t *testing.T) {
 			rel := "packages/hooks/" + c.rel
 			old := mobileFixture(t, c.file+"/b457eade0")
 			tfWrite(t, dir, rel, old)
-			assertConvergesIn(t, dir, "workspace-hooks-lazy-transport", rel, old, starter[c.rel])
+			want := starter[c.rel]
+			if c.rel == "tsconfig.json" {
+				want = generator.WorkspaceHooksWebWorkerTSConfig()
+			}
+			assertConvergesIn(t, dir, "workspace-hooks-lazy-transport", rel, old, want)
 		})
 	}
 	t.Run("the other hooks take the portable import", func(t *testing.T) {

@@ -29,6 +29,9 @@
 {{- if .Workspaces}}
     "{{.APIPackage}}": "workspace:*",
     "{{.HooksPackage}}": "workspace:*",
+{{- if .CorePackage}}
+    "{{.CorePackage}}": "workspace:*",
+{{- end}}
     "{{.UINativePackage}}": "workspace:*",
 {{- end}}
     "expo": "58.1.5",

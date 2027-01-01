@@ -7,7 +7,7 @@
 // props), so they land in the same product_events table and the same
 // dashboards. What a CLI needs and a server does not is here:
 //
-//   - An anonymous install id: a random UUID minted on first use and kept in
+//   - A random install id: a UUID minted on first use and kept in
 //     <config dir>/telemetry.json. It is recorded as visitor.id and is the
 //     only identity an unauthenticated CLI sends.
 //   - A one-time notice on stderr before anything is sent, never on a run
@@ -226,8 +226,8 @@ func (c *Client) resolve() Status {
 
 func (c *Client) printNotice() {
 	name := c.cfg.App
-	msg := name + " sends anonymous usage events (command, version, OS, an install id) to help improve it. " +
-		"No code, paths, names or personal data.\nTurn it off with `" + name + " telemetry off`, " +
+	msg := name + " sends usage events (command, version, OS, a random install id) to help improve it. " +
+		"No code, paths or names.\nTurn it off with `" + name + " telemetry off`, " +
 		c.EnvVar() + "=off or DO_NOT_TRACK=1."
 	if c.cfg.NoticeURL != "" {
 		msg += " More: " + c.cfg.NoticeURL
@@ -260,7 +260,7 @@ func (c *Client) Transmits() bool {
 // optedOut reports whether doc records the user's `telemetry off`.
 func optedOut(doc stateDoc) bool { return doc.Enabled != nil && !*doc.Enabled }
 
-// InstallID is this machine's anonymous install id, "" when telemetry is
+// InstallID is this machine's random install id, "" when telemetry is
 // off and none was ever minted. A program may send it to its own server
 // (forge: the X-Forge-Install-Id header) so server events stitch to it.
 func (c *Client) InstallID() string {

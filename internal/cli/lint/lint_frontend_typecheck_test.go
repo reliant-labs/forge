@@ -753,3 +753,44 @@ func TestNodeModulesWalkNeverLeavesTheProjectRoot(t *testing.T) {
 		t.Errorf("walk left the project root and found tsc at %q", got)
 	}
 }
+
+// A workspace package forge set up to refuse browser globals is typechecked
+// like a frontend; one without that tsconfig is left as it was.
+func TestFrontendTypecheck_PortablePackagesAreTargets(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	for name, tsconfig := range map[string]string{
+		"core": `{"include":["portable-guard.ts","src/**/*.ts"]}`,
+		"old":  `{"include":["src/**/*.ts"]}`,
+	} {
+		dir := filepath.Join(root, "packages", name)
+		mustMkdirAll(t, dir)
+		mustWrite(t, filepath.Join(dir, "package.json"), `{"name":"`+name+`"}`)
+		mustWrite(t, filepath.Join(dir, "tsconfig.json"), tsconfig)
+	}
+	writeFrontend(t, root, frontendFixture{name: "web", tsconfig: true, tscExit: 0})
+
+	var dirs []string
+	for _, target := range typecheckTargets(nil) {
+		dirs = append(dirs, target.dir)
+	}
+	if got, want := strings.Join(dirs, " "), "frontends/web packages/core"; got != want {
+		t.Errorf("typecheck targets = %q, want %q", got, want)
+	}
+}
+
+// An error about the program as a whole has no file position. It is still the
+// line that says what to fix, so it must not be filed as transcript.
+func TestTSCOutputToFindings_ErrorWithoutAPosition(t *testing.T) {
+	const missing = `error TS6053: File '/p/packages/hooks/portable-globals.d.ts' not found.`
+	findings := tscOutputToFindings("$ tsc --noEmit\n"+missing+"\n  Part of 'files' list in tsconfig.json\n", "packages/hooks", lintSevError)
+	var errs []lintJSONFinding
+	for _, f := range findings {
+		if f.Severity == lintSevError {
+			errs = append(errs, f)
+		}
+	}
+	if len(errs) != 1 || errs[0].Message != missing || errs[0].File != filepath.Join("packages", "hooks", "tsconfig.json") {
+		t.Errorf("want the TS6053 line as the one error, got %+v", errs)
+	}
+}

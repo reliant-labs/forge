@@ -189,7 +189,7 @@ func newDBCmd(deps Deps) *cobra.Command {
 				var err error
 				switch {
 				case applied && reason == "":
-					if err = m.ShowStopped(cmd.OutOrStdout(), uint(version)); err != nil {
+					if err := m.ShowStopped(cmd.OutOrStdout(), uint(version)); err != nil {
 						return err
 					}
 					return fmt.Errorf("nothing was recorded: if all of it is there, run `%s force %d --applied --reason \"<what you found>\"`",

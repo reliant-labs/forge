@@ -88,7 +88,7 @@ func TestNativeQueryLifecycleAdapters(t *testing.T) {
 // alike: a mutation fired offline must run and fail, never pause and replay.
 func TestSharedQueryClientMutationsNeverPauseAndReplay(t *testing.T) {
 	t.Parallel()
-	raw, err := FrontendTemplates().Get("shared/src/lib/query-client.ts")
+	raw, err := FrontendTemplates().Render("shared/src/lib/query-client.ts.tmpl", FrontendTemplateData{})
 	if err != nil {
 		t.Fatal(err)
 	}

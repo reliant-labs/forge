@@ -155,6 +155,7 @@ func runScript(t *testing.T, declared []*appsv1.StatefulSet, live []*appsv1.Stat
 		"PATH=" + fakeKubectlBin + ":" + filepath.Dir(jq) + ":/usr/bin:/bin",
 		"KUBECONFIG=" + filepath.Join(fakeKubectlBin, "kubeconfig"),
 		"FAKE_KUBECTL_DIR=" + dir,
+		"TMPDIR=" + t.TempDir(), // the script leaves its work directory to the container
 		"RESIZE_NAMESPACE=observability-data",
 		"RESIZE_DECLARED=" + declaredJSON,
 	}

@@ -98,7 +98,7 @@ mutation that is safe to queue back in with useMutation({ networkMode:
 Web frontends gain nothing and are left alone. An edited file that still imports
 the root barrel is listed with the edit to make.`,
 		candidates: portableImportCandidates,
-		ready:      templateContains(templates.FrontendTemplates(), "shared/src/lib/query-client.ts", "forge-web-runtime/interceptors"),
+		ready:      templateContains(templates.FrontendTemplates(), "shared/src/lib/query-client.ts.tmpl", "forge-web-runtime/interceptors"),
 		rewrite:    rewritePortableImports,
 	})
 
@@ -233,7 +233,7 @@ type sharedHelper struct {
 }
 
 var sharedHelpers = []sharedHelper{
-	{"src/lib/query-client.ts", "shared/src/lib/query-client.ts", oldRenders{
+	{"src/lib/query-client.ts", "shared/src/lib/query-client.ts.tmpl", oldRenders{
 		"35f7406e9637d718b99bc5d1626cef41d08ad611cb74154227edb444236476c5": "v1.0.15 to v1.34.0",
 	}},
 	{"src/hooks/use-api-query.ts", "shared/src/hooks/use-api-query.ts", oldRenders{
@@ -278,7 +278,7 @@ var workspaceHooks = []workspaceHook{
 func workspaceHooksReady() bool {
 	starter := generator.WorkspaceHooksStarter()
 	return strings.Contains(starter["src/transport.ts"], "forwardingTransport") &&
-		strings.Contains(starter["tsconfig.json"], "WebWorker") &&
+		strings.Contains(generator.WorkspaceHooksWebWorkerTSConfig(), "WebWorker") &&
 		strings.Contains(starter["src/use-api-query.ts"], "forge-web-runtime/interceptors")
 }
 
@@ -315,7 +315,9 @@ func rewritePortableImports(rel string, src []byte) (out []byte, note, next stri
 	} else {
 		for _, h := range sharedHelpers {
 			if strings.HasSuffix(rel, "/"+h.rel) || rel == h.rel {
-				cur, err := templates.FrontendTemplates().Get(h.tmpl)
+				// The self-contained render: an app whose copy is an old
+				// forge render predates packages/core.
+				cur, err := templates.FrontendTemplates().Render(h.tmpl, templates.FrontendTemplateData{})
 				if err != nil {
 					return nil, "", ""
 				}
@@ -349,6 +351,17 @@ func rewriteWorkspaceHooks(rel string, src []byte) (out []byte, note, next strin
 		current := []byte(generator.WorkspaceHooksStarter()[hook])
 		if bytes.Equal(src, current) {
 			return nil, "", ""
+		}
+		if hook == "tsconfig.json" {
+			// A config on the portable-globals typecheck already names what
+			// AbortSignal needs.
+			if bytes.Contains(src, []byte(`"portable-globals.d.ts"`)) {
+				return nil, "", ""
+			}
+			current = []byte(generator.WorkspaceHooksWebWorkerTSConfig())
+			if bytes.Equal(src, current) {
+				return nil, "", ""
+			}
 		}
 		if _, ok := h.old.match(src); ok {
 			if hook == "tsconfig.json" {

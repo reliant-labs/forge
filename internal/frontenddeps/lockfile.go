@@ -252,17 +252,22 @@ func LockDrift(lock Lock, manifestDir string, only ...string) (*Drift, error) {
 		return nil, err
 	}
 	var got map[string]string
-	var listed bool
+	var listed, autoInstallPeers bool
 	switch lock.Runner {
 	case "npm":
 		got, listed, err = npmLockRanges(lock, manifestDir)
 	case "pnpm":
-		got, listed, err = pnpmLockRanges(lock, manifestDir)
+		got, listed, autoInstallPeers, err = pnpmLockRanges(lock, manifestDir)
 	default:
 		return nil, nil
 	}
 	if err != nil || !listed {
 		return nil, err
+	}
+	if lock.Runner == "pnpm" {
+		if err := expectPnpmPeers(manifestDir, want, got, autoInstallPeers); err != nil {
+			return nil, err
+		}
 	}
 	if len(only) > 0 {
 		keep := map[string]bool{}
@@ -301,6 +306,12 @@ func LockDrift(lock Lock, manifestDir string, only ...string) (*Drift, error) {
 // manifestRanges is name → range across every dependency section of
 // manifestDir's package.json, or nil when there is no manifest.
 func manifestRanges(manifestDir string) (map[string]string, error) {
+	return manifestSections(manifestDir, depFields...)
+}
+
+// manifestSections is name → range across the named sections of manifestDir's
+// package.json, or nil when there is no manifest.
+func manifestSections(manifestDir string, fields ...string) (map[string]string, error) {
 	data, err := os.ReadFile(filepath.Join(manifestDir, "package.json"))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -313,7 +324,7 @@ func manifestRanges(manifestDir string) (map[string]string, error) {
 		return nil, fmt.Errorf("parse %s: %w", filepath.Join(manifestDir, "package.json"), err)
 	}
 	out := map[string]string{}
-	for _, field := range depFields {
+	for _, field := range fields {
 		var deps map[string]string
 		if raw, ok := m[field]; ok && json.Unmarshal(raw, &deps) == nil {
 			for name, spec := range deps {
@@ -322,6 +333,32 @@ func manifestRanges(manifestDir string) (map[string]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// expectPnpmPeers adds to want the peer dependencies pnpm's lockfile records
+// for the package itself. With autoInstallPeers, pnpm installs a peer the
+// package does not also depend on (an optional one included) and files it
+// under the importer's dependencies at the peer's range, so a frozen install
+// refuses a lockfile where that range differs or is missing. A peer the
+// package also depends on is recorded at the dependency's range alone.
+//
+// autoInstallPeers is what the lockfile says it was written with: without it a
+// missing peer is no disagreement, and one the lockfile does record is only
+// checked against the declared range.
+func expectPnpmPeers(manifestDir string, want, got map[string]string, autoInstallPeers bool) error {
+	peers, err := manifestSections(manifestDir, "peerDependencies")
+	if err != nil {
+		return err
+	}
+	for name, spec := range peers {
+		if _, depended := want[name]; depended {
+			continue
+		}
+		if _, locked := got[name]; locked || autoInstallPeers {
+			want[name] = spec
+		}
+	}
+	return nil
 }
 
 // lockMemberKey is the key a lockfile files a workspace member under: the
@@ -377,18 +414,19 @@ func npmLockRanges(lock Lock, manifestDir string) (map[string]string, bool, erro
 
 // pnpmLockRanges reads the specifiers pnpm-lock.yaml recorded for the package
 // at manifestDir: the importers map (lockfile v6+), or the top-level
-// specifiers map of a single-project v5 lockfile.
-func pnpmLockRanges(lock Lock, manifestDir string) (map[string]string, bool, error) {
+// specifiers map of a single-project v5 lockfile. autoInstallPeers is the
+// setting the lockfile records it was written with.
+func pnpmLockRanges(lock Lock, manifestDir string) (ranges map[string]string, listed, autoInstallPeers bool, err error) {
 	key, ok := lockMemberKey(lock, manifestDir)
 	if !ok {
-		return nil, false, nil
+		return nil, false, false, nil
 	}
 	if key == "" {
 		key = "."
 	}
 	data, err := os.ReadFile(lock.Path())
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	type entry struct {
 		Specifier string `yaml:"specifier"`
@@ -399,6 +437,9 @@ func pnpmLockRanges(lock Lock, manifestDir string) (map[string]string, bool, err
 		OptionalDependencies map[string]entry `yaml:"optionalDependencies"`
 	}
 	type document struct {
+		Settings struct {
+			AutoInstallPeers bool `yaml:"autoInstallPeers"`
+		} `yaml:"settings"`
 		Importers  map[string]importer `yaml:"importers"`
 		Specifiers map[string]string   `yaml:"specifiers"`
 	}
@@ -417,7 +458,7 @@ func pnpmLockRanges(lock Lock, manifestDir string) (map[string]string, bool, err
 			break
 		}
 		if err != nil {
-			return nil, false, fmt.Errorf("parse %s: %w", lock.Path(), err)
+			return nil, false, false, fmt.Errorf("parse %s: %w", lock.Path(), err)
 		}
 		if len(d.Importers) > 0 || len(d.Specifiers) > 0 {
 			doc = d
@@ -427,19 +468,19 @@ func pnpmLockRanges(lock Lock, manifestDir string) (map[string]string, bool, err
 	if len(doc.Importers) > 0 {
 		imp, ok := doc.Importers[key]
 		if !ok {
-			return nil, false, nil
+			return nil, false, false, nil
 		}
 		for _, section := range []map[string]entry{imp.Dependencies, imp.DevDependencies, imp.OptionalDependencies} {
 			for name, e := range section {
 				out[name] = e.Specifier
 			}
 		}
-		return out, true, nil
+		return out, true, doc.Settings.AutoInstallPeers, nil
 	}
 	if key == "." && len(doc.Specifiers) > 0 {
-		return doc.Specifiers, true, nil
+		return doc.Specifiers, true, doc.Settings.AutoInstallPeers, nil
 	}
-	return nil, false, nil
+	return nil, false, false, nil
 }
 
 func sameDir(a, b string) bool {

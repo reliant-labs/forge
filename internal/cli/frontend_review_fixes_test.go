@@ -103,7 +103,7 @@ func TestFrontendLintConfigConsistency(t *testing.T) {
 	// scheme — and REGISTRABLE, with a substring-inference + neutral fallback
 	// so domain statuses don't fall through to grey. enumLabel strips the enum
 	// TYPE prefix so labels read "Payment Captured", not "Order Status …".
-	fu, err := templates.FrontendTemplates().Get("shared/src/lib/format-utils.ts")
+	fu, err := templates.FrontendTemplates().Render("shared/src/lib/format-utils.ts.tmpl", templates.FrontendTemplateData{})
 	if err != nil {
 		t.Fatalf("read format-utils: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestFrontendLintConfigConsistency(t *testing.T) {
 	}
 
 	// query-client: the single error-toast chokepoint with typed opt-out.
-	qc, err := templates.FrontendTemplates().Get("shared/src/lib/query-client.ts")
+	qc, err := templates.FrontendTemplates().Render("shared/src/lib/query-client.ts.tmpl", templates.FrontendTemplateData{})
 	if err != nil {
 		t.Fatalf("read query-client: %v", err)
 	}

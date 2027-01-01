@@ -317,6 +317,7 @@ func generateFrontendFiles(root, modulePath, projectName, frontendName string, a
 		// trees). Populate unconditionally for workspaces=on so the
 		// RN package.json can refer to it; Next.js renders ignore it.
 		data.UINativePackage = layout.UINativePackage
+		data.CorePackage = consumableCorePackage(root, layout)
 	}
 
 	for _, file := range frontendFiles {
@@ -358,7 +359,7 @@ func generateFrontendFiles(root, modulePath, projectName, frontendName string, a
 		// arrive with the first entity and ownership transfers on the first
 		// edit. See internal/cli/generate_frontend_nav.go.
 
-		content, err := templates.FrontendTemplates().Render(file.Path, data)
+		content, err := renderFrontendTreeFile(file.Path, data)
 		if err != nil {
 			return fmt.Errorf("render frontend template %s: %w", file.Path, err)
 		}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/frontenddeps"
 	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/internal/templates"
 	"github.com/reliant-labs/forge/internal/toolpin"
@@ -174,6 +175,7 @@ func ciWorkflowsAll(root string, cfg *config.ProjectConfig, in CIInputs) []CIWor
 	if !hasFrontends {
 		frontends = nil
 	}
+	frontends = withWorkspaceInstallRoots(root, frontends)
 	// Services — and so buf lint and proto-breaking — are what a
 	// service-kind project with codegen on is made of. Deliberately not "a
 	// proto declares a service": the default scaffold has none yet.
@@ -377,6 +379,19 @@ func withFrontendDockerContexts(root string, frontends []templates.FrontendCICon
 	for i := range frontends {
 		body, err := os.ReadFile(filepath.Join(root, frontends[i].Path, "Dockerfile"))
 		frontends[i].RootDockerContext = err == nil && strings.Contains(string(body), "# forge:frontend-workspace-root-context")
+	}
+	return frontends
+}
+
+// withWorkspaceInstallRoots points each pnpm workspace member at the directory
+// it installs from: a member has no lockfile of its own, and a workflow that
+// names one fails its Node setup.
+func withWorkspaceInstallRoots(root string, frontends []templates.FrontendCIConfig) []templates.FrontendCIConfig {
+	frontends = append([]templates.FrontendCIConfig(nil), frontends...)
+	for i := range frontends {
+		if frontends[i].PM() == "pnpm" {
+			frontends[i].InstallRoot = frontenddeps.PnpmMemberRoot(root, frontends[i].Path)
+		}
 	}
 	return frontends
 }

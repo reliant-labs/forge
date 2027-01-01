@@ -126,7 +126,7 @@ func setClientIdentity(ctx context.Context, h http.Header) {
 	setInstallIdentity(h, cliev.Default())
 }
 
-// InstallIDHeader carries this machine's anonymous install id (forge's
+// InstallIDHeader carries this machine's random install id (forge's
 // Events, pkg/observe/cliev) so the control plane's events about this
 // install (a claimable deploy, a CLI login) stitch to its first run.
 const InstallIDHeader = "X-Forge-Install-Id"

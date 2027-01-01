@@ -2,7 +2,6 @@ package templates
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -15,22 +14,12 @@ func TestFrontendVitestMajor(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"nextjs", "vite-spa"} {
 		t.Run(kind, func(t *testing.T) {
-			raw, err := templateFS.ReadFile("frontend/" + kind + "/package.json.tmpl")
-			if err != nil {
-				t.Fatal(err)
-			}
-			// Strip the optional workspace dependency block before decoding JSON.
-			text := string(raw)
-			start := strings.Index(text, "{{- if .Workspaces}}")
-			end := strings.Index(text, "{{- end}}")
-			if start >= 0 && end > start {
-				text = text[:start] + text[end+len("{{- end}}"):]
-			}
+			raw := renderPackageJSON(t, kind)
 			var pkg struct {
 				DevDependencies map[string]string            `json:"devDependencies"`
 				Overrides       map[string]map[string]string `json:"overrides"`
 			}
-			if err := json.Unmarshal([]byte(text), &pkg); err != nil {
+			if err := json.Unmarshal(raw, &pkg); err != nil {
 				t.Fatal(err)
 			}
 			if got := pkg.DevDependencies["vitest"]; got != "^5.0.4" {
@@ -74,18 +63,11 @@ func TestFrontendZodPin(t *testing.T) {
 	}
 	for kind, deps := range want {
 		t.Run(kind, func(t *testing.T) {
-			raw, err := templateFS.ReadFile("frontend/" + kind + "/package.json.tmpl")
-			if err != nil {
-				t.Fatal(err)
-			}
-			text := string(raw)
-			if start, end := strings.Index(text, "{{- if .Workspaces}}"), strings.Index(text, "{{- end}}"); start >= 0 && end > start {
-				text = text[:start] + text[end+len("{{- end}}"):]
-			}
+			raw := renderPackageJSON(t, kind)
 			var pkg struct {
 				Dependencies map[string]string `json:"dependencies"`
 			}
-			if err := json.Unmarshal([]byte(text), &pkg); err != nil {
+			if err := json.Unmarshal(raw, &pkg); err != nil {
 				t.Fatal(err)
 			}
 			for name, version := range deps {
@@ -95,4 +77,15 @@ func TestFrontendZodPin(t *testing.T) {
 			}
 		})
 	}
+}
+
+// renderPackageJSON is a frontend kind's package.json outside a workspace,
+// which is where every third-party pin lives.
+func renderPackageJSON(t *testing.T, kind string) []byte {
+	t.Helper()
+	raw, err := FrontendTemplates().Render(kind+"/package.json.tmpl", FrontendTemplateData{FrontendName: "app", ProjectName: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }

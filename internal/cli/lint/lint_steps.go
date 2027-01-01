@@ -69,6 +69,8 @@ type lintRunCtx struct {
 	// Plumbed from `forge lint --skip-golangci`, for a gate that runs
 	// golangci-lint itself on the packages a change touches.
 	skipGolangci bool
+	// quiet is `forge lint --quiet`.
+	quiet bool
 	// namedLanes marks a run of lanes `forge lint --lane` named: a named
 	// lane that does not apply to this project says so rather than
 	// vanishing (collectLintOutcomesFrom).
@@ -137,6 +139,8 @@ func (rc *lintRunCtx) emitOutcome(o lintStepOutcome) {
 type linterStep struct {
 	name  string
 	gates bool
+	// golangci marks a lane that runs golangci-lint (noteOffPinGolangci).
+	golangci bool
 	// scope declares how the lane honours `forge lint --scope`
 	// (scopeByFile / scopeByPackages / scopeWholeProject). Required: the
 	// zero value is invalid, so a new lane must decide.
@@ -171,8 +175,9 @@ func lintPipeline() []linterStep {
 	return []linterStep{
 		// 1. Standard Go linters (golangci-lint).
 		{
-			name:  "golangci-lint",
-			gates: true,
+			name:     "golangci-lint",
+			gates:    true,
+			golangci: true,
 			// Takes package arguments, so --scope narrows what it RUNS on
 			// (the slow lane), not just what it reports.
 			scope: scopeByPackages,
@@ -222,9 +227,10 @@ func lintPipeline() []linterStep {
 		// give warn-mode users LOCAL visibility of findings golangci is
 		// configured to ignore.
 		{
-			name:  "typed-config guardrail",
-			gates: false,
-			scope: scopeByPackages,
+			name:     "typed-config guardrail",
+			golangci: true,
+			gates:    false,
+			scope:    scopeByPackages,
 			shouldRun: func(rc *lintRunCtx) (bool, string) {
 				if rc.cfg == nil || rc.cfg.Config.EffectiveEnforceTypedAccess() != config.EnforceTypedAccessWarn {
 					return false, ""

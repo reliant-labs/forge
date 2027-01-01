@@ -371,6 +371,9 @@ func collectLintOutcomesFrom(rc *lintRunCtx, pipeline []linterStep) []lintStepOu
 	// human or agent watching the run sees a lane's findings while the next
 	// lane works, not after the last one.
 	outcomes := emittingOutcomes{rc: rc, list: &collected}
+	// A scoped lane runs on a copy of rc: made here, the memo is the run's
+	// in every copy, so the binary is resolved and named once.
+	rc.memo()
 	for _, step := range pipeline {
 		if rc.lanesOff[step.name] {
 			outcomes.add(offOutcome(step.name, step.gates))
@@ -429,6 +432,9 @@ func collectLintOutcomesFrom(rc *lintRunCtx, pipeline []linterStep) []lintStepOu
 		if ud, ok := asUndecided(err); ok && rc.scope != nil {
 			o.undecided = ud.reason()
 			outcomes.add(o)
+			if step.golangci {
+				stepRC.noteOffPinGolangci(false)
+			}
 			continue
 		}
 		if err != nil {
@@ -453,6 +459,9 @@ func collectLintOutcomesFrom(rc *lintRunCtx, pipeline []linterStep) []lintStepOu
 		o.outside = outsideErrors(rc.scope, fs)
 		applyGapPolicy(&o, laneGates(step, rc), rc)
 		outcomes.add(o)
+		if step.golangci {
+			stepRC.noteOffPinGolangci(o.gated)
+		}
 	}
 	return collected
 }
@@ -719,6 +728,7 @@ func runLintStructured(ctx context.Context, flags lintFlags, paths []string) err
 			ctx:           ctx,
 			fix:           fix,
 			strict:        flags.strict,
+			quiet:         flags.quiet,
 			skipFrontends: runSkip,
 			skipGolangci:  flags.skipGolangci,
 			install:       flags.install,

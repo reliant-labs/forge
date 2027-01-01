@@ -45,6 +45,7 @@ func newEnvCmd() *cobra.Command {
 	cmd.AddCommand(newEnvReleasesCmd())
 	cmd.AddCommand(newEnvFloorCmd())
 	cmd.AddCommand(newEnvFreezeCmd())
+	cmd.AddCommand(newEnvAccessCmd())
 	cmd.AddCommand(newEnvShapeCmd())
 	cmd.AddCommand(newEnvNewCmd())
 	cmd.AddCommand(newEnvPreviewCmd())
@@ -68,7 +69,7 @@ var envCommandGroups = []struct {
 	{"lifecycle", "Lifecycle:", []string{"new", "up", "down", "restart", "start", "stop", "status", "verify", "ps", "exec", "list", "delete", "retained", "deploy", "smoke", "devstack", "preview", "gc"}},
 	{"build", "Build and release:", []string{"build", "releases", "floor", "freeze"}},
 	{"config", "Configuration:", []string{"config", "options", "render", "validate", "diff", "shape", "kcl"}},
-	{"secrets", "Secrets:", []string{"secrets", "secret"}},
+	{"secrets", "Secrets and access:", []string{"secrets", "secret", "access"}},
 }
 
 // groupEnvCommands assigns env's subcommands to envCommandGroups. It runs

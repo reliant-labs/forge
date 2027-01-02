@@ -1,0 +1,108 @@
+---
+title: "ML on your own GPU cluster (early access)"
+sidebarTitle: "ML (early access)"
+description: "Early access, by request. Reliant for ML brings releases, observability and agent feedback loops to training and inference on Kubernetes clusters you run. What it is, how access works, the forge.MLStack declaration that exists today, and what is not built yet."
+keywords: ["forge ml", "forge.MLStack", "GPU cluster", "ML early access", "forge.Adopt", "forge.Install", "kueue", "dcgm"]
+---
+
+{/* verified: 2027-01-02 · sources: forge v1.72.1 kcl/ml.k and internal/cli/ml*.go (discover since v1.24.0, eval v1.27.0, model v1.28.0; scrape fields deprecated in v1.14.0); reliant frontends/web/src/components/Forge/Ml (views and access page since v1.38.0); control-plane v1.53.0 (ML reads), ml entitlement since v1.34.0. */}
+
+<Warning>
+**Early access, by request.** ML is not generally available, and the console's ML views are switched on per organization. This page says which parts exist today and which do not.
+</Warning>
+
+Teams that train and serve models run on GPU clusters they already operate, with scheduling, drivers and exporters they chose. Reliant for ML is aimed at the part that cluster does not give you: the same delivery and feedback loop a service gets from Forge. That means a release you can promote and judge, tests that gate it, observability that joins what the GPUs and the scheduler report, and alerts that an agent can pick up and act on.
+
+Two boundaries shape everything else. **Reliant does not provision GPUs and does not run your training or inference.** Everything runs on Kubernetes clusters you operate, in your cloud, and Forge works with what is already there. And nothing is all-or-nothing: you declare the components you want Forge to know about, adopt the ones your cluster already runs, and let Forge install only what is missing.
+
+## How access works
+
+ML is available by request. Open **ML** under **Insights** in the app and press **Request access**, or email [support@reliantlabs.io](mailto:support@reliantlabs.io) with your organization id. Reliant staff then enable the `ml` feature for the organization.
+
+The `forge ml discover` command and the `forge.MLStack` declaration need no access: they work against a cluster you can already reach.
+
+## What exists today: declare a cluster's ML stack
+
+`forge.MLStack` is available since forge v1.13.0. [`reliant forge ml discover`](/reference/cli#reliant-forge-ml-discover) reads a cluster through your own kube context, without changing it, and proposes the `ml.k` for it, so you rarely start from an empty file. The stack lets an environment declare the ML components one cluster runs, as code in the same `deploy/kcl/<env>` files as the rest of the environment. The policy it encodes is **discover, then adopt, then install only what is missing**. For each component, the declaration says one of three things: forge reads it where it already runs (`forge.Adopt`), forge installs it from a pinned chart (`forge.Install`), or the slot is left out and forge does nothing.
+
+A stack belongs to one cluster, and only `cluster` is required. Every component slot is optional, so a stack of one component is valid and renders only that component. This example adopts the NVIDIA exporter the cluster already runs and scrapes the metrics you chose, installs Kueue because the cluster lacks a queue, and records a dismissed recommendation with a reason and an expiry:
+
+```python
+import forge
+
+ml_stacks = [forge.MLStack {
+    cluster = forge.ClusterTarget {
+        cluster = "gke_acme_us-central1_gpu"       # the kubectl context
+        namespace = "forge-ml"
+        platform = "amd64"
+        connected_cluster = "acme-gpu"              # `forge cloud cluster connect`
+    }
+    observed = ["gpu-operator", "dcgm-exporter"]    # what a human or discovery found running
+    observed_at = "2026-11-26"
+    accelerators = [forge.Accelerators {
+        vendor = "nvidia"
+        metrics = forge.Adopt {
+            kind = "dcgm-exporter", namespace = "gpu-operator", version = "3.3.9"
+            selector = {"app": "nvidia-dcgm-exporter"}, port = 9400
+            allow = ["DCGM_FI_DEV_GPU_UTIL", "DCGM_FI_DEV_FB_USED", "DCGM_FI_DEV_XID_ERRORS"]
+        }
+    }]
+    queue = forge.Install {
+        kind = "kueue"
+        chart = forge.HelmChart {
+            name = "kueue", oci = "oci://registry.k8s.io/kueue/charts/kueue"
+            version = "0.14.4", namespace = "kueue-system"
+        }
+    }
+    decisions = [forge.RecommendationDecision {
+        id = "kubelet-tracing-off", reason = "GKE does not expose kubelet tracing config", expires = "2027-06-01"
+    }]
+}]
+```
+
+Set it on the environment's bundle, as `ml_stacks = ml_stacks`, and check it with `forge env render <env>`. The Kueue chart from this example renders as a chart to deliver on that cluster.
+
+### The slots
+
+An accelerator vendor goes in `accelerators` (`nvidia`, `amd`, `tpu`, `neuron`, `gaudi` or `generic`), and each carries the exporter that reports on it. A vendor's device-plugin resource, such as `nvidia.com/gpu`, is filled in for you, and a `generic` vendor names its own. The other slots are `node_health`, `queue`, `training`, `serving`, `monitoring` and `pull_cache`, and each holds an `Adopt` or an `Install`. Forge ships no per-vendor presets: the metric names you draw and alert on are your data, written in your own files (see scraping below).
+
+### Adopt and Install
+
+`forge.Adopt` is a statement that a component already runs. It records the `kind` (a component id such as `dcgm-exporter`, `kueue` or `kserve`), the `namespace`, the `version` you found and an optional `note`, and forge reads it and never upgrades, reconfigures or owns it. With a `selector` and a `port` it also scrapes the component's metrics, described next. `forge.Install` names the same `kind` with a pinned upstream Helm `chart`, and forge delivers it to the stack's cluster.
+
+How a chart is delivered follows its `delivery`. A chart that owns no CRDs, such as node-problem-detector, is `bundle`: it is rendered at build time into the environment's bundle and reconciled with it, so it is pruned when you remove the `Install`. An operator with CRDs, such as Kueue, is `bootstrap`, the default: it is applied with `forge env deploy <env> --target <chart name>` and kept out of the bundle, so pruning the bundle can never delete its CRDs and everything made from them. Every object an `Install` creates is labelled as forge's own, so discovery can tell forge's installs from the cluster's.
+
+### Scraping a component's metrics
+
+In forge v1.13.0, an `Adopt` or an `Install` that sets `selector` (pod labels that must all match) and `port` (the metrics port, 1 to 65535) is also scraped. When the environment's observability is on, it becomes a `forge.Telemetry` entry with `service_name` `ml-<kind>` (suffixed with the cluster when the environment declares several stacks), scope `platform`, the stack's cluster, `namespaces` set to the component's namespace (for an `Install`, its chart's), and one metrics scrape on that port. `allow` is a list of Prometheus metric names the scrape keeps, and without it the scrape keeps every name. The names are your data: forge ships no per-vendor list, so the ones you draw and alert on are written in your own file. `service_name` overrides the generated name when you adopt two scraped components of one kind. If the environment declares its own `Telemetry` with the same `service_name`, yours replaces the generated one, which is how you give a scrape a path, an interval or dashboards of its own.
+
+Render checks the combination: `port` needs a `selector`, `allow` and `service_name` need a `port`, and every `allow` entry must be a valid metric name. An `Adopt` with no `port` is an inventory statement only and scrapes nothing.
+
+<Note>
+**These scrape fields are deprecated since forge v1.14.0.** `selector`, `port`, `allow` and `service_name` still work as described here. For a new stack, declare the scrape as a `forge.Telemetry` entry in the environment's `Observability.telemetry` instead, and treat `Adopt` as the inventory statement of what runs.
+</Note>
+
+### What render refuses
+
+The checks run at render, so a mistake fails before anything is applied. Forge refuses a component both adopted and installed, a kind installed twice, an `Install` of a kind listed in `observed` (adopt the running one, because two DCGM exporters on one node break each other's profiling counters), two `Accelerators` of one vendor, a recommendation id decided twice, and an `Install` chart bound to a different cluster than its stack. KubeRay is adopt-only: installing it needs a `reason`, because it is a whole platform with its own scheduler and a team's queue and training defaults are the better thing to install.
+
+## In the console
+
+With access, **ML** has views for training runs, evaluations, models, inference services, the fleet, queues, recommendations and setup. They draw what your clusters' telemetry and releases report, so a view stays empty until the component it reads from is declared and collected.
+
+## Models and evaluations
+
+- **Models in a release.** [`reliant forge ml model push`](/reference/cli#reliant-forge-ml-model-push) packs a model directory as an OCI artifact and prints its digest. Declared as a `forge.Model`, it is recorded in each release and promoted by digest with it.
+- **Evaluation gates.** [`reliant forge ml eval`](/reference/cli#reliant-forge-ml-eval) runs an eval suite, compares a candidate with a baseline, and records a verdict that a promotion can require.
+
+## What is not available yet
+
+A smoke training run per pull request, previews for models, and signed model artifacts are design direction. None can be used today, and none has a date.
+
+Support starts with NVIDIA. If your cluster is something else, the vendor field accepts it, but expect less to be read from it at first.
+
+## Related topics
+
+- [Multi-environment deploys](/forge/deploy/environments): where the stack is declared and how an environment binds to a cluster
+- [Deploy to your own Kubernetes cluster](/guides/hosting/deploy-to-your-own-kubernetes): connecting a cluster you run
+- [Escape hatches](/forge/deploy/escape-hatches): charts, manifests and patches for things forge does not model

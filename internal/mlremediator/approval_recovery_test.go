@@ -90,7 +90,7 @@ func TestAct_DelayedResumeApprovalAfterPodsDisappear(t *testing.T) {
 			proposed := reportsOf(e, TransitionProposed)
 			for _, do := range []string{mlremediate.DoCordonNode, mlremediate.DoReplace} {
 				e.work.Approved = append(e.work.Approved, Approval{ActionID: proposed[do].Action.ID,
-					PolicyDigest: e.Policy.Digest(), ExpiresAt: e.now().Add(time.Hour)})
+					PolicyDigest: e.Policy.Digest(), Pods: proposed[do].Action.Pods, ExpiresAt: e.now().Add(time.Hour)})
 			}
 			if err := e.PlanOnce(ctx); err != nil {
 				t.Fatal(err)

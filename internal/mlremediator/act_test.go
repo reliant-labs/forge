@@ -533,7 +533,7 @@ func TestAct_ReplaceWaitsForTheCordonToTakeEffect(t *testing.T) {
 			t.Fatal(err)
 		}
 		id := reportsOf(e, TransitionProposed)[mlremediate.DoReplace].Action.ID
-		e.work = Work{Approved: []Approval{{ActionID: id, PolicyDigest: e.Policy.Digest(),
+		e.work = Work{Approved: []Approval{{ActionID: id, PolicyDigest: e.Policy.Digest(), Pods: []string{"w-0"},
 			ExpiresAt: time.Date(2026, 12, 10, 13, 0, 0, 0, time.UTC)}}}
 		if err := e.PlanOnce(ctx); err != nil {
 			t.Fatal(err)
@@ -718,7 +718,7 @@ func TestAct_RestoredResumeNeedsItsOwnApproval(t *testing.T) {
 		}
 		now := first.now()
 		ok := func(id string) Approval {
-			return Approval{ActionID: id, PolicyDigest: first.Policy.Digest(), ExpiresAt: now.Add(time.Hour)}
+			return Approval{ActionID: id, PolicyDigest: first.Policy.Digest(), Pods: []string{"w-0"}, ExpiresAt: now.Add(time.Hour)}
 		}
 		first.work = Work{Approved: []Approval{ok(cordonID), ok(replaceID)}}
 		if err := first.PlanOnce(ctx); err != nil {

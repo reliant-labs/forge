@@ -392,11 +392,22 @@ team that has granted nothing gets commands. This is
 [decision R4](#10-owner-decisions-decided-2026-12-09).
 
 An approval carries what it was approved against: the action id, the policy
-digest and an expiry (default 30 minutes). The executor refuses an approval
-that has expired, names another policy digest, or whose preconditions no
-longer hold (the node recovered, the run left it, the budget is spent), and
+digest, the pods and an expiry (default 30 minutes). The executor refuses an
+approval that has expired, names another policy digest, or whose preconditions
+no longer hold (the node recovered, the run left it, the budget is spent), and
 reports `ml.remediation.failed` with reason `stale`, `config_skew` or
 `budget`.
+
+`replace` and `restart_workers` delete pods, and only the approved ones. When
+the executor's plan names other pods by then, it does nothing and reports
+reason `action_changed`, naming the approval by its time. The control plane
+takes back exactly that approval and asks a person again, with the pods of
+now. A deletion that ends with an error uses the approval up in the same way:
+some of the pods may be gone, so the executor does not go on with the rest, and
+a person decides on those that are left. Pods are compared by name, so a pod
+recreated under the same name (a StatefulSet's) counts as the approved one. An
+approval that names no pods is refused with `approval_without_pods`. The
+executor says on each pull that it compares the pods (`comparesApprovedPods`).
 
 ## 4. Guardrails
 
@@ -456,6 +467,8 @@ Three, each showing something different:
   for replay. Retries of the same transition occurrence reuse that tuple and
   UUID, so `pkg/activity/store.go:104-128` deduplicates only those retries;
   proposed, approved, applied and failed for one action remain separate events.
+  One to delete other pods than it last reported gets a fresh id, so the
+  person always decides on the pods of now.
 - **Check, then act, then mark.** Before an action the executor reads the
   subject; an annotation `forge.dev/remediation: <action id>` already there
   means done, and it records the outcome instead of acting again. Cordoning a

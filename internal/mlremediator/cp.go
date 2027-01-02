@@ -48,7 +48,8 @@ const (
 // transition (failed) carries a fresh UUID, kept in its Event for replay. A
 // proposal that says what it waits for carries that reason instead: it is
 // reported once per reason, so one made while the policy only proposed is
-// reported again when the policy starts to act.
+// reported again when the policy starts to act. One to delete other pods
+// than the last carries a fresh UUID (Emit).
 const OccurrenceOnce = "once"
 
 // ExecutorInfo is PullMlRemediationWorkRequest.executor.
@@ -60,6 +61,9 @@ type ExecutorInfo struct {
 	// Permissions is the self-check: one entry per rule of a
 	// SelfSubjectRulesReview, "<verb> <resource>[/<sub>] [-n <ns>]".
 	Permissions []string `json:"rbac"`
+	// ComparesApprovedPods tells the control plane that an approval's pods
+	// are compared (comparePods).
+	ComparesApprovedPods bool `json:"comparesApprovedPods"`
 }
 
 type pullRequest struct {
@@ -80,6 +84,9 @@ type Approval struct {
 	ApprovedAt   time.Time `json:"approvedAt"`
 	ExpiresAt    time.Time `json:"expiresAt"`
 	PolicyDigest string    `json:"policyDigest"`
+	// Pods are the pods a person approved the action for, in no order. Empty
+	// when the approval names none.
+	Pods []string `json:"pods"`
 }
 
 // Signal is one control-plane finding about a node or a run of this
@@ -181,7 +188,34 @@ type Report struct {
 	Reason              string             `json:"reason,omitempty"`
 	TimeToResumeSeconds int64              `json:"timeToResumeSeconds,omitempty"`
 	At                  time.Time          `json:"at"`
+	// ApprovedAt is set when an approval to delete pods was turned down, and
+	// names it: the pods were others, or deleting them ended with an error.
+	ApprovedAt time.Time `json:"approvedAt,omitzero"`
 }
+
+// maxReason is the longest Report.Reason, in characters: the limit the API
+// declares.
+const maxReason = 2000
+
+// cutReason is the reason as it is recorded and reported. An API server's error
+// can carry a webhook's whole answer, and an Event holds only so much: a report
+// that is not recorded is forgotten by the next executor.
+func cutReason(s string) string {
+	if r := []rune(s); len(r) > maxReason {
+		return string(r[:maxReason-1]) + "…"
+	}
+	return s
+}
+
+// turnsDown reports whether the report turns an approval down (turnDown): it
+// names one. Other pods always turn one down, named or not.
+func (r Report) turnsDown() bool {
+	return r.Transition == TransitionFailed && (!r.ApprovedAt.IsZero() || r.Reason == ReasonActionChanged)
+}
+
+// showsPods reports whether the control plane shows a person the report's pods
+// to decide on: a proposal's, and those planned when an approval was turned down.
+func (r Report) showsPods() bool { return r.Transition == TransitionProposed || r.turnsDown() }
 
 // Key is the report's idempotency key on the control plane.
 func (r Report) Key() string { return r.Action.ID + "/" + r.Transition + "/" + r.OccurrenceID }

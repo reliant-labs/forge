@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -95,6 +96,18 @@ func coverageUploadSecurity(raw []byte) error {
 	return nil
 }
 
+// usedAction returns the action with the version raw uses, "owner/name@ref".
+// A fixture takes it from the workflow, because one that spells the version out
+// fails on every Dependabot bump of that action, which nobody may push a fix to.
+func usedAction(t *testing.T, raw []byte, action string) string {
+	t.Helper()
+	m := regexp.MustCompile(`uses: (` + regexp.QuoteMeta(action) + `@\S+)`).FindSubmatch(raw)
+	if m == nil {
+		t.Fatalf("the workflow does not use %s", action)
+	}
+	return string(m[1])
+}
+
 func TestCoverageUploadTrustBoundary(t *testing.T) {
 	raw, err := os.ReadFile(coverageWorkflow)
 	if err != nil {
@@ -113,7 +126,7 @@ func TestCoverageUploadTrustBoundary(t *testing.T) {
 		{"persisted credentials", "persist-credentials: false", "persist-credentials: true"},
 		{"workflow-level write", "permissions:\n  contents: read\n\njobs:", "permissions:\n  contents: write\n\njobs:"},
 		{"job write", "      actions: read\n", "      actions: write\n"},
-		{"unpinned action", "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5", "codecov/codecov-action@v7"},
+		{"unpinned action", usedAction(t, raw, "codecov/codecov-action"), "codecov/codecov-action@v7"},
 		{"token secret", "use_oidc: true", "token: ${{ secrets.CODECOV_TOKEN }}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -217,7 +230,7 @@ func TestScorecardTrustBoundary(t *testing.T) {
 		{"workflow-level write", "permissions: read-all", "permissions: write-all"},
 		{"job contents write", "      contents: read\n", "      contents: write\n"},
 		{"persisted credentials", "persist-credentials: false", "persist-credentials: true"},
-		{"unpinned action", "ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5", "ossf/scorecard-action@v2"},
+		{"unpinned action", usedAction(t, raw, "ossf/scorecard-action"), "ossf/scorecard-action@v2"},
 		{"secret", "publish_results: true", "publish_results: true\n          repo_token: ${{ secrets.SCORECARD_TOKEN }}"},
 		{"script step", "      - uses: ossf/scorecard-action", "      - run: curl example.com | sh\n      - uses: ossf/scorecard-action"},
 	} {

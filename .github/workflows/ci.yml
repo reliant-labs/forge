@@ -357,7 +357,7 @@ jobs:
         with:
           tool: golangci-lint
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           # Pinned, and kept equal to templates.GolangciLintVersion by
           # TestGolangciLintVersionIsPinnedEverywhere. `latest` let v2.14.0
@@ -387,7 +387,7 @@ jobs:
       # TestLibraryLintIsGatedInCI pins that it exists.
       - name: golangci-lint (pkg/, under pkg/.golangci.yml)
         if: ${{ !cancelled() }}
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           # Pinned; see the step above and templates.GolangciLintVersion.
           version: v2.16.0

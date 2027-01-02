@@ -5,6 +5,7 @@ package alerting
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -127,6 +128,30 @@ func TestNotifierReportsAPartialDelivery(t *testing.T) {
 	}
 	if err := post(true, down, down); err == nil || errors.As(err, &partial) {
 		t.Errorf("none accepted: %v", err)
+	}
+}
+
+// The cap's alert is posted once per interval, also while a replica is down;
+// only a post nobody took is tried again at the next tick.
+func TestOverCapAlertOneReplicaMissedIsNotPostedEveryTick(t *testing.T) {
+	h := holdHarness(t, time.Hour)
+	partial, down := &partialNotifier{}, &fakeNotifier{err: errors.New("down")}
+	over := []Overflow{{Env: "prod", Configured: 2, Cap: 1, Dropped: []Rule{evalRule()}}}
+	for _, tc := range []struct {
+		n      Notifier
+		posted bool
+	}{{partial, true}, {down, false}} {
+		s := newSched(t, h, &fakeRules{}, 1, nil)
+		s.d.Notifier = tc.n
+		st := &ownerState{}
+		s.reportOverflow(context.Background(), slog.New(slog.DiscardHandler), "org-a", st, over)
+		s.reportOverflow(context.Background(), slog.New(slog.DiscardHandler), "org-a", st, over)
+		if got := !st.overCap["prod"].postedAt.IsZero(); got != tc.posted {
+			t.Errorf("%T: counted as posted = %v, want %v", tc.n, got, tc.posted)
+		}
+	}
+	if got := len(partial.all()); got != 1 {
+		t.Errorf("one replica of two down: posted %d times in two ticks, want once", got)
 	}
 }
 

@@ -383,7 +383,9 @@ func (s *Scheduler) reportOverflow(ctx context.Context, log *slog.Logger, owner 
 		// post, like any firing alert: it resolves itself once the env is back
 		// under its cap, with no state to clean up.
 		if s.d.Notifier != nil && now.Sub(oc.postedAt) >= s.d.Eval.limits.MinInterval {
-			if err := s.d.Notifier.Notify(ctx, []Alert{overCapAlert(owner, o, names, now, s.d.Eval.limits.MinInterval)}); err != nil {
+			err := s.d.Notifier.Notify(ctx, []Alert{overCapAlert(owner, o, names, now, s.d.Eval.limits.MinInterval)})
+			var partial *PartialDeliveryError
+			if err != nil && !errors.As(err, &partial) {
 				log.WarnContext(ctx, "alerting: posting AlertRulesOverCap failed; retrying next tick", "env", o.Env, "error", err)
 			} else {
 				oc.postedAt = now

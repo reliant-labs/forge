@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.73.0] - 2027-01-02
+
+### Added
+
+- **db:** a database query by a Reliant agent names its chat to Reliant Cloud ([#4311](https://github.com/reliant-labs/forge/pull/4311))
+
 ## [v1.72.1] - 2027-01-01
 
 ### Fixed
@@ -11629,7 +11635,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.72.1...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.73.0...HEAD
+[v1.73.0]: https://github.com/reliant-labs/forge/compare/v1.72.1...v1.73.0
 [v1.72.1]: https://github.com/reliant-labs/forge/compare/v1.72.0...v1.72.1
 [v1.72.0]: https://github.com/reliant-labs/forge/compare/v1.71.0...v1.72.0
 [v1.71.0]: https://github.com/reliant-labs/forge/compare/v1.70.0...v1.71.0

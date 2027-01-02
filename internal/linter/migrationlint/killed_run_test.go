@@ -49,7 +49,10 @@ func lintKilledRunDir(t *testing.T, dir string, cfg RuleConfig) Result {
 	return res
 }
 
-const killedRunDo = "DO $$ BEGIN UPDATE a SET id = 1; END $$;"
+const (
+	killedRunDo = "DO $$ BEGIN UPDATE a SET id = 1; COMMIT; END $$;"
+	wholeDo     = "DO $$ BEGIN UPDATE a SET id = 1; END $$;"
+)
 
 var killedRunMerged = map[string]string{
 	"20260101000000_a.up.sql":  "CREATE TABLE a (id INT);",
@@ -67,11 +70,13 @@ func TestAKilledRunThatNeedsRepairIsReported(t *testing.T) {
 	}{
 		"plain statements":                     {"ALTER TABLE a ADD COLUMN b INT;\nUPDATE a SET b = 1;", nil},
 		"a comment only":                       {"-- nothing to do\n", nil},
-		"DO block":                             {"ALTER TABLE a ADD COLUMN b INT;\n" + killedRunDo, []string{"2: a DO block"}},
-		"two DO blocks":                        {killedRunDo + "\n" + killedRunDo, []string{"1: a DO block"}},
+		"DO block":                             {"ALTER TABLE a ADD COLUMN b INT;\n" + killedRunDo, []string{"2: the DO block ends"}},
+		"DO block that commits nothing":        {"ALTER TABLE a ADD COLUMN b INT;\n" + wholeDo, nil},
+		"DO block with EXECUTE":                {"DO $$ BEGIN EXECUTE 'UPDATE a SET id = 1'; END $$;", []string{"1: the DO block ends"}},
+		"two DO blocks":                        {killedRunDo + "\n" + killedRunDo, []string{"1: the DO block ends"}},
 		"CALL":                                 {"CALL backfill();", []string{"1: a procedure"}},
 		"its own transaction":                  {"BEGIN;\nALTER TABLE a ADD COLUMN b INT;\nCOMMIT;", []string{"1: the file controls its own transaction"}},
-		"DO inside its own transaction":        {"BEGIN;\n" + killedRunDo + "\nCOMMIT;", []string{"1: the file controls", "2: a DO block"}},
+		"DO inside its own transaction":        {"BEGIN;\n" + killedRunDo + "\nCOMMIT;", []string{"1: the file controls", "2: the DO block ends"}},
 		"index built with IF NOT EXISTS":       {"CREATE INDEX CONCURRENTLY IF NOT EXISTS a_id ON a (id);", nil},
 		"unique index built without it":        {"CREATE UNIQUE INDEX CONCURRENTLY a_id ON a (id);", []string{"1: CREATE INDEX CONCURRENTLY without"}},
 		"index dropped with IF EXISTS":         {"DROP INDEX CONCURRENTLY IF EXISTS a_id;", nil},
@@ -79,7 +84,7 @@ func TestAKilledRunThatNeedsRepairIsReported(t *testing.T) {
 		"VACUUM":                               {"VACUUM a;", []string{"1: VACUUM cannot run in a transaction"}},
 		"the version table":                    {"SELECT 1;\nDELETE FROM schema_migrations;", []string{"2: the file names the migrator's version table"}},
 		"marked, with a reason":                {"-- forge:allow-killed-run-repair: batches, each can run again\n" + killedRunDo, nil},
-		"marked, without a reason":             {"-- forge:allow-killed-run-repair:\n" + killedRunDo, []string{"2: a DO block"}},
+		"marked, without a reason":             {"-- forge:allow-killed-run-repair:\n" + killedRunDo, []string{"2: the DO block ends"}},
 		"a DO in a comment and in a string":    {"-- DO $$ x $$\nUPDATE a SET id = length('DO $$ x $$');", nil},
 		"a baseline, which runs on empty ones": {"-- forge:adopts goose 20250101000000\n" + killedRunDo, nil},
 	} {

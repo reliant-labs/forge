@@ -19,6 +19,15 @@ const noteFile = "INSERT INTO other VALUES (1);\n" + addColumn
 
 var noteFiles = merged(lockBase, map[string]string{"2_note.up.sql": noteFile})
 
+// killFiles are the migrations of a run that is killed: noteFiles, or the same
+// statements in a DO block.
+func killFiles(in string) map[string]string {
+	if !strings.HasPrefix(in, "DO block: ") {
+		return noteFiles
+	}
+	return merged(lockBase, map[string]string{"2_note.up.sql": "DO $$ BEGIN\n" + strings.TrimSuffix(noteFile, ";") + ";\nEND $$;"})
+}
+
 // assertRunOnce checks that a schema holds everything of files, with noteFile's
 // changes made and every version recorded once.
 func assertRunOnce(t *testing.T, dsn string, want State, record map[uint]string) {
@@ -47,14 +56,14 @@ func TestKilledMigrator(t *testing.T) {
 		return
 	}
 	limits := Limits{LockTimeout: 60 * time.Second}
-	if flag.Arg(1) == "pause" {
+	if strings.HasSuffix(flag.Arg(1), "pause") {
 		limits = Limits{LockTimeout: 200 * time.Millisecond, RetryBackoff: 60 * time.Second}
 	}
-	_, err := upWith(release(noteFiles), flag.Arg(0), RunOptions{Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), Limits: limits})
+	_, err := upWith(release(killFiles(flag.Arg(1))), flag.Arg(0), RunOptions{Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), Limits: limits})
 	t.Fatalf("not killed: %v", err)
 }
 
-// killMigrator runs noteFiles against dsn in a process of its own, behind an
+// killMigrator runs killFiles(in) against dsn in a process of its own, behind an
 // open reader of items, and kills the process in the lock wait or in the pause
 // before the next attempt.
 func killMigrator(t *testing.T, dsn, in string) {
@@ -68,7 +77,7 @@ func killMigrator(t *testing.T, dsn, in string) {
 		t.Fatal(err)
 	}
 	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
-	if in == "lock wait" {
+	if strings.HasSuffix(in, "lock wait") {
 		pid := waitForBlocked(t, openRecordDB(t, dsn), "ADD COLUMN note")
 		t.Logf("killing the migrator while its session %d waits for the lock", pid)
 		return
@@ -101,13 +110,13 @@ func killMigrator(t *testing.T, dsn, in string) {
 // was refused and stepping back made it fail. Now the next run works, and the
 // migration is applied and recorded exactly once.
 func TestAKilledMigratorNeedsNoRepair(t *testing.T) {
-	for _, in := range []string{"lock wait", "pause"} {
+	for _, in := range []string{"lock wait", "pause", "DO block: lock wait", "DO block: pause"} {
 		t.Run(in, func(t *testing.T) {
 			dsn := baseSchema(t)
 			releaseReader := holdReader(t, dsn)
 			killMigrator(t, dsn, in)
 			releaseReader()
-			res, err := upWith(release(noteFiles), dsn, RunOptions{})
+			res, err := upWith(release(killFiles(in)), dsn, RunOptions{})
 			if err != nil {
 				t.Fatalf("the next run: %v", err)
 			}

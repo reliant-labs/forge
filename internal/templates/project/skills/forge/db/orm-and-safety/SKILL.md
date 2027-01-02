@@ -122,11 +122,12 @@ transaction since 12, and every postgres forge provisions or tests against is 16
 
 **`killed-run-needs-repair`** (a warning) reports a new migration that leaves the schema marked
 dirty when its migrate run is killed. forge commits a migration together with its version, so a
-killed run normally needs no repair, but only for a file that is one transaction. A `DO` block, a
-`CALL`, a `BEGIN` of its own, or an index built or dropped `CONCURRENTLY` without `IF [NOT]
-EXISTS` keeps the file out. Write plain SQL instead, or add the words. Where the statement has to
-stay, give it a file of its own and mark it `-- forge:allow-killed-run-repair: <why>`. Migrations
-already on the default branch are never reported. To make it gate:
+killed run normally needs no repair, but only for a file that is one transaction. A `DO` block
+that commits or may hide a commit (`CALL`, `EXECUTE`, an exception handler), a `CALL`, a `BEGIN`
+of its own, or an index built or dropped `CONCURRENTLY` without `IF [NOT] EXISTS` keeps the file
+out. Write it without them, or add the words. Where the statement has to stay, give it a file of
+its own and mark it `-- forge:allow-killed-run-repair: <why>`. Migrations already on the default
+branch are never reported. To make it gate:
 `lint.rules: {killed-run-needs-repair: error}`.
 
 ## Entity field types

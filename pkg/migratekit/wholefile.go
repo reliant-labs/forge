@@ -7,6 +7,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,7 +25,7 @@ import (
 // a lock: it could still get the lock and apply the file, so "dirty" did not
 // even say whether the migration had run.
 //
-// So a file proven all-or-nothing (planFile) runs like this, each line a
+// So a file proven all-or-nothing (filePlan.whole) runs like this, each line a
 // message of its own:
 //
 //	BEGIN; the version and its applied row
@@ -75,17 +76,19 @@ func (g *lockGuard) commitsWithItsVersion(body []byte) bool {
 // isWhole reports whether a file planned as plan may run in one transaction
 // with the version it writes to versionTable.
 func isWhole(plan filePlan, body []byte, versionTable string) bool {
-	if !plan.atomic || len(plan.creates) > 0 {
+	if !plan.whole {
 		return false
 	}
-	for _, s := range splitStatements(string(body)) {
-		for _, t := range s {
-			if identTok(t) && t.text == versionTable {
-				return false
-			}
-		}
+	names := func(stmts [][]sqlTok) bool {
+		return slices.ContainsFunc(stmts, func(s []sqlTok) bool {
+			return slices.ContainsFunc(s, func(t sqlTok) bool { return identTok(t) && t.text == versionTable })
+		})
 	}
-	return true
+	stmts := splitStatements(string(body))
+	return !names(stmts) && !slices.ContainsFunc(stmts, func(s []sqlTok) bool {
+		do, _ := doBlock(s)
+		return names(do)
+	})
 }
 
 // SurvivesKill reports whether a run that is killed in this migration file

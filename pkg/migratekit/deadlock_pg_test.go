@@ -108,7 +108,7 @@ func TestADeadlockInEveryAttemptLeavesTheSchemaClean(t *testing.T) {
 // may be committed, so it stays dirty for a person to look at.
 func TestADeadlockedFileThatIsNotProvenStaysDirty(t *testing.T) {
 	dsn := baseSchema(t)
-	files := merged(lockBase, map[string]string{"2_both.up.sql": "DO $$ BEGIN\n" + lockBoth + "\nEND $$;"})
+	files := merged(lockBase, map[string]string{"2_both.up.sql": "DO $$ BEGIN\n" + lockBoth + "\nCOMMIT; END $$;"})
 	other := crossing(t, dsn)
 	var logs bytes.Buffer
 	_, err := upWith(release(files), dsn, RunOptions{Logger: logTo(&logs), Limits: Limits{LockTimeout: time.Minute}})

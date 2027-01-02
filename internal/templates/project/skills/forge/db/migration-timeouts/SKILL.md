@@ -62,7 +62,9 @@ the one before it.
 - A file with a statement postgres refuses in a transaction block (`SET
   TRANSACTION`, for one), or that names `schema_migrations`, runs without this,
   so a kill in it leaves the schema dirty. The first case is logged as a warning.
-- Any other file, one with a `DO` block included, is marked dirty while it runs.
+- A `DO` block is no obstacle, unless it has a `COMMIT`, `ROLLBACK`, `CALL`, `EXECUTE`,
+  an exception handler or a `DO` of its own, or its body is not plpgsql in dollar quotes.
+- Any other file is marked dirty while it runs.
   Killed in a lock wait, postgres may still apply it once it gets the lock: look
   what is there before a `force` (`db/recovery`).
 
@@ -115,7 +117,8 @@ or it is a lone `CREATE INDEX CONCURRENTLY`, or a lone
 `DROP INDEX CONCURRENTLY IF EXISTS` as above. Everything else is **not** retried,
 and its first lock timeout fails the run with the schema left dirty at that
 version: its own `BEGIN` / `COMMIT` / `END` / `ROLLBACK` / `SAVEPOINT` /
-`PREPARE TRANSACTION`; `CALL` and `DO` (a procedure or block may `COMMIT` inside);
+`PREPARE TRANSACTION`; `CALL` (a procedure may `COMMIT` inside), and a `DO` block that
+may too, as above;
 `DROP INDEX CONCURRENTLY` without `IF EXISTS` (it commits the index invalid
 before it waits);
 `REINDEX`, `VACUUM`, `CLUSTER`, `REFRESH … CONCURRENTLY`,

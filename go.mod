@@ -33,8 +33,8 @@ require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.53.0
 	github.com/MicahParks/keyfunc/v3 v3.9.2
 	github.com/XSAM/otelsql v0.44.0
-	github.com/brianvoe/gofakeit/v7 v7.20.0
-	github.com/chromedp/cdproto v0.162.7
+	github.com/brianvoe/gofakeit/v7 v7.20.7
+	github.com/chromedp/cdproto v0.162.8
 	github.com/chromedp/chromedp v0.25.0
 	github.com/ebitengine/purego v0.11.3
 	github.com/evanw/esbuild v0.28.2
@@ -130,7 +130,7 @@ require (
 	oras.land/oras-go/v2 v2.7.1
 	// Pin upstream main's Kubernetes 0.38 support: v0.25.3 still uses
 	// structured-merge-diff v6 and its fake client cannot build with client-go 0.38.
-	sigs.k8s.io/controller-runtime v0.25.1-0.20261218201948-2d47743cb31c
+	sigs.k8s.io/controller-runtime v0.25.3
 	sigs.k8s.io/controller-tools v0.23.0
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2
 	sigs.k8s.io/yaml v1.6.0

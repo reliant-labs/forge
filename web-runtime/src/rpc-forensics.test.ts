@@ -18,13 +18,16 @@ import {
   file_google_protobuf_duration,
   file_google_protobuf_timestamp,
   FileDescriptorProtoSchema,
+  ValueSchema,
 } from "@bufbuild/protobuf/wkt";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
   claimForensics,
   classifyRequest,
+  isHiddenNumberNamed,
   isIdShaped,
+  isPersonalNamed,
   isSecretNamed,
   isSecretNumberNamed,
   MAX_ARGS,
@@ -602,6 +605,9 @@ interface ForensicNameTable {
   id_content_kept: string[];
   id_content_hidden: string[];
   not_id: string[];
+  personal: string[];
+  personal_count: string[];
+  not_personal: string[];
   float_lengths: Array<{ value: number; len: number }>;
 }
 
@@ -666,6 +672,9 @@ describe("the name table shared with the server", () => {
       nameTable.id_value,
       nameTable.id_hidden,
       nameTable.not_id,
+      nameTable.personal,
+      nameTable.personal_count,
+      nameTable.not_personal,
       nameTable.float_lengths,
     ]) {
       expect(section.length).toBeGreaterThan(0);
@@ -705,6 +714,36 @@ describe("the name table shared with the server", () => {
     }
   });
 
+  it("hides what a personal name holds exactly where the server does", () => {
+    const recorded = (name: string, type: Type, value: unknown) => {
+      const field = name.replaceAll("-", "_");
+      const desc = fieldsMessage([{ name: field, type }]);
+      return classifyRequest(desc, create(desc, byPosition(desc, [value])))[
+        `forensics.arg.${field}`
+      ];
+    };
+    const number = (name: string) => recorded(name, Type.INT64, 4_155_550_100n);
+    const text = (name: string) => recorded(name, Type.STRING, "X1234567");
+    // Every personal_count name is personal, or the case exercises nothing.
+    for (const name of nameTable.personal_count) {
+      expect(nameTable.personal, name).toContain(name);
+    }
+    const counts = new Set(nameTable.personal_count);
+    for (const name of nameTable.personal) {
+      expect(isPersonalNamed(name), name).toBe(true);
+      expect(isHiddenNumberNamed(name), name).toBe(!counts.has(name));
+      expect(number(name), name).toBe(
+        counts.has(name) ? 4_155_550_100 : "[len=10]",
+      );
+      expect(text(name), name).toBe("[len=8]");
+    }
+    for (const name of [...nameTable.not_personal, ...nameTable.id_value]) {
+      expect(isPersonalNamed(name), name).toBe(false);
+      expect(number(name), name).toBe(4_155_550_100);
+      expect(text(name), name).toBe(isIdShaped(name) ? "X1234567" : "[len=8]");
+    }
+  });
+
   it("records an id field's value only when the value is an id", () => {
     const desc = fieldsMessage([{ name: "customer_id", type: Type.STRING }]);
     const recorded = (value: string) =>
@@ -720,6 +759,68 @@ describe("the name table shared with the server", () => {
     // Straddling the cut: the kept part alone would not look like an email.
     const straddling = `${"ab-".repeat(41)}jane@example.com`;
     expect(recorded(straddling)).toBe(`[len=${straddling.length}]`);
+  });
+
+  it("hides everything under a secret-named message, but a quantity's number", () => {
+    const registry = createFileRegistry(
+      create(FileDescriptorProtoSchema, {
+        name: "forensics_nested_secrets.proto",
+        package: "forensics.v1",
+        syntax: "proto3",
+        messageType: [
+          {
+            name: "Handle",
+            field: [
+              { name: "id", number: 1, type: Type.STRING, label: opt },
+              { name: "value", number: 2, type: Type.INT64, label: opt },
+              { name: "active", number: 3, type: Type.BOOL, label: opt },
+            ],
+          },
+          {
+            name: "Login",
+            field: ["session", "owner", "max_tokens"].map((name, i) => ({
+              name,
+              number: i + 1,
+              type: Type.MESSAGE,
+              typeName: ".forensics.v1.Handle",
+              label: opt,
+            })),
+          },
+        ],
+      }),
+      () => undefined,
+    );
+    const desc = registry.getMessage("forensics.v1.Login")!;
+    const handle = { id: "h_12345", value: 4321n, active: true };
+    expect(
+      classifyRequest(
+        desc,
+        create(desc, {
+          session: handle,
+          owner: handle,
+          maxTokens: handle,
+        } as never),
+      ),
+    ).toEqual({
+      "forensics.arg.session.id": "[len=7]",
+      "forensics.arg.session.value": "[len=4]",
+      "forensics.arg.session.active": true,
+      "forensics.arg.owner.id": "h_12345",
+      "forensics.arg.owner.value": 4321,
+      "forensics.arg.owner.active": true,
+      "forensics.arg.max_tokens.id": "[len=7]",
+      "forensics.arg.max_tokens.value": 4321,
+      "forensics.arg.max_tokens.active": true,
+    });
+  });
+
+  it("records a number in a free-form value by its digit count", () => {
+    const value = create(ValueSchema, {
+      kind: { case: "numberValue", value: 4155550100 },
+    });
+    expect(classifyRequest(ValueSchema, value)).toEqual({
+      "forensics.arg.number_value": "[len=10]",
+    });
   });
 
   it("counts a secret-named double's digits as the server does", () => {

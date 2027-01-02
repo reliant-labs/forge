@@ -212,8 +212,9 @@ var defaultPolicy = newLogPolicy(slog.LevelInfo, nil)
 // ("/service.v1.Foo/Bar"). A failed server call's span reads as
 // RequestSpanInterceptor's does (span_status.go): the error as an exception
 // event, error_class and rpc.error_reason, and status Error for a server
-// fault but OK for a user- or canceled-class error. A client call's span is
-// marked as RecordSpanError marks it.
+// fault but OK for a user- or canceled-class error. A unary call that ends with
+// a server fault, or panics, also records its redacted request
+// (rpc_forensics.go). A client call's span is marked as RecordSpanError marks it.
 //
 // A nil tracer disables tracing (interceptor is a pass-through). This
 // keeps DefaultMiddlewares safe to wire in test harnesses that don't
@@ -221,7 +222,7 @@ var defaultPolicy = newLogPolicy(slog.LevelInfo, nil)
 //
 // connect-go v2 projects use TracingInterceptorV2.
 func TracingInterceptor(tracer trace.Tracer) connect.Interceptor {
-	return newTracingInterceptor(tracer, serverSpanPolicy{})
+	return newTracingInterceptor(tracer, newServerSpanPolicy(nil))
 }
 
 func newTracingInterceptor(tracer trace.Tracer, policy serverSpanPolicy) connect.Interceptor {
@@ -241,7 +242,10 @@ func (i *tracingInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc
 		ctx, span := i.tracer.Start(ctx, req.Spec().Procedure)
 		defer span.End()
 		var resp connect.AnyResponse
-		var err error
+		err := errHandlerPanicked // until the call returns
+		if !req.Spec().IsClient {
+			defer func() { i.policy.forensics.record(span, req.Spec().Procedure, req.Any, err) }()
+		}
 		withSpanProfileLabels(ctx, func(ctx context.Context) { resp, err = next(ctx, req) })
 		if req.Spec().IsClient {
 			RecordSpanError(span, err)

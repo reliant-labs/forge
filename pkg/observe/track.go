@@ -56,13 +56,14 @@ var eventNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 // does not change under it, and the check sits on every CRUD write. The read
 // goes through otelenv.go's envValue, the one place this package reads the
 // environment.
-var autoProductEvents = sync.OnceValue(func() bool { return productEventsOn(envValue(EnvProductEvents)) })
+var autoProductEvents = sync.OnceValue(func() bool { return envSwitchOn(envValue(EnvProductEvents)) })
 
 // AutoProductEvents reports whether forge's automatic product events are on
 // for this process (see EnvProductEvents). The value is read once.
 func AutoProductEvents() bool { return autoProductEvents() }
 
-func productEventsOn(v string) bool {
+// envSwitchOn reads the value of a switch that is on unless it says otherwise.
+func envSwitchOn(v string) bool {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "off", "false", "0":
 		return false

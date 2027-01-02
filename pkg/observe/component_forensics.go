@@ -9,11 +9,15 @@
 //	ints, uints, floats, bools                    the value
 //	secret-named number, not a quantity           "[len=N]": its digit count, ID-shaped or not
 //	  (ForensicSecretNumberName; `max_tokens` is a quantity and keeps its value)
+//	personal-named number, not a count            the same (`phone`, `salary`, `age`, `latitude`)
+//	  (ForensicHiddenNumberName; `card_count` keeps its value)
 //	time.Time, time.Duration                      "[type=Time]", "[type=Duration]" — never the value
 //	proto Timestamp, Duration                     "[type=Timestamp]", "[type=Duration]"
 //	string named like an ID (ForensicIDValueName) the value, at most MaxForensicValue bytes;
-//	  a value that looks like personal data or a credential (LooksLikePII: an
-//	  email in customer_id)                       "[len=42]", its length (ForensicIDValue)
+//	  a value that is not written like an ID, or looks like personal data or a
+//	  credential (an email or "Jane Doe" in
+//	  customer_id)                                "[len=42]", its length (ForensicIDValue)
+//	  a personal ID (`passport_id`, `tax_id`)     "[len=42]"
 //	any other string, []byte                      "[len=42]" — the length only
 //	slice, array, map, variadic                   "[count=3]" — the element count only
 //	pointer to a proto message (a gen/ import)    walked here, under the same rules
@@ -33,17 +37,23 @@
 // (forensics.arg.<param>.<field>…): a field marked [debug_redact = true] is
 // omitted entirely, with no placeholder; other fields follow the parameter
 // rules by field name, nested messages to ForensicMaxDepth levels (deeper:
-// "[message]"). One event
+// "[message]"). Everything below a secret-named or personal-named message is
+// hidden too (session.id, a wrapped pin.value, salary.units), a google.type
+// date records its type like a Timestamp, and a number in a free-form
+// google.protobuf.Value its digit count: nothing names it. One event
 // carries at most MaxForensicAttrs arguments (forensics.truncated=true says
 // more were dropped). The event is rate-limited per op per process
 // (WithForensicsRate), recorded only on a span that is being recorded, and a
 // capture that panics is dropped rather than failing the call.
+//
+// A failed RPC's request is recorded by the same walk (rpc_forensics.go).
 
 package observe
 
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -117,7 +127,10 @@ func WithSlowWarmup(n int) ComponentSpanOption {
 // WithForensics turns the forge.forensics event on or off (default on). The
 // generator turns it off for a whole project with forge.yaml
 // `observability.forensics: false`, by emitting no capture code; this is the
-// runtime switch, for a seam that wants slow marking without forensics.
+// runtime switch for one chain, for a seam that wants slow marking without
+// forensics. EnvForensics turns it off for the process. forge.yaml's
+// `observability.forensics_requests: false` leaves it alone: it is about the
+// requests of failed RPCs.
 func WithForensics(enabled bool) ComponentSpanOption {
 	return func(p *spanPolicy) { p.forensics = enabled }
 }
@@ -184,13 +197,13 @@ func forensicsReason(err error, slow bool) string {
 	return ""
 }
 
-func (p *spanPolicy) recordForensics(span trace.Span, op *Op, f frameValue, reason string) {
-	if !p.forensics || !span.IsRecording() || !op.limiter.allow(p.now(), p.burst, p.every) {
+func (p *spanPolicy) recordForensics(span trace.Span, limiter *forensicsLimiter, capture func(*ForensicRecorder), reason string) {
+	if !p.forensics || !envForensics() || !span.IsRecording() || !limiter.allow(p.now(), p.burst, p.every) {
 		return
 	}
 	r := &ForensicRecorder{attrs: make([]attribute.KeyValue, 0, 8)}
 	r.attrs = append(r.attrs, attribute.String(AttrForensicsReason, reason))
-	if !captureForensics(f, r) {
+	if !captureForensics(capture, r) {
 		return
 	}
 	if r.truncated {
@@ -201,13 +214,13 @@ func (p *spanPolicy) recordForensics(span trace.Span, op *Op, f frameValue, reas
 
 // captureForensics runs the call's capture, reporting false when it panicked:
 // forensics must never turn a call's outcome into a different one.
-func captureForensics(f frameValue, r *ForensicRecorder) (ok bool) {
+func captureForensics(capture func(*ForensicRecorder), r *ForensicRecorder) (ok bool) {
 	defer func() {
 		if recover() != nil {
 			ok = false
 		}
 	}()
-	f.recordForensics(r)
+	capture(r)
 	return true
 }
 
@@ -244,8 +257,9 @@ func (r *ForensicRecorder) Uint(name string, v uint64) {
 	r.add(forensicKey(name).Int64(int64(v)))
 }
 
-// IntDigits records only the digit count of a secret-named integer
-// (ForensicSecretNumberName): "[len=N]", N the length of its decimal form.
+// IntDigits records only the digit count of a secret-named or
+// personal-named integer (ForensicHiddenNumberName): "[len=N]", N the length
+// of its decimal form.
 func (r *ForensicRecorder) IntDigits(name string, v int64) {
 	r.Len(name, len(strconv.FormatInt(v, 10)))
 }
@@ -296,18 +310,29 @@ func (r *ForensicRecorder) Bool(name string, v bool) { r.add(forensicKey(name).B
 // personal data or a credential (ForensicIDValue).
 func (r *ForensicRecorder) ID(name, v string) { r.add(forensicKey(name).String(ForensicIDValue(v))) }
 
+// idCharacters are what an ID is written with: ASCII letters and digits and
+// the separators IDs join them with. A space, a comma, an @, a leading + (a
+// phone number) or a letter with an accent means text.
+var idCharacters = regexp.MustCompile(`^[A-Za-z0-9._~|/:-]*$`)
+
 // ForensicIDValue is what forensics keeps of a string whose NAME says it is
-// an ID: the value, at most MaxForensicValue bytes, or "[len=N]" when
-// LooksLikePII says the value is something else (customer_id =
-// "jane@example.com"). UUIDs, ULIDs, prefixed IDs (user_2bQx81), numbers and
-// slugs keep their value.
+// an ID: the value, at most MaxForensicValue bytes, or "[len=N]" when the
+// value is not written like one (customer_id = "Jane Doe") or LooksLikePII
+// says it is something else ("jane@example.com"). UUIDs, ULIDs, prefixed IDs
+// (user_2bQx81), numbers and slugs keep their value.
+//
+// A "::" or seven colons may be an IPv6 address joined to something else
+// (host:2001:db8::1), which LooksLikePII does not see: its length too.
 //
 // An unbroken run of 40 or more characters (a SHA-1 or SHA-256, a long
 // prefixed ID) is LooksLikePII too and records its length: nothing tells a
 // digest from an access token of the same alphabet, and a lost ID costs a
 // lookup while a recorded token has to be revoked.
 func ForensicIDValue(v string) string {
-	if LooksLikePII(v[:min(len(v), forensicScanBytes)]) {
+	head := v[:min(len(v), forensicScanBytes)]
+	// The "…" is boundValue's, on a value read back from an event.
+	if !idCharacters.MatchString(strings.TrimSuffix(head, "…")) ||
+		strings.Contains(head, "::") || strings.Count(head, ":") >= 7 || LooksLikePII(head) {
 		return forensicLen(len(v))
 	}
 	return boundValue(v)
@@ -335,6 +360,10 @@ func (r *ForensicRecorder) Type(name, typ string) {
 // a proto enum's value name, otherwise its type only.
 func (r *ForensicRecorder) Named(name, typ string, v any) {
 	if e, ok := v.(protoreflect.Enum); ok {
+		if t, ok := temporalType(e.Descriptor()); ok {
+			r.Type(name, t)
+			return
+		}
 		r.add(forensicKey(name).String(enumName(e.Descriptor(), e.Number())))
 		return
 	}
@@ -345,7 +374,8 @@ func (r *ForensicRecorder) Named(name, typ string, v any) {
 // populated field at forensics.arg.<name>.<field>, under the same rules as a
 // parameter. A field marked debug_redact is never read and leaves no key. A
 // nil message records nothing; m that is not a proto message records its
-// type only.
+// type only. An empty name records the fields at forensics.arg.<field>, as an
+// RPC's request is.
 func (r *ForensicRecorder) Proto(name string, m any) {
 	pm, ok := m.(protoreflect.ProtoMessage)
 	if !ok {
@@ -356,24 +386,43 @@ func (r *ForensicRecorder) Proto(name string, m any) {
 	if !msg.IsValid() {
 		return
 	}
-	if t, ok := timeMessage(msg.Descriptor()); ok {
-		r.Type(name, t)
+	if t, ok := temporalType(msg.Descriptor()); ok {
+		if name != "" {
+			r.Type(name, t)
+		}
 		return
 	}
-	r.walk(name, msg, 1)
+	r.walk(name, msg, 1, forensicHide{}.below(name))
 }
 
-func (r *ForensicRecorder) walk(prefix string, msg protoreflect.Message, depth int) {
+// forensicHide is what the names above a proto field hide of it: below a
+// secret-named or personal-named message every string records its length and
+// every number its digit count, whatever the field itself is called. A quantity
+// (a wrapped max_tokens or card_count) keeps its numbers.
+type forensicHide struct{ text, numbers bool }
+
+func (h forensicHide) below(name string) forensicHide {
+	return forensicHide{text: h.text || ForensicSecretName(name) || ForensicPersonalName(name), numbers: h.numbers || ForensicHiddenNumberName(name)}
+}
+
+func (r *ForensicRecorder) walk(prefix string, msg protoreflect.Message, depth int, hide forensicHide) {
+	if msg.Descriptor().FullName() == "google.protobuf.Value" {
+		hide.numbers = true // free-form: no name says what the number is
+	}
+	if prefix != "" {
+		prefix += "."
+	}
 	msg.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
 		if fieldRedacted(fd) {
 			return true
 		}
-		r.field(prefix+"."+string(fd.Name()), fd, v, depth)
+		r.field(prefix+string(fd.Name()), fd, v, depth, hide)
 		return !r.truncated
 	})
 }
 
-func (r *ForensicRecorder) field(name string, fd protoreflect.FieldDescriptor, v protoreflect.Value, depth int) {
+func (r *ForensicRecorder) field(name string, fd protoreflect.FieldDescriptor, v protoreflect.Value, depth int, hide forensicHide) {
+	hideNumber := hide.numbers || ForensicHiddenNumberName(string(fd.Name()))
 	switch {
 	case fd.IsList():
 		r.Count(name, v.List().Len())
@@ -386,28 +435,32 @@ func (r *ForensicRecorder) field(name string, fd protoreflect.FieldDescriptor, v
 	case protoreflect.BoolKind:
 		r.Bool(name, v.Bool())
 	case protoreflect.EnumKind:
+		if t, ok := temporalType(fd.Enum()); ok {
+			r.Type(name, t)
+			return
+		}
 		r.add(forensicKey(name).String(enumName(fd.Enum(), v.Enum())))
 	case protoreflect.Int32Kind, protoreflect.Sint32Kind, protoreflect.Sfixed32Kind,
 		protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind:
-		if ForensicSecretNumberName(string(fd.Name())) {
+		if hideNumber {
 			r.IntDigits(name, v.Int())
 		} else {
 			r.Int(name, v.Int())
 		}
 	case protoreflect.Uint32Kind, protoreflect.Fixed32Kind, protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
-		if ForensicSecretNumberName(string(fd.Name())) {
+		if hideNumber {
 			r.UintDigits(name, v.Uint())
 		} else {
 			r.Uint(name, v.Uint())
 		}
 	case protoreflect.FloatKind, protoreflect.DoubleKind:
-		if ForensicSecretNumberName(string(fd.Name())) {
+		if hideNumber {
 			r.FloatDigits(name, v.Float())
 		} else {
 			r.Float(name, v.Float())
 		}
 	case protoreflect.StringKind:
-		if ForensicIDValueName(string(fd.Name())) {
+		if !hide.text && ForensicIDValueName(string(fd.Name())) {
 			r.ID(name, v.String())
 		} else {
 			r.Len(name, len(v.String()))
@@ -415,7 +468,7 @@ func (r *ForensicRecorder) field(name string, fd protoreflect.FieldDescriptor, v
 	case protoreflect.BytesKind:
 		r.Len(name, len(v.Bytes()))
 	case protoreflect.MessageKind, protoreflect.GroupKind:
-		if t, ok := timeMessage(fd.Message()); ok {
+		if t, ok := temporalType(fd.Message()); ok {
 			r.Type(name, t)
 			return
 		}
@@ -423,20 +476,21 @@ func (r *ForensicRecorder) field(name string, fd protoreflect.FieldDescriptor, v
 			r.add(forensicKey(name).String("[message]"))
 			return
 		}
-		r.walk(name, v.Message(), depth+1)
+		r.walk(name, v.Message(), depth+1, hide.below(string(fd.Name())))
 	default:
 		r.Type(name, fd.Kind().String())
 	}
 }
 
-// timeMessage reports a google.protobuf.Timestamp or Duration, recorded by
-// type only: an exact time or duration in a request is user content.
-func timeMessage(md protoreflect.MessageDescriptor) (string, bool) {
-	switch md.FullName() {
-	case "google.protobuf.Timestamp":
-		return "Timestamp", true
-	case "google.protobuf.Duration":
-		return "Duration", true
+// temporalType reports a type that holds a point or span of time, recorded by
+// type only: an exact time in a request is user content (a birthdate, an
+// appointment). The browser runtime's TEMPORAL_TYPES are the same.
+func temporalType(d protoreflect.Descriptor) (string, bool) {
+	switch d.FullName() {
+	case "google.protobuf.Timestamp", "google.protobuf.Duration",
+		"google.type.Date", "google.type.DateTime", "google.type.TimeOfDay", "google.type.Interval",
+		"google.type.Month", "google.type.DayOfWeek":
+		return string(d.Name()), true
 	}
 	return "", false
 }

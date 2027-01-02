@@ -111,6 +111,14 @@ func TestClassifyParam(t *testing.T) {
 		{"pin", "string", captureLen},
 		{"pinID", "string", captureLen}, // ID-shaped, but secret
 		{"mfaEnabled", "bool", captureBool},
+		// Something personal hides its value like a secret, a count does not.
+		{"salary", "int64", captureDigits},
+		{"homeLatitude", "float64", captureDigits},
+		{"passportID", "string", captureLen},
+		{"accountNumber", "uint64", captureDigits},
+		{"cardCount", "int", captureInt},
+		{"accountID", "string", captureID},
+		{"pageSize", "int", captureInt},
 		// Named types fail closed: a value only through a resolved local
 		// primitive, and still under the secret-name rule.
 		{"otpID", "OTPCode", captureDigits},      // local int64, secret-shaped name

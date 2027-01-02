@@ -786,9 +786,9 @@ func TestObsTraceIsHonestAboutATruncatedRead(t *testing.T) {
 }
 
 // forensicsTraceBackend answers Trace with an RPC that failed because a
-// component call three levels down did: the call recorded its arguments (an
-// email in an ID field among them), a slow sibling recorded its own, and the
-// failing statement and the RPC recorded none.
+// component call three levels down did: the RPC recorded its request, the call
+// its arguments (an email in an ID field among them), a slow sibling its own,
+// and the failing statement none.
 type forensicsTraceBackend struct {
 	obsbackend.Backend
 	start time.Time
@@ -804,7 +804,8 @@ func (b forensicsTraceBackend) Trace(_ context.Context, req obsbackend.TraceRequ
 		return map[string]string{"forge.op": op, "code.function.name": "example.com/shop/internal/checkout.Service.Charge", "code.file.path": "internal/checkout/service.go"}
 	}
 	return obsbackend.TraceResult{TraceID: req.TraceID, Spans: []obsbackend.Span{
-		{SpanID: "r", Name: "shop.v1.Orders/Pay", Kind: "server", Service: "api", Start: at(0), DurationNs: 900 * 1e6, StatusCode: "error"},
+		{SpanID: "r", Name: "shop.v1.Orders/Pay", Kind: "server", Service: "api", Start: at(0), DurationNs: 900 * 1e6, StatusCode: "error",
+			Events: []obsbackend.SpanEvent{{Name: "forge.forensics", Attributes: map[string]string{"forensics.reason": "error", "forensics.arg.order_id": "ord_1042", "forensics.arg.card.pin": "[len=4]"}}}},
 		{SpanID: "s", ParentID: "r", Name: "stock.Reserve", Kind: "internal", Service: "api", Start: at(1), DurationNs: 700 * 1e6, StatusCode: "unset",
 			Events: []obsbackend.SpanEvent{{Name: "forge.forensics", Attributes: map[string]string{"forensics.reason": "slow", "forensics.arg.skuIDs": "[count=240]"}}}},
 		{SpanID: "c", ParentID: "r", Name: "checkout.Charge", Kind: "internal", Service: "api", Start: at(702), DurationNs: 190 * 1e6, StatusCode: "error",
@@ -849,12 +850,13 @@ func TestObsTraceShowsTheRecordedArguments(t *testing.T) {
 	for _, want := range []string{
 		"ERROR *pgconn.PgError: db down\n     ↳ arguments (error): orderID=ord_1042 req.amount=1999 req.customer_id=[len=16] req.note=[len=42] … (more were not recorded)\n",
 		"↳ arguments (slow): skuIDs=[count=240]\n",
+		"↳ arguments (error): card.pin=[len=4] order_id=ord_1042\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text output lacks %q:\n%s", want, text)
 		}
 	}
-	if n := strings.Count(text, "arguments ("); n != 2 {
+	if n := strings.Count(text, "arguments ("); n != 3 {
 		t.Errorf("%d argument lines, want one per event:\n%s", n, text)
 	}
 
@@ -872,12 +874,14 @@ func TestObsTraceShowsTheRecordedArguments(t *testing.T) {
 	if f["reason"] != "error" || f["truncated"] != true || len(args) != 4 || args["orderID"] != "ord_1042" || args["req.customer_id"] != "[len=16]" || args["req.note"] != "[len=42]" {
 		t.Errorf("errors[].forensics = %v", f)
 	}
-	for _, id := range []string{"r", "q"} {
-		for _, k := range []string{"forensics", "function", "file"} {
-			if v, ok := errs[id][k]; ok {
-				t.Errorf("span %s recorded no %s, got %v", id, k, v)
-			}
+	for _, k := range []string{"forensics", "function", "file"} {
+		if v, ok := errs["q"][k]; ok {
+			t.Errorf("the statement recorded no %s, got %v", k, v)
 		}
+	}
+	rpc, _ := errs["r"]["forensics"].(map[string]any)
+	if a, _ := rpc["arguments"].(map[string]any); a["order_id"] != "ord_1042" || a["card.pin"] != "[len=4]" {
+		t.Errorf("the rpc's errors[].forensics = %v", rpc)
 	}
 	root := doc["tree"].([]any)[0].(map[string]any)
 	nodes := map[string]map[string]any{"r": root}
@@ -888,7 +892,7 @@ func TestObsTraceShowsTheRecordedArguments(t *testing.T) {
 	if slow["reason"] != "slow" || slow["truncated"] != nil || slow["arguments"].(map[string]any)["skuIDs"] != "[count=240]" {
 		t.Errorf("a slow call's tree node = %v", nodes["s"])
 	}
-	if tf, _ := nodes["c"]["forensics"].(map[string]any); tf["reason"] != "error" || nodes["r"]["forensics"] != nil {
+	if tf, _ := nodes["c"]["forensics"].(map[string]any); tf["reason"] != "error" || nodes["r"]["forensics"] == nil {
 		t.Errorf("tree forensics: failed %v, rpc %v", tf, nodes["r"]["forensics"])
 	}
 

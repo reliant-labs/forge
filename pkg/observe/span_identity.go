@@ -104,6 +104,9 @@ func sessionIDFromBaggage(header HeaderReader) string {
 // the call on purpose — is OK too, with rpc.close_reason and an rpc.close event
 // in place of the exception.
 //
+// A unary call that ends with a server fault also records its redacted request
+// on the span (rpc_forensics.go).
+//
 // connect-go v2 projects use RequestSpanInterceptorV2.
 func RequestSpanInterceptor() connect.Interceptor { return RequestSpanInterceptorWith() }
 
@@ -140,6 +143,8 @@ func (r requestSpan) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 			return next(ctx, req)
 		}
 		ctx = r.enter(ctx, req.Header())
+		err := errHandlerPanicked // until the call returns
+		defer func() { r.policy.forensics.record(serverSpanOf(ctx), req.Spec().Procedure, req.Any, err) }()
 		resp, err := next(ctx, req)
 		r.settle(ctx, err)
 		return resp, err

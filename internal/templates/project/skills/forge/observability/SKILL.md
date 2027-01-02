@@ -134,7 +134,9 @@ component chain, every hand-written `logger.Error`), wrapping a log forwarder,
 and marking an error `svcerr.WithClass` or `observe.WithErrorClassifier`:
 `observability/error-levels`.
 
-Server faults carry a bounded stack: `observability/error-stacks`.
+Server faults carry a bounded stack (`observability/error-stacks`) and the
+call's redacted inputs, on by default; what is kept and the off switch:
+`observability/failed-inputs`.
 
 ## Querying Traces
 

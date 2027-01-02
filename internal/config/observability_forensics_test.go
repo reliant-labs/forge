@@ -3,46 +3,38 @@ package config
 import "testing"
 
 // observability.forensics defaults on; only an explicit false turns the
-// generated forensics capture off.
+// generated forensics capture off. forensics_requests: false turns off the
+// requests of failed rpcs alone, and never turns on what forensics: false
+// turned off.
 func TestObservabilityForensics(t *testing.T) {
-	for src, want := range map[string]bool{
-		"name: shop\n": true,
-		"name: shop\nobservability: {forensics: true}\n":  true,
-		"name: shop\nobservability: {forensics: false}\n": false,
-		"name: shop\nobservability: {log_level: info}\n":  true,
+	for block, want := range map[string]struct{ components, requests bool }{
+		"":                          {true, true},
+		"log_level: info":           {true, true},
+		"forensics: true":           {true, true},
+		"forensics: false":          {false, false},
+		"forensics_requests: true":  {true, true},
+		"forensics_requests: false": {true, false},
+		"forensics: true, forensics_requests: true":   {true, true},
+		"forensics: true, forensics_requests: false":  {true, false},
+		"forensics: false, forensics_requests: true":  {false, false},
+		"forensics: false, forensics_requests: false": {false, false},
 	} {
-		cfg, err := loadIn(t, src)
+		cfg, err := loadIn(t, "name: shop\nobservability: {"+block+"}\n")
 		if err != nil {
-			t.Fatalf("%q: %v", src, err)
+			t.Fatalf("%q: %v", block, err)
 		}
-		if got := cfg.Observability.ForensicsEnabled(); got != want {
-			t.Errorf("%q: ForensicsEnabled() = %v, want %v", src, got, want)
+		if got := cfg.Observability.ForensicsEnabled(); got != want.components {
+			t.Errorf("%q: ForensicsEnabled() = %v, want %v", block, got, want.components)
+		}
+		if got := cfg.Observability.ForensicsRequestsEnabled(); got != want.requests {
+			t.Errorf("%q: ForensicsRequestsEnabled() = %v, want %v", block, got, want.requests)
 		}
 	}
-}
-
-// observability.forensics_requests loads, under the strict key check, one
-// version before anything reads it, and changes nothing about forensics.
-func TestObservabilityAcceptsForensicsRequests(t *testing.T) {
-	for src, want := range map[string]struct{ set, value, forensics bool }{
-		"name: shop\nobservability: {log_level: info}\n":                            {false, false, true},
-		"name: shop\nobservability: {forensics_requests: true}\n":                   {true, true, true},
-		"name: shop\nobservability: {forensics_requests: false}\n":                  {true, false, true},
-		"name: shop\nobservability: {forensics: false, forensics_requests: true}\n": {true, true, false},
-	} {
-		cfg, err := loadIn(t, src)
-		if err != nil {
-			t.Fatalf("%q: %v", src, err)
-		}
-		got := cfg.Observability.ForensicsRequests
-		if (got != nil) != want.set || (got != nil && *got != want.value) {
-			t.Errorf("%q: ForensicsRequests = %v, want set %v, value %v", src, got, want.set, want.value)
-		}
-		if on := cfg.Observability.ForensicsEnabled(); on != want.forensics {
-			t.Errorf("%q: ForensicsEnabled() = %v, want %v", src, on, want.forensics)
-		}
+	cfg, err := loadIn(t, "name: shop\n")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := loadIn(t, "name: shop\nobservability: {forensics_request: false}\n"); err == nil {
-		t.Error("a mistyped key must still be refused")
+	if !cfg.Observability.ForensicsEnabled() || !cfg.Observability.ForensicsRequestsEnabled() {
+		t.Error("a forge.yaml with no observability block must record both")
 	}
 }

@@ -46,8 +46,8 @@ func TestProductEventsOn(t *testing.T) {
 		"": true, "on": true, "true": true, "1": true, "anything": true,
 		"off": false, "OFF": false, " off ": false, "false": false, "0": false,
 	} {
-		if got := productEventsOn(v); got != want {
-			t.Errorf("productEventsOn(%q) = %v, want %v", v, got, want)
+		if got := envSwitchOn(v); got != want {
+			t.Errorf("envSwitchOn(%q) = %v, want %v", v, got, want)
 		}
 	}
 }

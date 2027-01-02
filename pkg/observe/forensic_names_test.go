@@ -27,6 +27,9 @@ type forensicNameTable struct {
 	IDValue         []string `json:"id_value"`
 	IDHidden        []string `json:"id_hidden"`
 	NotID           []string `json:"not_id"`
+	Personal        []string `json:"personal"`
+	PersonalCount   []string `json:"personal_count"`
+	NotPersonal     []string `json:"not_personal"`
 	IDContentKept   []string `json:"id_content_kept"`
 	IDContentHidden []string `json:"id_content_hidden"`
 	FloatLengths    []struct {
@@ -46,7 +49,7 @@ func loadForensicNameTable(t *testing.T) forensicNameTable {
 		t.Fatal(err)
 	}
 	if len(tab.Secret) == 0 || len(tab.NotSecret) == 0 || len(tab.IDValue) == 0 || len(tab.IDHidden) == 0 || len(tab.FloatLengths) == 0 ||
-		len(tab.NumberValue) == 0 || len(tab.NotID) == 0 || len(tab.IDContentKept) == 0 || len(tab.IDContentHidden) == 0 {
+		len(tab.Personal) == 0 || len(tab.PersonalCount) == 0 || len(tab.NotPersonal) == 0 || len(tab.NumberValue) == 0 || len(tab.NotID) == 0 || len(tab.IDContentKept) == 0 || len(tab.IDContentHidden) == 0 {
 		t.Fatal("forensic_secret_names.json lost a section")
 	}
 	return tab
@@ -134,6 +137,72 @@ func TestForensicNamesSharedTable(t *testing.T) {
 	for _, c := range tab.FloatLengths {
 		if got := jsNumberString(c.Value); len(got) != c.Len {
 			t.Errorf("jsNumberString(%v) = %q (len %d), want len %d", c.Value, got, len(got), c.Len)
+		}
+	}
+}
+
+// TestForensicsHidesPersonalNamedValues: a string and a number under a
+// personal name record their size, an ID-shaped name (`passport_id`) included,
+// and a count keeps its value. A name that only contains such a word (`page`,
+// `usage`, `account_id`) records as before.
+func TestForensicsHidesPersonalNamedValues(t *testing.T) {
+	tab := loadForensicNameTable(t)
+	recorded := func(name string, typ descriptorpb.FieldDescriptorProto_Type, v protoreflect.Value) string {
+		t.Helper()
+		fd, err := protodesc.NewFile(&descriptorpb.FileDescriptorProto{
+			Name: proto.String("personal_test.proto"), Syntax: proto.String("proto3"),
+			MessageType: []*descriptorpb.DescriptorProto{{Name: proto.String("M"), Field: []*descriptorpb.FieldDescriptorProto{{
+				Name: proto.String(strings.ReplaceAll(name, "-", "_")), Number: proto.Int32(1), Type: typ.Enum(), Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+			}}}},
+		}, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		m := dynamicpb.NewMessage(fd.Messages().Get(0))
+		m.Set(m.Descriptor().Fields().Get(0), v)
+		r := &ForensicRecorder{}
+		r.Proto("", m)
+		return r.attrs[0].Value.Emit()
+	}
+	number := func(name string) string {
+		return recorded(name, descriptorpb.FieldDescriptorProto_TYPE_INT64, protoreflect.ValueOfInt64(4155550100))
+	}
+	text := func(name string) string {
+		return recorded(name, descriptorpb.FieldDescriptorProto_TYPE_STRING, protoreflect.ValueOfString("X1234567"))
+	}
+	for _, name := range tab.PersonalCount {
+		if !slices.Contains(tab.Personal, name) {
+			t.Errorf("personal_count %q is not in personal: the case exercises nothing", name)
+		}
+	}
+	for _, name := range tab.Personal {
+		if !ForensicPersonalName(name) {
+			t.Errorf("ForensicPersonalName(%q) = false, want true", name)
+		}
+		want := "[len=10]"
+		if slices.Contains(tab.PersonalCount, name) {
+			want = "4155550100"
+		}
+		if got := number(name); got != want {
+			t.Errorf("number %s recorded as %q, want %q", name, got, want)
+		}
+		if got := text(name); got != "[len=8]" {
+			t.Errorf("string %s recorded as %q, want its length", name, got)
+		}
+	}
+	for _, name := range slices.Concat(tab.NotPersonal, tab.IDValue) {
+		if ForensicPersonalName(name) {
+			t.Errorf("ForensicPersonalName(%q) = true, want false", name)
+		}
+		if got := number(name); got != "4155550100" {
+			t.Errorf("number %s recorded as %q, want the value", name, got)
+		}
+		want := "[len=8]"
+		if idShapedName(name) {
+			want = "X1234567"
+		}
+		if got := text(name); got != want {
+			t.Errorf("string %s recorded as %q, want %q", name, got, want)
 		}
 	}
 }

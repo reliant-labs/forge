@@ -72,6 +72,11 @@ type OpenProceduresTemplateData struct {
 	// them not declaring user_callable.
 	Admin     []AdminProcedureEntry
 	AdminOnly []AdminProcedureEntry
+	// RecordFailedRequests makes the process that links the package, which is
+	// every one that serves an rpc, record the redacted request of a failed
+	// one: the default, unless forge.yaml sets observability.forensics or
+	// observability.forensics_requests to false.
+	RecordFailedRequests bool
 }
 
 // BuildOpenProcedures projects the services' auth_required declarations onto
@@ -216,9 +221,10 @@ func connectPackageFor(svc ServiceDef, modulePath string) (alias, path string) {
 
 // RenderOpenProcedures renders procedures_gen.go, which the project's middleware
 // package (internal/middleware; pkg/middleware on the legacy layout) holds.
-func RenderOpenProcedures(services []ServiceDef, modulePath string) ([]byte, error) {
-	content, err := templates.ProjectTemplates().Render("middleware-procedures.go.tmpl",
-		BuildOpenProcedures(services, modulePath))
+func RenderOpenProcedures(services []ServiceDef, modulePath string, recordFailedRequests bool) ([]byte, error) {
+	data := BuildOpenProcedures(services, modulePath)
+	data.RecordFailedRequests = recordFailedRequests
+	content, err := templates.ProjectTemplates().Render("middleware-procedures.go.tmpl", data)
 	if err != nil {
 		return nil, fmt.Errorf("render middleware-procedures.go.tmpl: %w", err)
 	}

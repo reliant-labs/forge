@@ -23,6 +23,8 @@
 // captured for a server fault), error_class names who must act, and
 // rpc.error_reason carries the svcerr.WithReason code the client received.
 // An expected close (svcerr.ExpectedClose) keeps its own shape (RecordSpanError).
+// A unary call's server fault also records the redacted request
+// (rpc_forensics.go).
 //
 // The wire is untouched: the client receives the same code, message and reason.
 
@@ -56,10 +58,12 @@ func WithUserErrorsAsSpanErrors() ServerSpanOption {
 
 type serverSpanPolicy struct {
 	userErrorsAsErrors bool
+	// forensics records a failed unary call's request (rpc_forensics.go).
+	forensics *requestForensics
 }
 
 func newServerSpanPolicy(opts []ServerSpanOption) serverSpanPolicy {
-	var p serverSpanPolicy
+	p := serverSpanPolicy{forensics: &requestForensics{policy: newSpanPolicy(nil)}}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(&p)

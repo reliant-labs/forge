@@ -134,6 +134,15 @@ func TestSpanForensics(t *testing.T) {
 		}
 	}
 
+	// What the recorder writes today comes back as it is.
+	for name, v := range map[string]string{
+		"customer_id": "[len=16]", "tag_ids": "[count=3]", "ratio": "1e+21", "total": "-3.5", "req.parent.owner_id": strings.Repeat("ab-", 42) + "ab…",
+	} {
+		if got := SpanForensics(event(map[string]string{"forensics.arg." + name: v})).Arguments[name]; got != v {
+			t.Errorf("%s = %q, want %q", name, got, v)
+		}
+	}
+
 	for _, tc := range []struct {
 		f    Forensics
 		want string

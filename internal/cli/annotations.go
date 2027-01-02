@@ -586,7 +586,7 @@ func markerSpecs() []MarkerSpec {
 		{
 			Name:      "forge:no-capture",
 			AppliesTo: "contract",
-			Effect:    "Keeps parameters out of the forge.forensics event a component span records when a call fails or runs slow. Forensics is redacted at generation time already (IDs, numbers and bools by value; other strings and collections by length; everything else by type); this drops the named parameters entirely, or every parameter when bare. forge.yaml `observability: {forensics: false}` turns capture off project-wide.",
+			Effect:    "Keeps parameters out of the forge.forensics event a component span records when a call fails or runs slow. Forensics is redacted at generation time already (IDs, numbers and bools by value, unless their name says secret or personal; other strings and collections by length; everything else by type); this drops the named parameters entirely, or every parameter when bare. forge.yaml `observability: {forensics: false}` turns capture off project-wide.",
 			Placement: "above one interface method, or on its implementation's doc comment",
 			Example:   "type Service interface {\n\t// forge:no-capture customerID\n\tLookup(ctx context.Context, customerID string) error\n}",
 		},

@@ -200,9 +200,9 @@ observability/status-page) and its component states are measured by the
 uptime checks.
 
 An incident or maintenance window written here is a DRAFT: nothing is public
-until it is published. publish and hide (and cancel of a published window)
-change what visitors read, so without --confirm-env they only print what would
-change. The control plane takes them from an access token with status:publish
+until it is published. publish and hide (and cancel or update of a published
+window) change what visitors read, so without --confirm-env they only print
+what would change. The control plane takes them from an access token with status:publish
 that a person creates in the web app; a person can also publish in
 ` + statusPublishWhere + `. Making the whole page public or
 private is done only there. A cloud env only (its control plane holds them).

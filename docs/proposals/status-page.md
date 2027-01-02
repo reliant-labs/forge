@@ -459,13 +459,13 @@ person still holds `status:publish`, and records the person and the token. It
 refuses a CLI login, an org automation token and other tokens, and making a
 whole page public or private still takes a browser session.
 
-`forge obs statuspage incident|maintenance publish|hide` and `maintenance
-cancel` are how an agent does it. Without `--confirm-env <env>` they change
-nothing and print what would become public or disappear, with the whole text.
+`forge obs statuspage incident|maintenance publish|hide`, `maintenance
+cancel` and `maintenance update` of a published window are how an agent does
+it. Without `--confirm-env <env>` they change nothing and print what would
+become public or disappear: the whole text, or the window before and after.
 The confirming call names the `--revision` that was previewed and is refused
 when it has changed. Text with control, invisible or direction-changing
-characters is shown escaped and never published. `maintenance update` on a
-published window is not previewed: it changes the page at once. The agent's
+characters is shown escaped and never published. The agent's
 input is the timeline the incidents ticket (control-plane#3230) describes: the
 alert's `Why` findings, `obs changes`, new and regressed issues, and the last
 promotion.

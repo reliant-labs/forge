@@ -162,6 +162,8 @@ func (f *fakeMaintenanceCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			win["status"] = "STATUS_MAINTENANCE_STATUS_COMPLETED"
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"maintenance": win})
+	case "GetStatusPage":
+		_ = json.NewEncoder(w).Encode(map[string]any{"environmentId": "env-prod", "title": "Acme status"})
 	case "CancelMaintenance":
 		win := write()
 		if win == nil {
@@ -346,14 +348,15 @@ func TestObsStatusPageMaintenanceRetriesOnceOnARevisionConflict(t *testing.T) {
 }
 
 // Changing a published window takes what publishing does: forge says so, and
-// that the window is unchanged (exit 1). cancel previews it first
-// (obs_statuspage_publish_test.go).
+// that the window is unchanged (exit 1). It previews first
+// (obs_statuspage_update_test.go).
 func TestObsStatusPageMaintenanceRefusesToChangeAPublishedWindow(t *testing.T) {
 	f := newFakeMaintenanceCP()
 	f.windows = []map[string]any{f.window("sm_7", "Database upgrade", "STATUS_MAINTENANCE_STATUS_SCHEDULED", 2, true)}
 	f.refuseProc = "UpdateMaintenance"
 	f.refuse.status, f.refuse.code, f.refuse.reason = http.StatusForbidden, "permission_denied", obsbackend.ReasonConsoleSessionRequired
-	out, _, err := runStatusPage(t, f, "maintenance", "update", "prod", "sm_7", "--title", "Renamed", "--json")
+	out, _, err := runStatusPage(t, f, "maintenance", "update", "prod", "sm_7", "--title", "Renamed",
+		"--confirm-env", "prod", "--revision", "2", "--json")
 	want := "changing a published maintenance window needs an access token with status:publish that a person creates in the web app; " +
 		"this credential is refused, and window sm_7 is unchanged"
 	if exitCodeForError(err) != 1 || !strings.Contains(fmt.Sprint(err), want) {
@@ -361,23 +364,6 @@ func TestObsStatusPageMaintenanceRefusesToChangeAPublishedWindow(t *testing.T) {
 	}
 	if doc := decode(t, out); doc["ok"] != false || doc["exit_code"] != 1.0 || doc["schema"] != schemaObsStatusMaintenance {
 		t.Errorf("failure doc = %v", doc)
-	}
-}
-
-// With a token that may publish, update changes a published window at once,
-// with no preview, and says the page shows it, also when it drafts an update
-// beside the change.
-func TestObsStatusPageMaintenanceUpdateOfAPublishedWindowIsPublicAtOnce(t *testing.T) {
-	f := newFakeMaintenanceCP()
-	f.windows = []map[string]any{f.window("sm_7", "Database upgrade", "STATUS_MAINTENANCE_STATUS_SCHEDULED", 2, true)}
-	out, _, err := runStatusPage(t, f, "maintenance", "update", "prod", "sm_7", "--title", "Renamed", "--body", "Moved.")
-	if err != nil || f.count("UpdateMaintenance") != 1 {
-		t.Fatalf("err = %v, calls %v\n%s", err, f.calls, out)
-	}
-	for _, want := range []string{"nothing of it is public until it is published", "The window is published: its status page shows this change to it now."} {
-		if !strings.Contains(out, want) {
-			t.Errorf("output lacks %q:\n%s", want, out)
-		}
 	}
 }
 

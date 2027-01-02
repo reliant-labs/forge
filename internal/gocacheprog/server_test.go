@@ -311,6 +311,96 @@ func TestTrustedWinsOverOverlay(t *testing.T) {
 	c.close()
 }
 
+// testInputs is a test's input list as the testing package writes it.
+func testInputs(files string) []byte { return []byte(testInputsMagic + files) }
+
+// TestOnlyANewerTestInputListBeatsTrusted: which tier answers when both hold the
+// key with different outputs.
+func TestOnlyANewerTestInputListBeatsTrusted(t *testing.T) {
+	list, other := testInputs("open /a\n"), testInputs("open /b\nstat /c\n")
+	for name, tc := range map[string]struct {
+		trusted, overlay []byte
+		older            bool // the overlay's entry is the older one
+		damage           func(t *testing.T, trusted, overlay string)
+		overlayWins      bool
+	}{
+		"a newer list":                  {trusted: list, overlay: other, overlayWins: true},
+		"an older list":                 {trusted: list, overlay: other, older: true},
+		"a newer compiled object":       {trusted: []byte("!<arch>\none"), overlay: []byte("!<arch>\ntwo")},
+		"a list over a compiled object": {trusted: []byte("!<arch>\none"), overlay: list},
+		"a compiled object over a list": {trusted: list, overlay: []byte("!<arch>\ntwo")},
+		"a trusted list cut short":      {trusted: list[:len(list)-1], overlay: other},
+		"a list cut short":              {trusted: list, overlay: other[:len(other)-1]},
+		"no more than the first word":   {trusted: list, overlay: []byte("# test")},
+		"the overlay's bytes changed": {trusted: list, overlay: other, damage: func(t *testing.T, _, overlay string) {
+			rewrite(t, overlay, testInputs("open /x\nstat /c\n"))
+		}},
+		"the overlay's bytes gone": {trusted: list, overlay: other, damage: func(t *testing.T, _, overlay string) {
+			if err := os.Remove(overlay); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"the trusted bytes changed": {trusted: list, overlay: other, damage: func(t *testing.T, trusted, _ string) {
+			rewrite(t, trusted, testInputs("open /x\n"))
+		}},
+		"the trusted bytes gone": {trusted: list, overlay: other, overlayWins: true, damage: func(t *testing.T, trusted, _ string) {
+			if err := os.Remove(trusted); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			overlay, trusted := t.TempDir(), t.TempDir()
+			aid := actionID("list")
+			td, od := seed(t, trusted, aid, tc.trusted), seed(t, overlay, aid, tc.overlay)
+			at := time.Now()
+			if tc.older {
+				at = at.Add(-time.Hour)
+			} else {
+				at = at.Add(time.Hour)
+			}
+			oid := sha256.Sum256(tc.overlay)
+			rewrite(t, fileName(overlay, aid, "a"), formatIndex(aid, oid[:], int64(len(tc.overlay)), at))
+			if tc.damage != nil {
+				tc.damage(t, td, od)
+			}
+			want := td
+			if tc.overlayWins {
+				want = od
+			}
+			c := startServer(t, Config{Overlay: overlay, Trusted: trusted})
+			if res := c.get(aid); res.DiskPath != want {
+				t.Fatalf("get = %+v, want %s", res, want)
+			}
+			c.close()
+		})
+	}
+}
+
+// TestANewerTestInputListOfTrustedBytes: a put whose bytes the trusted tier holds
+// under another key writes the overlay's index alone, and that list wins too.
+func TestANewerTestInputListOfTrustedBytes(t *testing.T) {
+	overlay, trusted := t.TempDir(), t.TempDir()
+	seed(t, trusted, actionID("list"), testInputs("open /a\n"))
+	want := seed(t, trusted, actionID("elsewhere"), testInputs("open /b\n"))
+	c := startServer(t, Config{Overlay: overlay, Trusted: trusted}, func(s *server) {
+		s.now = func() time.Time { return time.Now().Add(time.Minute) }
+	})
+	c.put(actionID("list"), testInputs("open /b\n"))
+	if res := c.get(actionID("list")); res.DiskPath != want {
+		t.Fatalf("get = %+v, want %s", res, want)
+	}
+	c.close()
+}
+
+// rewrite replaces path's bytes.
+func rewrite(t *testing.T, path string, data []byte) {
+	t.Helper()
+	if err := writeAtomic(path, data); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPutDedupsAgainstTrusted(t *testing.T) {
 	overlay, trusted := t.TempDir(), t.TempDir()
 	body := []byte("same bytes, another action")

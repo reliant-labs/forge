@@ -120,6 +120,36 @@ func outputOK(path string, size int64) (os.FileInfo, bool) {
 	return info, true
 }
 
+// testInputsMagic begins the list of files and environment variables a test read,
+// which cmd/go caches per test binary (testlogMagic in its internal/test; the
+// testing package writes it).
+const testInputsMagic = "# test log\n"
+
+// isTestInputs reports whether path holds e's output whole and it is a test's input
+// list, by cmd/go's own check: the first line, and a newline at the end.
+func isTestInputs(path string, e indexEntry) bool {
+	if _, ok := outputOK(path, e.size); !ok {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	// The first line alone for any other output, which may be large.
+	data := make([]byte, len(testInputsMagic))
+	if _, err := io.ReadFull(f, data); err != nil || string(data) != testInputsMagic {
+		return false
+	}
+	rest, err := io.ReadAll(f)
+	if err != nil {
+		return false
+	}
+	data = append(data, rest...)
+	sum := sha256.Sum256(data)
+	return bytes.Equal(sum[:], e.outputID) && data[len(data)-1] == '\n'
+}
+
 // markUsed restamps path to now when its mtime is at least restampInterval
 // stale, like cmd/go's markUsed with a shorter interval. It returns the last
 // use the trim now sees: now, or the old mtime when the restamp failed (the

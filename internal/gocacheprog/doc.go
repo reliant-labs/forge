@@ -11,7 +11,8 @@
 // the merge-queue gate container — is untrusted. It runs with
 // GOCACHEPROG="forge cache prog" and GOCACHE set to its own OVERLAY cache:
 //
-//   - get looks in the trusted tier first, then in the overlay;
+//   - get looks in the trusted tier first, then in the overlay (but for a
+//     test's input list: "The one entry the overlay can win");
 //   - put writes only to the overlay. When the trusted tier already holds the
 //     output bytes, only the overlay's index entry is written.
 //
@@ -29,6 +30,22 @@
 // an agent's half-finished tree, must never be able to do that to the entries
 // main's builds read. So untrusted contexts only read the trusted tier, and
 // what they produce stays in a cache only they read.
+//
+// # The one entry the overlay can win
+//
+// Most entries are determined by their key, so two tiers that hold one key hold
+// the same thing, and where they differ the trusted one is the safe one. A test's
+// input list is not: for each test binary cmd/go stores the files and environment
+// variables its last run read, replaces that at every run, and looks up at the next
+// whether those are unchanged. Were the trusted list always the answer, a test
+// that read other files than the trusted build's run (a temporary directory, say)
+// would look for the wrong ones, and never replay a cached result.
+//
+// So the overlay's entry wins when it is newer, the outputs differ and both are
+// such lists (their first line says so). A list is no code: it names what to
+// compare, and the result it leads to is still looked up by those files' state.
+// Nothing else the overlay holds, no compiled object above all, ever replaces a
+// trusted entry.
 //
 // # Why trusted hits are returned in place
 //

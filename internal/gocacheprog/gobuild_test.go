@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/reliant-labs/forge/internal/goexec"
 )
@@ -46,21 +47,6 @@ func TestRealGoBuildReadsTrustedTier(t *testing.T) {
 	seedTree := writeModule(t, filepath.Join(tmp, "seed-checkout"))
 	userTree := writeModule(t, filepath.Join(tmp, "agent-worktree"))
 
-	// GOENV=off: a machine whose go env file sets GOCACHEPROG (every shared build
-	// host's does) would seed the trusted dir through that helper, not plain go.
-	base := []string{"GOENV=off", "GOFLAGS=-trimpath", "GOTOOLCHAIN=local", "GOWORK=off"}
-	clean := func() []string {
-		var env []string
-		for _, kv := range os.Environ() {
-			k, _, _ := strings.Cut(kv, "=")
-			switch k {
-			case "GOENV", "GOCACHE", "GOCACHEPROG", "GOFLAGS", "GOTOOLCHAIN", "GOWORK", TrustedEnv, StatsEnv, serveEnv:
-				continue
-			}
-			env = append(env, kv)
-		}
-		return append(env, base...)
-	}
 	run := func(dir string, env []string) {
 		t.Helper()
 		cmd := exec.Command(gobin, "list", "-e", "-export", "-deps", "-test", "./...")
@@ -71,10 +57,10 @@ func TestRealGoBuildReadsTrustedTier(t *testing.T) {
 		}
 	}
 
-	run(seedTree, append(clean(), "GOCACHE="+trusted))
+	run(seedTree, append(cleanGoEnv(), "GOCACHE="+trusted))
 	before := listing(t, trusted)
 
-	run(userTree, append(clean(),
+	run(userTree, append(cleanGoEnv(),
 		"GOCACHE="+overlay,
 		"GOCACHEPROG="+os.Args[0],
 		serveEnv+"=1",
@@ -126,6 +112,99 @@ func TestRealGoBuildReadsTrustedTier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// cleanGoEnv is the environment without the caller's go settings. GOENV=off: a
+// machine whose go env file sets GOCACHEPROG (every shared build host's does) would
+// seed the trusted dir through that helper, not plain go.
+func cleanGoEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		switch k {
+		case "GOENV", "GOCACHE", "GOCACHEPROG", "GOFLAGS", "GOTOOLCHAIN", "GOWORK", TrustedEnv, StatsEnv, serveEnv:
+			continue
+		}
+		env = append(env, kv)
+	}
+	return goexec.WithTrimpath(append(env, "GOENV=off", "GOFLAGS=-trimpath", "GOTOOLCHAIN=local", "GOWORK=off"))
+}
+
+// TestRealGoTestReplaysOverATrustedInputList: main's plain `go test` has left its
+// run's input list in the trusted tier. The same test in another checkout, which
+// reads that checkout's file, still replays when nothing changed, and runs again
+// when its file did.
+func TestRealGoTestReplaysOverATrustedInputList(t *testing.T) {
+	if testing.Short() {
+		t.Skip("compiles and runs a module's test with the real go command; runs in task test")
+	}
+	gobin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skipf("go command unavailable: %v", err)
+	}
+	tmp := t.TempDir()
+	trusted := filepath.Join(tmp, "trusted")
+	old := time.Now().Add(-time.Hour) // go caches no result that read a file under two seconds old
+	input := func(tree, content string) {
+		t.Helper()
+		p := filepath.Join(tree, "greet", "input.txt")
+		rewrite(t, p, []byte(content))
+		old = old.Add(time.Minute)
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkout := func(name string) string {
+		tree := writeModule(t, filepath.Join(tmp, name))
+		rewrite(t, filepath.Join(tree, "greet", "input_test.go"), []byte(`package greet
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestInput(t *testing.T) {
+	p, err := filepath.Abs("input.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(p); err != nil {
+		t.Fatal(err)
+	}
+}
+`))
+		input(tree, "one")
+		return tree
+	}
+	run := func(tree string, env []string, wantCached bool) {
+		t.Helper()
+		cmd := exec.Command(gobin, "test", "./greet")
+		cmd.Dir = tree
+		cmd.Env = goexec.WithTrimpath(env) // GOFLAGS is -trimpath already: unchanged
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("go test in %s: %v\n%s", tree, err, out)
+		}
+		if cached := strings.Contains(string(out), "(cached)"); cached != wantCached {
+			t.Fatalf("go test in %s: cached = %v, want %v\n%s", tree, cached, wantCached, out)
+		}
+	}
+
+	run(checkout("main"), append(cleanGoEnv(), "GOCACHE="+trusted), false)
+
+	tree := checkout("agent-worktree")
+	env := append(cleanGoEnv(),
+		"GOCACHE="+filepath.Join(tmp, "overlay"),
+		"GOCACHEPROG="+os.Args[0],
+		serveEnv+"=1",
+		TrustedEnv+"="+trusted,
+	)
+	run(tree, env, false)
+	run(tree, env, true)
+	input(tree, "two, longer")
+	run(tree, env, false)
+	run(tree, env, true)
 }
 
 func writeModule(t *testing.T, dir string) string {

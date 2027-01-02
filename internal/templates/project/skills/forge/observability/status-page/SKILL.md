@@ -180,9 +180,10 @@ forge obs statuspage maintenance cancel prod sm_123             # only before it
   (list). `public` says whether the page shows a window, `drafts_pending`
   counts the updates not yet published, and an update's `status` is the
   step it announces.
-- Exit 1: a wrong flag, an unknown window or component, a published or started
-  window, or an env with no `forge.StatusPage`. Exit 2: forge could not look,
-  including a control plane that does not serve maintenance windows yet.
+- Exit 1: a wrong flag, an unknown window or component, a started window (for
+  cancel), a credential that may not change a published one, or an env with no
+  `forge.StatusPage`. Exit 2: forge could not look, including a control plane
+  that does not serve maintenance windows yet.
 
 ## Publishing and hiding
 

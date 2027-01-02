@@ -163,11 +163,11 @@ cancel previews first. A started window is ended, never cancelled: update
 Every write names the window's revision it read; when the window changed in
 between, it is read again and the write retried once.
 
-Exit codes: 1 the request is wrong (a flag, an unknown window or component, a
-published or started window, an env that declares no forge.StatusPage, a
-second revision conflict); 2 forge could not look (no credential, an
-unreachable control plane, or one that does not serve maintenance windows
-yet).`,
+Exit codes: 1 the request is wrong or refused (a flag, an unknown window or
+component, a started window (for cancel), a credential that may not change a
+published one, an env that declares no forge.StatusPage, a second revision
+conflict); 2 forge could not look (no credential, an unreachable control plane,
+or one that does not serve maintenance windows yet).`,
 	}
 	cmd.AddCommand(newObsStatusMaintenanceScheduleCmd(), newObsStatusMaintenanceUpdateCmd(),
 		newObsStatusMaintenanceCancelCmd(), newObsStatusMaintenanceListCmd(),

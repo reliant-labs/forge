@@ -113,6 +113,36 @@ func TestDataJudgeLooksInsideRebuildableDirectories(t *testing.T) {
 	}
 }
 
+// An empty directory holds nothing to lose: .forge/tools and
+// .forge/client-symbols/<env>/<app> are left behind empty. A never-listed one
+// still holds, and so does a file beside an empty directory. reliant's
+// internal/worktreereclaim has the same cases.
+func TestDataJudgeEmptyDirectoryIsNotData(t *testing.T) {
+	for _, c := range []struct {
+		name, ignored, dir, file, held string
+	}{
+		{"empty", ".forge/", ".forge/tools", "", ""},
+		{"empty below others", ".forge/", ".forge/client-symbols/dev/shop", "", ""},
+		{"a file beside it", ".forge/", ".forge/client-symbols/dev/shop", ".forge/client-symbols/dev/app.map", ".forge/client-symbols/dev/app.map"},
+		{"never-listed", "secrets/", "secrets", "", "secrets/"},
+		{"never-listed below others", ".forge/", ".forge/hostinfra/idp", "", ".forge/hostinfra/idp/"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(c.dir)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if c.file != "" {
+				writeIn(t, dir, c.file)
+			}
+			_, data, unchecked := (Runner{}).classifyStatus(dir, "", "!! "+c.ignored+"\x00")
+			if got := strings.Join(data, ","); unchecked != "" || got != c.held {
+				t.Errorf("got %q, %q, want %q", got, unchecked, c.held)
+			}
+		})
+	}
+}
+
 func TestDataJudgeToolOnlyDirectoryInsideAnotherIsNotRead(t *testing.T) {
 	dir := t.TempDir()
 	writeIn(t, dir, "tmp/app/node_modules/pkg/data/x.json")

@@ -141,11 +141,12 @@ func (s *server) handle(req *request, body []byte) *response {
 	}
 }
 
-// get looks the action up in the trusted tier, then in the overlay.
+// get looks the action up in the trusted tier, then in the overlay, except for a
+// test's input list the overlay holds a newer one of (newerTestInputs).
 func (s *server) get(actionID []byte) *response {
 	s.stats.Gets.Add(1)
 	if s.cfg.Trusted != "" {
-		if e, ok := readIndex(s.cfg.Trusted, actionID); ok {
+		if e, ok := readIndex(s.cfg.Trusted, actionID); ok && !s.newerTestInputs(actionID, e) {
 			path := fileName(s.cfg.Trusted, e.outputID, "d")
 			if info, ok := outputOK(path, e.size); ok {
 				// Returned in place unless the trim may remove it under
@@ -180,6 +181,24 @@ func (s *server) get(actionID []byte) *response {
 	}
 	s.stats.Misses.Add(1)
 	return &response{Miss: true}
+}
+
+// newerTestInputs reports whether the overlay's entry for actionID is to answer
+// instead of the trusted one: it is newer, its output differs, and both outputs are
+// a test's input list. That is the one entry cmd/go replaces at every run, with what
+// this run of the test read, and looks up at the next; with the trusted tier's old
+// list a test that read other files would never replay. Every other kind of entry
+// stays the trusted tier's, whatever the overlay holds. The outputs are read only
+// once the index entries say they differ.
+func (s *server) newerTestInputs(actionID []byte, trusted indexEntry) bool {
+	own, ok := readIndex(s.cfg.Overlay, actionID)
+	if !ok || bytes.Equal(own.outputID, trusted.outputID) || !own.time.After(trusted.time) {
+		return false
+	}
+	return isTestInputs(fileName(s.cfg.Trusted, trusted.outputID, "d"), trusted) &&
+		// The overlay may index trusted bytes (a deduplicated put).
+		(isTestInputs(fileName(s.cfg.Overlay, own.outputID, "d"), own) ||
+			isTestInputs(fileName(s.cfg.Trusted, own.outputID, "d"), own))
 }
 
 // readable is the path cmd/go may read trusted output e from for as long as its

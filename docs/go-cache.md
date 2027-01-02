@@ -18,6 +18,14 @@ is returned in place: nothing is copied and nothing is written to the trusted
 tier. Every write goes to the overlay; when the trusted tier already holds the
 same output bytes, only the overlay's index entry is written.
 
+One kind of entry is different: a test's input list. For each test binary `go`
+stores which files and environment variables its last run read, replaces that list
+at every run, and replays the cached result while they are unchanged. So when both
+tiers hold such a list for one key and the overlay's is newer, the overlay's
+answers; with the trusted one, a test that read other files than the trusted
+build's run would run again every time. Everything else, compiled objects above
+all, is the trusted tier's whenever it has it, however new the overlay's is.
+
 Why: a cache entry is keyed by the hash of a build action's inputs, and `go`
 trusts whatever bytes are stored under that key. Anyone who can write a shared
 cache can plant an object under a key main's build will look up. So pull

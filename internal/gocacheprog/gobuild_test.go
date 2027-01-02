@@ -127,7 +127,7 @@ func cleanGoEnv() []string {
 		}
 		env = append(env, kv)
 	}
-	return append(env, "GOENV=off", "GOFLAGS=-trimpath", "GOTOOLCHAIN=local", "GOWORK=off")
+	return goexec.WithTrimpath(append(env, "GOENV=off", "GOFLAGS=-trimpath", "GOTOOLCHAIN=local", "GOWORK=off"))
 }
 
 // TestRealGoTestReplaysOverATrustedInputList: main's plain `go test` has left its

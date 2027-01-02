@@ -86,7 +86,8 @@ const (
 
 	// exitPlanUnconfirmed: the deploy plan was computed and printed, and
 	// nobody approved it — no TTY to prompt on and no --yes. NOTHING was
-	// promoted. Deploy only (O-13, §13 F-18).
+	// promoted. Deploy (O-13, §13 F-18), and the same outcome of a status
+	// page change: its preview, without --confirm-env.
 	//
 	// It is not exitRefused (4), which means a write was attempted and
 	// declined by the server. Here forge declined to attempt one, which a

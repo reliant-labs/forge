@@ -1,6 +1,6 @@
 ---
 name: observability/status-page
-description: A status page for an app's own users, built on its uptime checks. `forge.StatusPage` in the env's KCL (title, logo, links, accent colour, light/dark/auto theme, and components that each name uptime checks), what render refuses, the `status_page` release-shape field, the forge.status/v1 document and the `forge/pkg/statuspage` renderer (index.html, feed.atom, status.json), and what a public page never shows.
+description: A status page for an app's own users, built on its uptime checks, and drafting, publishing and hiding its incidents and maintenance with `forge obs statuspage`. `forge.StatusPage` in the env's KCL (title, logo, links, accent colour, light/dark/auto theme, and components that each name uptime checks), what render refuses, the `status_page` release-shape field, the forge.status/v1 document and the `forge/pkg/statuspage` renderer (index.html, feed.atom, status.json), and what a public page never shows.
 ---
 
 # Status page
@@ -20,7 +20,9 @@ document and renderer. From v1.37.0, `forge obs statuspage incident open|update|
 drafts an env's status incidents on a control plane that serves them (see
 "Drafting incidents" below), and from v1.47.0 `forge obs statuspage maintenance
 schedule|update|cancel|list` drafts its maintenance windows ("Drafting
-maintenance windows"). **Not built:** hosting a public page for a customer's
+maintenance windows"). `incident publish|hide` and `maintenance publish|hide`
+are newer ("Publishing and hiding"; an older forge has no such command).
+**Not built:** hosting a public page for a customer's
 own app, and serving it from a hostname. The
 "going public" paragraph below describes the design; do not promise it to a
 user. Reliant's own page (status.reliantlabs.io) uses the same
@@ -89,15 +91,13 @@ sorted, components in your order). `forge env render <env>` shows it.
 Whether the page is public. Going public is a separate, audited act by a
 person in the control plane, like binding a domain, so rolling back a release
 can neither publish nor unpublish a page. Incidents, maintenance windows and their updates are live
-control-plane state too, written by people (agents may draft).
+control-plane state too, written by people and agents.
 
 ## Drafting incidents
 
 An incident is the written notice about a problem, and an agent or a person
-drafts it from the CLI. **Forge only drafts**: nothing is public until a person
-publishes the draft in the Reliant console (Observability › Uptime & Status
-page). The control plane refuses to publish for any CLI login or token, an
-agent's included.
+drafts it from the CLI. These verbs write **drafts**: nothing is public until
+one is published ("Publishing and hiding").
 
 ```bash
 forge obs statuspage incident open prod --title "Deploys are queued" --impact major \
@@ -120,7 +120,7 @@ forge obs statuspage incident resolve prod si_123  # drafts the resolving update
   the incident, the drafted `update_id`, and `publish.where`/`publish.url`) or
   `forge.obs.statuspage.incidents/v1` (list). An incident's `status` is
   `draft` while nothing of it is published; `drafts_pending` counts the updates
-  waiting for a person.
+  not yet published.
 - Exit 1: a wrong flag, an unknown incident or component, or an env whose
   release declares no `forge.StatusPage` (no page, so no incidents). Exit 2:
   forge could not look, including a control plane that does not serve status
@@ -130,13 +130,12 @@ forge obs statuspage incident resolve prod si_123  # drafts the resolving update
 
 A maintenance window is planned downtime of some components, from a start to
 an end. Forge drafts it the way it drafts an incident: `schedule` writes the
-window with a draft first update, and nothing is public until a person
-publishes that update in the console (Observability › Uptime & Status page),
-which publishes the window.
+window with a draft first update, and nothing is public until that update is
+published, which publishes the window.
 
-The console's Uptime & Status page lists a window with its updates and
-publishes, edits, ends and cancels it; until a person publishes it there, a
-scheduled window stays a draft the page never shows (`list`'s PUBLIC column).
+Until then a scheduled window stays a draft the page never shows (`list`'s
+PUBLIC column). The console's Uptime & Status page (Observability) lists a
+window with its updates and publishes, edits, ends and cancels it too.
 `--json` gives the page as `publish.where` and, for a known project,
 `publish.url`.
 
@@ -147,7 +146,7 @@ forge obs statuspage maintenance schedule prod --title "Database upgrade" --comp
 forge obs statuspage maintenance list prod          # current ones, drafts included; --all adds past and cancelled
 forge obs statuspage maintenance update prod sm_123 --body "Halfway there." --status in_progress
 forge obs statuspage maintenance update prod sm_123 --end now   # end it early (a draft window)
-forge obs statuspage maintenance cancel prod sm_123             # only before it starts
+forge obs statuspage maintenance cancel prod sm_123             # only before it starts; previews a published one
 ```
 
 - A window's status is read from the clock: `scheduled` before `--start`,
@@ -156,29 +155,73 @@ forge obs statuspage maintenance cancel prod sm_123             # only before it
   `--start`/`--end` take RFC 3339 or `now`; `--duration` sets the end from the
   start.
 - `--silence-alerts` silences the covered components' uptime alerts for the
-  window, from when a person publishes it.
+  window, from when it is published.
 - `update` changes a window's `--title`, `--start` (before it starts),
   `--end`/`--duration`, `--component` (replacing them) or
   `--silence-alerts=true|false`, and with `--body` drafts its next update
   (`--status` scheduled, in_progress or completed; default the window's
-  status). **Once a person has published a window, only a person changes or
-  cancels it, in the console**: forge is refused (`console_session_required`)
-  and exits 1 saying so. Its next update is still drafted from the CLI.
-- `cancel` works only before the window starts; a started window is ended
-  with `update <env> <id> --end now` (the refusal names that command).
-- Every write reads the window's revision and sends it; when the window
+  status).
+- **On a published window, `update` changes the public page at once, with no
+  preview and no confirmation** (`--title`, `--start`, `--end`,
+  `--component`; only the `--body` update is a draft). It takes what
+  publishing does: a `status:publish` token ("Publishing and hiding"). With a
+  forge login or CI token it is refused, and the window is unchanged.
+- `cancel` works only before the window starts. A draft window is cancelled at
+  once; a published one is public, so `cancel` previews until `--confirm-env`
+  and `--revision`, and takes the same token. A started window is ended with
+  `update <env> <id> --end now` (the refusal names that command).
+- A draft write reads the window's revision and sends it; when the window
   changed in between, it reads it again and retries once.
-- Scheduling, changing and cancelling need `status:write`; `list` needs
-  `obs:read`.
+- Scheduling, and changing or cancelling a draft, need `status:write`; `list`
+  needs `obs:read`.
 - `--json` prints `forge.obs.statuspage.maintenance/v1` (schedule, update,
   cancel: the window, `changed`, the drafted `update_id`, and
   `publish.where`/`publish.url`) or `forge.obs.statuspage.maintenances/v1`
   (list). `public` says whether the page shows a window, `drafts_pending`
-  counts the updates waiting for a person, and an update's `status` is the
+  counts the updates not yet published, and an update's `status` is the
   step it announces.
-- Exit 1: a wrong flag, an unknown window or component, a published or started
-  window, or an env with no `forge.StatusPage`. Exit 2: forge could not look,
-  including a control plane that does not serve maintenance windows yet.
+- Exit 1: a wrong flag, an unknown window or component, a started window (for
+  cancel), a credential that may not change a published one, or an env with no
+  `forge.StatusPage`. Exit 2: forge could not look, including a control plane
+  that does not serve maintenance windows yet.
+
+## Publishing and hiding
+
+```bash
+forge obs statuspage incident publish prod si_123       # preview: nothing changes
+forge obs statuspage incident publish prod si_123 --update su_9 --confirm-env prod --revision 3
+forge obs statuspage incident hide prod si_123 --reason "It named a customer."
+forge obs statuspage maintenance publish prod sm_123    # hide and cancel work the same way
+```
+
+**Without `--confirm-env` nothing changes.** The command prints what becomes
+public or disappears: env, page title and address, whether the page is public,
+components, times, alert silencing, step and the whole text, then the command
+that does exactly that. Read the text before confirming: it speaks for the
+company, and a published update is never edited, only hidden.
+
+- `--confirm-env` names the env again; `--revision` is the one the preview
+  showed. Forge refuses when the incident or window changed since, and never
+  takes a newer revision by itself.
+- `--update` picks the draft to publish, or the published update to hide, when
+  there are several. `hide` needs `--reason` (one line, kept in the ledger,
+  never shown). Hiding the only update showing takes the incident or window
+  off the page.
+- Forge publishes the draft as written. To change the words, draft again.
+- Text with control, invisible or direction-changing characters is shown
+  escaped (`<U+202E>`) and refused.
+- **Who may:** a person in the console, or an access token with
+  `status:publish` that a person creates in the web app, which is how an agent
+  publishes. Give it `deploy:read` too (forge uses it to find the env) and put
+  it in the env's `token_env` (default `FORGE_CONTROL_PLANE_TOKEN`). A forge
+  login and an org automation token are refused, and the draft is unchanged.
+  Do not create or borrow such a token yourself: ask the person.
+- Making the whole page public or private, and overriding a component's state,
+  are not forge commands.
+- `--json` uses the incident or maintenance document, with `state` (`preview`,
+  `published`, `hidden`, `cancelled`) and `change` (everything the preview
+  prints, and `confirm`, the command). A preview is `ok: false`, exit 5.
+- Exit 0 done; 1 wrong or refused; 2 could not look; 5 a preview.
 
 ## States
 

@@ -1,8 +1,8 @@
 # Plan: production mobile apps with forge (Expo / React Native)
 
-Status: DRAFT roadmap. First written 2026-12-17; updated 2026-12-23 after
-forge v1.51.0 and the control-plane v1.75.0-rc.1 rollout. Paths are relative to
-the forge repo root; line numbers are from the first draft and may have moved.
+Status: active roadmap. The next milestone is an Apple-first release pilot,
+not more telemetry features. The pilot is not yet run. Store evidence below
+means a build installed from a real store track on a physical device.
 
 Tags: **[v]** checked in the tree; **[u]** unverified, the slice must confirm it
 before building on it.
@@ -24,13 +24,15 @@ requirements.
 | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | Errors, crashes and sessions; per-stage config; store releases; retiring old versions; deleting an account forge created | Push notifications; over-the-air updates; photo and file upload; resuming a live stream | Chat screens, message rendering, Live Activities, one product's workflows |
 
-**What proves it.** Each phase passes on three different apps, none of them
-Reliant's:
+**What proves it.** Use three different apps, none of them Reliant's. Each
+proves a different claim; not every phase needs all three:
 
-1. a fresh scaffold with sign-in and a few entities;
-2. an app with no sign-in and no forge login broker;
-3. an existing Expo app adopted into forge with its own auth provider and its own
-   native config.
+1. A useful, fresh no-auth app proves the store release path without depending on
+   the login broker or hosted app links.
+2. A fresh Forge-auth app proves sign-in and account deletion before Forge-auth
+   production readiness is claimed.
+3. An existing Expo app proves teams can adopt release records and telemetry
+   without changing their shipped IDs, auth, native config, or release tools.
 
 ## Decisions (owner)
 
@@ -40,6 +42,9 @@ Reliant's:
 4. **Staging and production follow standard mobile practice** (2026-12-22): see
    "Stages and releases".
 5. **forge mobile is for everyone** (2026-12-22): see "Goal".
+6. **Apple App Store first.** Prove TestFlight → App Store on iOS before
+   making Google Play part of the pilot. Android remains a supported-platform
+   goal, not a requirement for the first milestone.
 
 ## Stages and releases
 
@@ -56,13 +61,19 @@ Reliant's:
 - **A staging build is never promoted to production.** Its ID and API address are
   compiled in, so it is a different app. This differs from forge web releases,
   where one build moves through every env.
-- **The production build that testers approve is the one users get.** `prod` first
-  uploads it to TestFlight or Play's internal track. Releasing it to the store is
-  a second, recorded step on the same build, with no rebuild.
-- **Staged rollout by default:** Apple's phased release and a Play rollout
-  percentage, watched with `forge obs check --client`.
-- **No rollback.** A phone cannot be moved back to an older build. Recovery is to
-  pause the rollout and ship a fix with a higher build number.
+- **Release the store build that testers approved.** `prod` first uploads a
+  store-eligible build to TestFlight or Play's internal track. Public release is
+  a second, recorded step selecting that build, with no rebuild or re-upload.
+  The digest identifies the uploaded artifact; the store build ID identifies
+  what the store distributed. The store may repackage the artifact for devices.
+- **First publication is a manual release after review.** Apple's
+  [phased release](https://developer.apple.com/help/app-store-connect/update-your-app/release-a-version-update-in-phases/)
+  and [Play's staged rollout](https://support.google.com/googleplay/android-developer/answer/6346149?hl=en)
+  apply to updates, not first publication. Use them by default on eligible
+  updates and watch the build with `forge obs check --client`.
+- **No installed-device rollback.** Pause or halt eligible updates and ship a
+  higher-numbered fix. Apple's pause limits automatic updates, not manual
+  downloads. Keep the API compatible with versions already on phones.
 - **Build numbers only go up,** per app ID and platform, and one number names
   exactly one build.
 - **"Uploaded", "in review", "available" and "proven good" are different states.**
@@ -94,22 +105,36 @@ records v1.75.0-rc.1 on prod, containing both control-plane changes. That is
 release evidence, not proof that a hosted mobile app signs in. `associated_site`
 is the explicit opt-in to forge-managed association file publication; declaring
 `universal_link` and signing identities alone leaves publication to the app owner.
-The control-plane capability remains off until the operator attests that the
-StaticSite CRD, workspace-controller and workspace-proxy all support it. Enable
-`STATIC_SITE_WELL_KNOWN_READY` only after that verification, then test real
-hosted association-file fetches, protected paths and sign-in on both platforms.
+Hosted app-link enablement remains deferred and is not part of the Apple
+pilot. Before any later enablement, have the operator verify that the StaticSite
+CRD, workspace-controller and workspace-proxy all support it. Only then enable
+`STATIC_SITE_WELL_KNOWN_READY` and verify hosted association-file fetches,
+protected paths and sign-in on both platforms.
 
 Left over: a custom `redirect_path` has no screen of its own, so a stray link to it
 shows "not found". Size **S**, on its own PR.
 
 ## Order of work
 
-1. **Telemetry.** Without it, no release can be judged.
-2. **Stages, shipping and store requirements.** The first point where someone can
-   run a real production app on forge.
-3. **Opt-in capabilities:** push, over-the-air updates, uploads, live streams.
-4. **Native components, generated screens, mock data.** These speed up building an
-   app; nobody is blocked from shipping without them.
+1. **Apple readiness.** The initial Forge pilot uses the **Reliant Labs** App
+   Store Connect team. Name the pilot app and release owner. Confirm store
+   records for staging and production, signing, App Store Connect access, an
+   Apple-supported build setup (macOS/Xcode or EAS), a physical iPhone, and a
+   person authorized to submit, release and pause an update. Start the privacy,
+   listing and review checklist before building.
+2. **Apple pilot.** Install a signed staging build beside the dev build through
+   TestFlight. Test the separate production app in TestFlight using an
+   App Store-eligible build (not **TestFlight Internal Only**), then submit that
+   build for review. Manually release it after approval, without rebuilding.
+   Use a no-auth app. Do not enable hosted app-link publication.
+3. **Recovery and portability.** Rehearse a phased update and a forward fix on
+   Apple; then apply the same release identity checks to Google Play. A
+   timeboxed Expo adoption pilot can run alongside this work using existing
+   telemetry and version-only release records; it does not prove store promotion.
+4. **Expand when needed.** Finish Forge-auth store readiness separately. Keep
+   T2 tracing, push, OTA, native UI, CRUD generation and mocks off the first
+   release's critical path. Run the fatal/relaunch telemetry check alongside
+   the store pilot and state exactly what signals the release verdict covers.
 
 Architectural stance:
 
@@ -123,7 +148,7 @@ Architectural stance:
 
 ---
 
-## Phase 1 — Telemetry: crashes, errors, sessions, traces
+## Telemetry — shipped baseline and remaining evidence
 
 **What web gets today [v].**
 
@@ -147,61 +172,38 @@ Architectural stance:
 - `obs check --client <app> --build N`, which judges crash-free sessions and
   users by adoption cohort (`internal/cli/obs_check_client.go`).
 - A hand-written recipe skill, `observability/instrument/react-native`.
-- **The scaffold sends nothing.** The only related item is the
-  `@opentelemetry/api` dependency (`react-native/package.json.tmpl:26`). The
-  `obs check --client` gate therefore has no data for a forge-scaffolded app.
+- The native runtime (#3922) and opt-in Expo scaffold wiring (#3991) shipped.
+  [Local smoke evidence](https://github.com/reliant-labs/forge/pull/3991#issuecomment-8052587962)
+  covers launch sessions and nonfatal JavaScript errors on both platforms. It
+  does not cover fatal delivery, signed builds or hosted ingestion.
 - Rule: "the token never ships in an app"
   (`skills/forge/observability/instrument/SKILL.md:115-118`). Only the
   publishable key may be embedded.
 
-**Design.**
+**Shipped contract.** The DOM-free
+`@reliantlabs/forge-web-runtime/native-telemetry` entry sends batched
+OTLP/HTTP-JSON logs over `expo/fetch`. The owned `src/lib/telemetry.ts` starts one
+session per launch, stamps `service.version` (`<version>+<build>`) and
+`app.build` from `expo-application`, and captures ERROR or FATAL through
+`ErrorUtils`. The fatal flush is best-effort in memory; it does not guarantee
+delivery after process death. The scaffold propagates W3C trace headers but
+does not create client spans. The adapter is off until configured and does not
+send exception messages or stacks by default.
 
-- **Logic in a versioned package.** Add a new entry,
-  `@reliantlabs/forge-web-runtime/native-telemetry`. It is DOM-free, like
-  `/interceptors`, so Metro never pulls browser code. It implements the skill's
-  recipe as a library:
+- **Dev:** the opt-in Metro relay uses `/__forge/otel/v1/logs` and the local
+  collector. No ingest secret ships to the app.
+- **Signed builds:** `EXPO_PUBLIC_FORGE_OTEL_LOGS_URL` is the complete logs URL
+  from `forge obs client-key` (publishable key) or the user's relay.
+  `EXPO_PUBLIC_FORGE_CLIENT_APP_NAME` selects the declared app and
+  `EXPO_PUBLIC_ENVIRONMENT` labels the stage. C1 owns build-time wiring.
 
-  - an OTLP/HTTP-JSON log and trace exporter over `expo/fetch`, batched, with a
-    flush on `AppState` background;
-  - `ErrorUtils.setGlobalHandler` for ERROR or FATAL, plus unhandled
-    rejections;
-  - one `session.start` per launch with `session.id`, which is what
-    crash-free sessions counts;
-  - resource attributes `service.version` = `<version>+<build>` and
-    `app.build`, read from `expo-application`;
-  - an optional `identify(user)`.
-
-  Fixes then reach users as a dependency bump, not a codemod.
-
-- **Thin owned wiring.** Add a scaffold-once `src/lib/telemetry.ts`, called
-  first in `app/_layout.tsx`. It is skipped in Jest and enabled unless the
-  endpoint is empty.
-- **Trace context.** Already sent: the scaffold's interceptors attach a W3C
-  `traceparent` to every RPC **[v]**. What is missing is the app's own span, so a
-  trace starts at the API today.
-- **Endpoint and key per env.**
-  - Dev: Metro's `enhanceMiddleware` (already used for `/__forge/log`) gains an
-    `/_otel` relay to the local collector (`OTEL_EXPORTER_OTLP_ENDPOINT`,
-    default 127.0.0.1:4318), mirroring `forgeOtelProxy()`. The device sends to
-    its Metro origin and nothing secret is involved.
-  - Hosted: the build env carries `EXPO_PUBLIC_FORGE_OTEL_ENDPOINT`, which is
-    the endpoint+key URL `forge obs client-key` prints (Phase 2 C1 wires it
-    from KCL).
-  - Off Reliant Cloud: the user's relay URL.
-- **Guard.** A Go test asserts that the RN template and the runtime entry never
-  read `OTEL_EXPORTER_OTLP_HEADERS` or any ingest-token variable, and that
-  nothing named `*TOKEN*` is `EXPO_PUBLIC_*`.
-
-**Later slices.**
-
-- **T3: Hermes source maps.** A `BuildOutput` for the bundle's `.map` is pushed
-  like web's `<frontend>-sourcemaps:<build id>`, keyed by `app.build`, and the
-  control-plane symbolicator learns it. This is cross-repo: the CP PR ships
-  first.
-- **T4: native (non-JS) crashes.** An Expo config plugin plus a small native
-  module reports iOS MetricKit diagnostics (`ClientAppReleaseHealth` already
-  counts MetricKit exits **[v]** docstring) and Android `ApplicationExitInfo` on
-  next launch.
+**What remains.** Verify fatal delivery and cohort attribution during the
+pilot. T2 app spans are useful but deferred. T3 is now a release proof task:
+#3701 shipped Hermes symbol upload and crash grouping support. Prove that the
+exact release map resolves a signed build's stack with an explicitly enabled
+symbolicator; do not assume hosted production support is live. T4 still needs
+Expo-side collection and device proof for MetricKit (iOS) and
+`ApplicationExitInfo` (Android); Forge already knows how to count exit records.
 
 **Alternatives argued.**
 
@@ -228,38 +230,24 @@ KCL change: `Frontend.telemetry` stays refused for `rn`
 (`kcl/schema.k:6083`), because the mobile app's telemetry declaration is
 `forge.ClientApp`.
 
-**Slices.** T1 is split across the runtime publication boundary (T1a and
-T1b); dependencies below that name T1 mean both. The runtime version and
-published scaffold floor are maintained by the release train, never bumped by
-hand to refer to an unpublished dependency.
+**Remaining verification.**
 
-| ID  | Content                                                                                                                      | Size    | Depends       |
-| --- | ---------------------------------------------------------------------------------------------------------------------------- | ------- | ------------- |
-| T1a | Runtime `/native-telemetry` (errors, fatal, sessions, bounded flush); publish through the existing web-runtime release train | M       | —             |
-| T1b | Owned `telemetry.ts` + `_layout` call + Metro `/_otel` dev relay + token guard test; device proof                            | M       | T1a published |
-| T2  | the app's own span for each RPC; a `forge obs` trace shows app → API                                                         | S       | T1            |
-| T3  | Hermes source-map BuildOutput + push + CP symbolication                                                                      | M (+CP) | T1, B2        |
-| T4  | native crash plugin (MetricKit / ApplicationExitInfo)                                                                        | M       | T1            |
+| Slice | Proof                                                                                                                            | Timing                           |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| T1    | Force a fatal in a disposable device build. After relaunch, find the fatal on the original session and build, and a new session. | Alongside the pilot              |
+| T2    | One trace ID across the app span and API span.                                                                                   | After the Apple pilot            |
+| T3    | A stack symbolicated with the exact signed build's Hermes map.                                                                   | Once a signed build is available |
+| T4    | A native crash or abnormal exit observed through the platform's diagnostic path.                                                 | Before claiming native coverage  |
 
-**Verify.**
-
-- **T1:**
-  - Jest for exporter batching, flush, fatal path and session id.
-  - Device: `forge env up dev`. Throw from a button on the iOS sim and the
-    Android emulator. Confirm the ERROR appears in local ClickStack
-    (`forge obs issues dev --platform react-native`) and that a
-    `session.start` is counted. Force a fatal, relaunch, and confirm
-    `obs check dev --client <app>` counts a crashed session (INCONCLUSIVE
-    `low_adoption` is expected at n=1).
-  - Bundle check: `npx expo export --platform ios` and assert no `@hyperdx`
-    and no DOM telemetry strings in the bundle.
-- **T2:** one trace id across the app span and the API span.
-- **T3:** symbolicated stack in `obs issues` for a release build.
-- **T4:** a native `abort()` reported on next launch.
+In T1, expect `obs check --client` to be inconclusive at low adoption, not
+healthy. If the fatal record is lost, decide from the device evidence whether
+bounded persistence and replay are required. Never treat absent native crash
+reports as zero native crashes. The runtime version and scaffold dependency
+floor are maintained by the runtime release train.
 
 ---
 
-## Phase 2 — Stages, shipping and store requirements
+## Release pilot — stages, shipping and store requirements
 
 ### A1. A separate app per stage
 
@@ -278,8 +266,9 @@ same app to a phone and to the stores.
 - **Existing apps keep their ID.** Changing a shipped ID makes a new app, so nothing
   rewrites it. A guide covers adding a staging ID beside it. `app.json` keeps working.
 
-**Size and verify.** **M**. Device: dev and staging installed together, each signing in
-to its own backend.
+**Size and verify.** **M**. Install dev and staging together and check that
+builds reach their own backend. Test per-stage sign-in separately on the
+Forge-auth app.
 
 ### C1. Per-env native build config, declared once in KCL
 
@@ -313,8 +302,13 @@ to its own backend.
   - `EXPO_PUBLIC_API_URL` (API WorkloadURL);
   - `EXPO_PUBLIC_FORGE_UNIVERSAL_LINK` and the handoff redirect (from the
     ClientApp);
-  - `EXPO_PUBLIC_FORGE_OTEL_ENDPOINT` (Reliant Cloud: from the client-key
-    endpoint; else from a declared relay).
+  - `EXPO_PUBLIC_FORGE_OTEL_LOGS_URL` (Reliant Cloud: from the publishable
+    client-key endpoint; otherwise a declared relay),
+    `EXPO_PUBLIC_FORGE_CLIENT_APP_NAME`, and `EXPO_PUBLIC_ENVIRONMENT`.
+
+For the pilot, set the values explicitly on `ShellBuild.env`. Metro already
+supports native API overrides, but that does not project frontend or ClientApp
+config into a separate tool workload. Automate only the wiring the pilot needs.
 
 **Why not runtime config.**
 
@@ -336,10 +330,8 @@ to its own backend.
 **Semver.**
 
 - Additive: forge only derives keys the author left unset.
-- **[u]** Confirm whether `frontendBuildEnv` (`internal/cli/deploy.go:3232`) or
-  `forge env up` already passes `env_vars` for `type = "rn"`. If not, applying
-  declared `env_vars` to rn frontends is new behaviour on an existing field.
-  It is benign, because they were declared to be used.
+- Confirm which remaining values need projection to the store tool workload
+  after the explicit pilot. Leave author-supplied build values in control.
 
 **Size and verify.**
 
@@ -389,13 +381,15 @@ sbom_from}` (`kcl/schema.k:3895-3985`): forge hashes the `.ipa`/`.aab`,
   - The RN scaffold writes an owned `eas.json` with build profiles named after
     the project's envs, each `"distribution": "store"`.
   - Each profile sets `"env"` only for what C1 does not inject.
-  - The version of record is `<expo.version>+<ios.buildNumber |
-android.versionCode>`, read by `version_cmd = ["npx", "expo", "config",
-"--json", "--type", "public"]` through a tiny owned script. That is Expo's
-    own tool, so forge does not parse `app.json` itself.
-  - The **same string** is what `native-telemetry` stamps as
-    `service.version`. One forge test asserts the two derivations agree,
-    because `obs check --client` joins on it.
+  - Read the app ID, marketing version and build number from the **signed
+    output**, using platform tools. Expo can assign versions remotely at build
+    time; source config alone cannot prove what shipped. Compare the signed
+    identity with the declared stage and fail on a mismatch.
+  - Keep the native build number separate from the marketing version.
+    TestFlight's upload preset takes the bare `CFBundleVersion` as
+    `FORGE_ARTIFACT_VERSION` and a separate `short_version`. Telemetry combines
+    both as `service.version` and uses the build number as `app.build`.
+    Reconcile both with the installed app, not just the upload.
 - **B2 — the app as a workload.**
   - `forge scaffold frontend --kind rn` (or a flag on it **[u]** naming TBD)
     writes, per env, a `tool` workload for each platform. Its
@@ -413,9 +407,17 @@ sbom_from}]}` is bound to `forge.platforms.testflight.Upload` /
   job cannot deploy the iOS app, so the scaffold's CI example runs that step on a macOS
   runner, and Expo's cloud build stays a supported choice for teams without a Mac. The
   deploy refuses early, naming both options, when neither is available.
-- **B2 is two steps for `prod`:** upload to testers, then release that same build to
-  the store with a staged rollout. The upload presets cover the first step **[v]**. How
-  the second is recorded is B2's first design question **[u]**.
+- **B2a — build and upload to testers.** Reuse the existing TestFlight preset
+  first. Record the signed artifact digest, app ID, marketing version and build
+  number with the App Store Connect build ID once Apple processes the upload.
+  Test that a scoped release leaves other workloads alone; do not assume a
+  sealed release supports `--target`.
+- **B2b — release the tested production build.** Use App Store Connect to select
+  and submit the [same build for review](https://developer.apple.com/help/app-store-connect/manage-builds/choose-a-build-to-submit/),
+  then manually release it after approval. Record the approval and reconcile
+  availability against the store build ID without invoking the builder or
+  uploader again. The pilot can reconcile this manually; `release record`
+  alone is only a version marker, not store proof. Repeat on Google Play later.
 - Over-the-air updates are P3, in Phase 3.
 
 **Alternatives argued.**
@@ -440,32 +442,37 @@ new verb, and no change to presets or `release record`.
 
 **Slices and size.**
 
-- B1 **S**: `eas.json`, the version script and the agreement test.
-- B2 **M**: scaffold, KCL, skill updates (`adopt/mobile-app` "Rung 2", `deploy/external`).
+- B1: owned build config, signed-output identity and the agreement test.
+- B2a: targeted build and upload using existing primitives. Generalize scaffold
+  defaults and update the adoption skill after the pilot proves the seams.
+- B2b: store selection, release and evidence. Automate reconciliation later
+  only if the manual pilot shows a need.
 
-**Dependencies.** A1 → C1 → B2 (a store build needs its stage's ID and API URL). B0,
-B1 → B2.
-B2 → T3.
+**Dependencies.** Prove the minimum of A1, C1, B0 and B1 needed for B2a on
+Apple; B2a precedes B2b. T3 needs a signed build and its matched map, not a
+public release or completion of B2b.
 
 **Verify.**
 
-- KCL fixtures render the workload and preset per env.
-- `forge env deploy <env> --plan-only` shows the build and upload.
-- Machine check with real tools, macOS with Xcode:
-  - `forge env deploy staging --target <ios app>` runs `eas build --local`;
-  - the release ledger lists the `.ipa` sha256 and version;
-  - the upload is pointed at a TestFlight sandbox app, or stubbed with
-    `--plan-only` if no Apple account is available. Report which.
-- Android: the same with an `.aab` against Play's internal track.
-- Device: install the store build on a physical phone from TestFlight or Play internal
-  testing (a signed `.ipa` does not run on a simulator). Confirm the app
-  talks to the env's API, and that its telemetry carries `service.version` equal
-  to the recorded version.
+- Render the stage IDs, backend and telemetry configuration. `--plan-only`
+  checks the Forge plan, not whether the store accepts a build.
+- Install the staging and production test builds side by side on a physical
+  iPhone via TestFlight. Verify each calls its intended API and telemetry
+  lands under the matching app and build.
+- Record the `.ipa` digest, build number and App Store Connect build ID.
+  Confirm the public release selects that ID, with no second build or upload.
+  Record actual availability separately from release health; low adoption is
+  not a passing health verdict.
+- Repeat on Play with a signed `.aab`, its `versionCode`, and the store track.
+  Check the Play account's production access rules before scheduling that lane;
+  internal testing may not be sufficient.
 
 ### V1. Retiring old versions
 
-People keep an old app version for months, so a backend has to support it or ask for
-an update. Web already has this: `skew.min_client_release` refuses a caller older than
+Keep the API compatible with installed builds from the first release. Enforce
+an update floor only in a later release, after proving that affected users can
+actually obtain the replacement. People keep an old app version for months, so
+a backend has to support it or ask for an update. Web already has this: `skew.min_client_release` refuses a caller older than
 the floor (`pkg/serverkit/release.go`) **[v]**. The app's interceptors include that
 handshake, but the app is given no release to send **[v]**, and a caller that names no
 release is never refused.
@@ -486,29 +493,27 @@ both platforms.
 
 ### P1. Store requirements
 
-What a store checks before it accepts any app, so forge should not leave each team to
-discover it at review:
+- **First-release checklist.** The pilot owner supplies store records, useful
+  app functionality, production assets, privacy policy and store disclosures,
+  export-compliance answers, and review notes. Check the current SDK and
+  target requirements before building. The app's privacy manifest must cover
+  what the app and its dependencies actually do, not what the scaffold assumes.
+- **Account deletion is a Forge-auth requirement, not a no-auth pilot blocker.**
+  For apps supporting account creation, Apple requires users to be able to
+  initiate deletion in-app; [Google Play](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en)
+  also requires a public deletion-request URL. Add a scoped broker route and
+  owned screen with a hook for deleting app data. Adopted apps handle their
+  own accounts. Keep the broker work in its own PR.
+- **Other social sign-in.** Follow Apple's
+  [login services guideline](https://developer.apple.com/app-store/review/guidelines/#login-services)
+  when it applies. Do not assume every app must add Sign in with Apple.
 
-- **Account deletion.** Apple requires an app that supports account creation to let
-  people start deleting the account inside the app. The login broker has no such route
-  **[v]**, so forge cannot currently meet this for its own sign-in. Add a broker route
-  and an owned screen, with a hook for the project to delete its own data. An app with
-  its own auth provider handles this itself.
-- **App icon and splash screen.** The scaffold configures neither **[v]**. Add neutral
-  placeholders per stage, and refuse a `prod` build that still uses them.
-- **Other social sign-in.** An app offering social sign-in on iOS may also have to offer
-  Sign in with Apple. Document it, and confirm the current guideline **[u]**.
-- **Privacy declarations.** T1 collects data, so its privacy manifest entries ship with
-  it. The store forms stay the developer's.
-- **A checklist skill** for what forge cannot do: store records, export compliance,
-  review notes and a demo account.
-
-Size **M**. The broker route is security-sensitive and is its own PR.
-
-**Exit for Phase 2:** the fresh app and the adopted app each reach TestFlight and Play
-internal testing for staging and for production through `forge env deploy`, and the
-production build that testers used is the one released. This needs real Apple and Google
-test accounts.
+**Apple pilot exit:** real TestFlight installs for staging and production,
+recorded release identity, and confirmed App Store availability of the same
+approved production build. The first update is a separate recovery milestone:
+prove phased release, pause, and a higher-numbered fix. Keep Google Play,
+Forge-auth, and the adoption path as separate proofs; do not infer any of them
+from the iOS pilot.
 
 ---
 
@@ -824,19 +829,23 @@ Live Activities, widgets and chat interfaces are left to the app.
 ## Dependency graph
 
 ```
-T1 ─> T2, T4
-A1 ─> C1 ─┐
-B0 ───────┼─> B2 ─> T3 (+ control-plane), P3
-B1 ───────┘
-C1, B1 ─> V1
+Apple account/signing + pilot checklist ─┐
+A1, C1, B0, B1 (pilot minimum) ───────────┴─> B2a ─> B2b ─> update recovery
+                                              └──> T3 proof
+T1 fatal/relaunch proof runs alongside the pilot; T2 and T4 are separate.
+C1, B1 + replacement available ─> V1
 A1 ─> P2
 N1 ─> N2 ─┬─> R2 ─> R3
 R1 ───────┴─> R2 ─> R4
 R1 ─> K1 ─> K2
 ```
 
-- **To "a real production app"**: T1, then A1 → C1 → B2 with B0 and B1, plus V1 and P1.
-- **Can start together:** T1, A1, B0 and P1's broker route touch different areas.
+- **First proof:** no-auth Apple App Store release with the approved build.
+  Account deletion, an enforced update floor, and app-side tracing are not
+  prerequisites for this no-auth pilot.
+- **Can start together:** Apple account readiness, the fatal/relaunch smoke,
+  and a timeboxed adoption pilot. Do not wait for Google Play credentials to
+  start the Apple lane.
 
 ## How the work lands
 
@@ -873,14 +882,18 @@ R1 ─> K1 ─> K2
 - KCL changes are additive, and existing apps keep their ID and their `app.json`.
 - Telemetry logic is in the runtime package, so a defect is fixed by a patch release.
 - Codemods leave edited files alone, so a bad one is fixed by a corrected one.
-- A bad store release: pause the rollout, then ship a fix with a higher build number.
+- A bad store release: pause or halt distribution where the store allows it,
+  then ship a fix with a higher build number. This does not downgrade phones.
+  Rehearse store recovery separately from backend rollback.
 
 ## Open questions
 
-1. **Accounts:** which Apple and Google test accounts can Phase 2 use? Its exit cannot be
-   proven without them.
+1. **Apple pilot ownership:** which app records on the Reliant Labs team will
+   the pilot use, who can manage signing and release, and which iPhone and build
+   runner are available? Google Play access is a follow-up, not an Apple blocker.
 2. **Feature flags in an installed app:** is a small runtime config document wanted, or is
    an over-the-air update enough?
 3. **Registries:** move web to static index files too (recommended), or only native?
-4. **Control-plane work** for source maps and native crashes (T3, T4): who owns it, and
-   when?
+4. **Crash evidence:** where can the pilot verify signed-build Hermes
+   symbolication without enabling it in hosted production? What native crash
+   evidence is required before a release operator relies on the health verdict?

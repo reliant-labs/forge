@@ -272,6 +272,7 @@ func (s *Scheduler) tickOwner(ctx context.Context, owner string, st *ownerState)
 	}
 	s.reportOverflow(ctx, log, owner, st, over)
 	now := time.Now()
+	s.endDropped(ctx, st, over, now)
 	for _, r := range kept {
 		live[r.RuleKey] = true
 		if r.Owner != owner {
@@ -382,7 +383,9 @@ func (s *Scheduler) reportOverflow(ctx context.Context, log *slog.Logger, owner 
 		// post, like any firing alert: it resolves itself once the env is back
 		// under its cap, with no state to clean up.
 		if s.d.Notifier != nil && now.Sub(oc.postedAt) >= s.d.Eval.limits.MinInterval {
-			if err := s.d.Notifier.Notify(ctx, []Alert{overCapAlert(owner, o, names, now, s.d.Eval.limits.MinInterval)}); err != nil {
+			err := s.d.Notifier.Notify(ctx, []Alert{overCapAlert(owner, o, names, now, s.d.Eval.limits.MinInterval)})
+			var partial *PartialDeliveryError
+			if err != nil && !errors.As(err, &partial) {
 				log.WarnContext(ctx, "alerting: posting AlertRulesOverCap failed; retrying next tick", "env", o.Env, "error", err)
 			} else {
 				oc.postedAt = now
@@ -395,6 +398,35 @@ func (s *Scheduler) reportOverflow(ctx context.Context, log *slog.Logger, owner 
 			delete(st.overCap, env)
 		}
 	}
+}
+
+// droppedRule is what a rule past its env's cap remembers between ticks.
+type droppedRule struct {
+	since time.Time
+	ended bool // its alerts are ended at every replica, or have lapsed there
+}
+
+// endDropped ends what a rule past the cap had firing once it would have lapsed
+// without EvaluatorDeps.FiringHold, three intervals after the cap took it. No
+// evaluation posts such an alert or its end, so the hold would keep it.
+func (s *Scheduler) endDropped(ctx context.Context, st *ownerState, over []Overflow, now time.Time) {
+	if s.d.Eval.hold <= 0 {
+		return
+	}
+	dropped := map[RuleKey]droppedRule{}
+	for _, o := range over {
+		for _, r := range o.Dropped {
+			d, known := st.dropped[r.RuleKey]
+			if !known {
+				d.since = now
+			}
+			if age := now.Sub(d.since); !d.ended && age >= FiringValidFor(s.d.Eval.EffectiveInterval(r), 0) {
+				d.ended = s.d.Eval.endUnevaluated(ctx, r, st.instances[r.RuleKey]) || age >= s.d.Eval.hold
+			}
+			dropped[r.RuleKey] = d
+		}
+	}
+	st.dropped = dropped
 }
 
 // overCapState is what one over-cap env remembers between ticks.

@@ -115,22 +115,47 @@ func retire(prev []Instance, now time.Time) ([]Instance, Changes) {
 	return after, ch
 }
 
+// FiringValidFor is how long after its last post a firing alert still counts as
+// firing at the receiver: three of its rule's intervals, or hold
+// (EvaluatorDeps.FiringHold) when that is longer.
+func FiringValidFor(interval, hold time.Duration) time.Duration {
+	return max(3*interval, hold)
+}
+
+// endMargin is how far back an explicit end is dated while alerts are held.
+// Alertmanager takes an end for one only once it has passed on its own clock;
+// one still ahead loses to the later end of the firing post before it, and the
+// alert would stay for the whole hold.
+const endMargin = 5 * time.Second
+
+// endAt is the end to post at now for an alert that is over and began at start.
+// Alertmanager refuses an end before the start.
+func endAt(start, now time.Time, hold time.Duration) time.Time {
+	if hold <= 0 {
+		return now
+	}
+	if end := now.Add(-endMargin); end.After(start) {
+		return end
+	}
+	return start
+}
+
 // alertsFor is what to post for a rule's instances: every firing instance,
-// re-sent with an end three intervals out so that a missed evaluation lets
+// re-sent with an end FiringValidFor out so that missed evaluations let
 // Alertmanager expire it, and every resolved instance not yet delivered, once,
 // ending now.
-func alertsFor(after []Instance, interval time.Duration, now time.Time) (alerts []Alert, delivered []Instance) {
+func alertsFor(after []Instance, interval, hold time.Duration, now time.Time) (alerts []Alert, delivered []Instance) {
 	for _, in := range after {
 		switch in.State {
 		case StateFiring:
-			alerts = append(alerts, Alert{Labels: in.Labels, Annotations: in.Annotations, StartsAt: in.FiringAt, EndsAt: now.Add(3 * interval), Why: in.Why})
+			alerts = append(alerts, Alert{Labels: in.Labels, Annotations: in.Annotations, StartsAt: in.FiringAt, EndsAt: now.Add(FiringValidFor(interval, hold)), Why: in.Why})
 		case StateResolved:
 			if !in.ResolveSent {
 				start := in.FiringAt
 				if start.IsZero() {
 					start = in.ActiveAt
 				}
-				alerts = append(alerts, Alert{Labels: in.Labels, Annotations: in.Annotations, StartsAt: start, EndsAt: now, Why: in.Why})
+				alerts = append(alerts, Alert{Labels: in.Labels, Annotations: in.Annotations, StartsAt: start, EndsAt: endAt(start, now, hold), Why: in.Why})
 				delivered = append(delivered, in)
 			}
 		}

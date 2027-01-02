@@ -32,15 +32,17 @@ package accesstoken
 // WHO HOLDS WHAT. status:write is in the developer and admin bundles and
 // rides a daemon's credential: people and agents both draft. status:publish
 // is in the admin bundle only, NEVER ON A DAEMON and never elevated to on
-// demand: public words speak for the company, so an agent's credential never
-// publishes (proposal decision 4).
+// demand: public words speak for the company, so an agent publishes only with
+// a token a person made for it to (proposal decision 4, as replaced on
+// 2027-01-01).
 //
 // Neither acts as a person: an org automation token may carry them (one that
 // drafts from an alert, say). Both may be bound to one environment
-// (ResourceEnvironment). A control plane further requires a PERSON in a
-// browser session for every status:publish act; that is the control plane's
-// check, made with the credential's identity, and the scope alone never
-// satisfies it.
+// (ResourceEnvironment). A control plane admits a status:publish act from a
+// person's browser session, or (publishing, hiding, overriding and changing a
+// published window, not a page's visibility) from a personal access token that
+// person created there with the scope; that is the control plane's check, made
+// with the credential's identity, and the scope alone never satisfies it.
 
 // StatusScopes are the two scopes above, narrowest first.
 var StatusScopes = []Scope{

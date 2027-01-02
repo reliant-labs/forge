@@ -194,8 +194,8 @@ var maintScheduleArgs = []string{"maintenance", "schedule", "prod", "--title", "
 	"--component", "api", "--component", "web", "--start", "2026-12-20T02:00:00Z", "--duration", "2h",
 	"--body", "The API is read-only during the upgrade.", "--silence-alerts"}
 
-// Every maintenance verb's help says where a window is published: by a
-// person, in the console's Uptime & Status page (reliant#4917).
+// Every maintenance verb's help says where a person publishes a window in a
+// browser: the console's Uptime & Status page (reliant#4917).
 func TestObsStatusPageMaintenanceHelpSaysAPersonPublishesInTheConsole(t *testing.T) {
 	cmd := newObsStatusMaintenanceCmd()
 	for _, c := range append(cmd.Commands(), cmd, newObsStatusPageCmd()) {
@@ -206,7 +206,7 @@ func TestObsStatusPageMaintenanceHelpSaysAPersonPublishesInTheConsole(t *testing
 }
 
 // schedule drafts the window with its end from --duration, and says it is a
-// draft a person publishes in the console.
+// draft, and how it is published.
 func TestObsStatusPageMaintenanceScheduleDraftsAndSaysWhereToPublish(t *testing.T) {
 	f := newFakeMaintenanceCP()
 	out, _, err := runStatusPage(t, f, maintScheduleArgs...)
@@ -221,7 +221,8 @@ func TestObsStatusPageMaintenanceScheduleDraftsAndSaysWhereToPublish(t *testing.
 	for _, want := range []string{
 		`Drafted maintenance window sm_1 on prod: "Database upgrade" (2026-12-20 02:00Z to 2026-12-20 04:00Z; api, web)`,
 		"uptime alerts are silenced for the window once it is published",
-		"nothing is public until a person publishes it in " + statusPublishWhere,
+		"nothing of it is public until it is published (forge obs statuspage maintenance publish prod sm_1)",
+		"or in " + statusPublishWhere,
 		"next: forge obs statuspage maintenance update prod sm_1",
 	} {
 		if !strings.Contains(out, want) {
@@ -344,27 +345,38 @@ func TestObsStatusPageMaintenanceRetriesOnceOnARevisionConflict(t *testing.T) {
 	}
 }
 
-// A published window is a person's to change: the control plane refuses a
-// CLI credential, and forge says where a person does it (exit 1).
+// Changing a published window takes what publishing does: forge says so, and
+// that the window is unchanged (exit 1). cancel previews it first
+// (obs_statuspage_publish_test.go).
 func TestObsStatusPageMaintenanceRefusesToChangeAPublishedWindow(t *testing.T) {
-	for _, tc := range []struct {
-		proc, verb string
-		args       []string
-	}{
-		{"UpdateMaintenance", "change", []string{"update", "prod", "sm_7", "--title", "Renamed"}},
-		{"CancelMaintenance", "cancel", []string{"cancel", "prod", "sm_7"}},
-	} {
-		f := newFakeMaintenanceCP()
-		f.windows = []map[string]any{f.window("sm_7", "Database upgrade", "STATUS_MAINTENANCE_STATUS_SCHEDULED", 2, true)}
-		f.refuseProc = tc.proc
-		f.refuse.status, f.refuse.code, f.refuse.reason = http.StatusForbidden, "permission_denied", obsbackend.ReasonConsoleSessionRequired
-		out, _, err := runStatusPage(t, f, append([]string{"maintenance"}, append(tc.args, "--json")...)...)
-		want := "maintenance window sm_7 is published, so only a person may " + tc.verb + " it: in a browser session of " + statusPublishWhere
-		if exitCodeForError(err) != 1 || !strings.Contains(fmt.Sprint(err), want) {
-			t.Errorf("%s: err = %v (exit %d)", tc.proc, err, exitCodeForError(err))
-		}
-		if doc := decode(t, out); doc["ok"] != false || doc["exit_code"] != 1.0 || doc["schema"] != schemaObsStatusMaintenance {
-			t.Errorf("%s: failure doc = %v", tc.proc, doc)
+	f := newFakeMaintenanceCP()
+	f.windows = []map[string]any{f.window("sm_7", "Database upgrade", "STATUS_MAINTENANCE_STATUS_SCHEDULED", 2, true)}
+	f.refuseProc = "UpdateMaintenance"
+	f.refuse.status, f.refuse.code, f.refuse.reason = http.StatusForbidden, "permission_denied", obsbackend.ReasonConsoleSessionRequired
+	out, _, err := runStatusPage(t, f, "maintenance", "update", "prod", "sm_7", "--title", "Renamed", "--json")
+	want := "changing a published maintenance window needs an access token with status:publish that a person creates in the web app; " +
+		"this credential is refused, and window sm_7 is unchanged"
+	if exitCodeForError(err) != 1 || !strings.Contains(fmt.Sprint(err), want) {
+		t.Errorf("err = %v (exit %d)", err, exitCodeForError(err))
+	}
+	if doc := decode(t, out); doc["ok"] != false || doc["exit_code"] != 1.0 || doc["schema"] != schemaObsStatusMaintenance {
+		t.Errorf("failure doc = %v", doc)
+	}
+}
+
+// With a token that may publish, update changes a published window at once,
+// with no preview, and says the page shows it, also when it drafts an update
+// beside the change.
+func TestObsStatusPageMaintenanceUpdateOfAPublishedWindowIsPublicAtOnce(t *testing.T) {
+	f := newFakeMaintenanceCP()
+	f.windows = []map[string]any{f.window("sm_7", "Database upgrade", "STATUS_MAINTENANCE_STATUS_SCHEDULED", 2, true)}
+	out, _, err := runStatusPage(t, f, "maintenance", "update", "prod", "sm_7", "--title", "Renamed", "--body", "Moved.")
+	if err != nil || f.count("UpdateMaintenance") != 1 {
+		t.Fatalf("err = %v, calls %v\n%s", err, f.calls, out)
+	}
+	for _, want := range []string{"nothing of it is public until it is published", "The window is published: its status page shows this change to it now."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
 }

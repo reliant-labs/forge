@@ -260,8 +260,9 @@ var catalog = []scopeEntry{
 	// Status page incidents: a developer or an admin drafts, and so does
 	// the agent on their daemon (a draft is never public). Publishing is an
 	// admin's grant that never rides a daemon nor an exchange an agent
-	// could trade up for: public words speak for the company, so a person
-	// publishes every one (proposal decision 4).
+	// could trade up for: public words speak for the company, so an agent
+	// publishes only with a token a person made for it to (proposal
+	// decision 4, as replaced on 2027-01-01).
 	{scope: ScopeStatusWrite, class: ClassStandard, bundles: inDeveloperAndUp},
 	{scope: ScopeStatusPublish, class: ClassStandard, bundles: inAdminOnly, neverOnDaemon: true, notElevatable: true},
 	// The platform event feed: a developer or an admin follows it (their

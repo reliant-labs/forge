@@ -29,11 +29,14 @@ type ScopeDeclarer interface {
 // (dashboard.authorizeMachine); UpdateIssueStatus, AddIssueComment,
 // UpdateIssueComment, DeleteIssueComment, AssignIssue and
 // DeclareMaintenanceWindow admit with Triage, which is obs:triage. StatusService (forge
-// docs/proposals/status-page.md §8): ListStatusIncidents and
+// docs/proposals/status-page.md §8): GetStatusPage, ListStatusIncidents and
 // ListStatusMaintenance need obs:read; CreateStatusIncident,
 // DraftStatusUpdate, ScheduleMaintenance, UpdateMaintenance and
-// CancelMaintenance need status:write (a published window's change needs a
-// person's console session besides, which no CLI credential is).
+// CancelMaintenance need status:write (a published window's change needs what
+// publishing does besides). PublishStatusUpdate and HideStatusUpdate need
+// status:publish and are deliberately NOT declared: it is never elevated to on
+// demand, so declaring it would only add a refused exchange. The credential
+// that publishes is a token a person created with the scope.
 func DeclareCloudScopes(c ScopeDeclarer) {
 	c.DeclareScope("obs:read",
 		procSearchLogs, procListTraces, procGetTrace, procListMetrics, procQueryPanel,
@@ -54,11 +57,10 @@ func DeclareCloudScopes(c ScopeDeclarer) {
 		// ChangesService admits obs:read for its reads, and GetChangeReadout
 		// requires it (control-plane changes.proto, WHO MAY DO WHAT).
 		procListChanges, procGetChangeReadout,
-		procListStatusIncidents, procListStatusMaintenance,
+		procGetStatusPage, procListStatusIncidents, procListStatusMaintenance,
 	)
 	// Drafting a status incident, a maintenance window or an update needs
-	// status:write; publishing one is a person's, in a browser session, and
-	// forge never calls it.
+	// status:write; publishing one is not declared (above).
 	c.DeclareScope("status:write", procCreateStatusIncident, procDraftStatusUpdate,
 		procScheduleMaintenance, procUpdateMaintenance, procCancelMaintenance)
 	c.DeclareScope("obs:triage", procUpdateIssueStatus, procAddIssueComment, procUpdateIssueComment, procDeleteIssueComment, procAssignIssue,

@@ -3,10 +3,8 @@ package obsbackend
 // The written half of an env's status page: the control plane's
 // StatusService (control-plane proto/services/status/v1/status.proto), by
 // procedure name with locally declared protojson shapes, like
-// cloud_issues.go. Forge only DRAFTS here: publishing a status update needs a
-// person in a browser session of the Reliant console (the control plane
-// refuses any CLI credential, reason "console_session_required"), so the
-// publish, override and hide procedures are not called.
+// cloud_issues.go. This file DRAFTS; publishing and hiding are in
+// cloud_statuspage_publish.go. The override procedure is not called.
 //
 // Every procedure refuses an env whose current release declares no
 // forge.StatusPage (NotFound, reason "status_page_not_declared"): a status

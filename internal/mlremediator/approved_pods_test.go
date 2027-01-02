@@ -121,6 +121,49 @@ func TestAct_DeletesOnlyTheApprovedPods(t *testing.T) {
 	}
 }
 
+// An approved replace is compared as a restart is: on an approval of other pods,
+// or of none, the node is cordoned and no pod deleted. One of the pods of now
+// deletes them.
+func TestAct_ReplacesOnlyTheApprovedPods(t *testing.T) {
+	for name, c := range map[string]struct {
+		approved []string
+		reason   string
+	}{
+		"other pods":     {[]string{"w-9"}, ReasonActionChanged},
+		"one more":       {[]string{"w-0", "w-9"}, ReasonActionChanged},
+		"no pods at all": {nil, ReasonApprovalWithoutPods},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, kube, _ := newActExecutor(t, &stubCP{}, func(p *mlremediate.Policy) {
+				for i := range p.Rules {
+					p.Rules[i].Approve = true
+				}
+			})
+			r := &podsRig{t: t, e: e, kube: kube}
+			r.plan()
+			waiting := reportsOf(e, TransitionProposed)
+			approval := func(do string, at int, pods ...string) Approval {
+				return Approval{ActionID: waiting[do].Action.ID, PolicyDigest: e.Policy.Digest(), Pods: pods,
+					ApprovedAt: e.now().Add(time.Duration(at) * time.Minute), ExpiresAt: e.now().Add(time.Hour)}
+			}
+			cordon := approval(mlremediate.DoCordonNode, 0)
+			e.work = Work{Approved: []Approval{cordon, approval(mlremediate.DoReplace, 0, c.approved...)}}
+			r.plan()
+			if w := writes(kube); !slices.Equal(w, []string{"patch nodes"}) {
+				t.Errorf("wrote %v, want the cordon alone", w)
+			}
+			if f := reportsOf(e, TransitionFailed)[mlremediate.DoReplace]; f.Reason != c.reason || !slices.Equal(f.Action.Pods, []string{"w-0"}) {
+				t.Errorf("replace = %+v, want failed %s with the pods of now", f, c.reason)
+			}
+			e.work = Work{Approved: []Approval{cordon, approval(mlremediate.DoReplace, 1, "w-0")}}
+			r.plan()
+			if _, ok := reportsOf(e, TransitionApplied)[mlremediate.DoReplace]; !ok || !slices.Contains(writes(kube), "delete pods") {
+				t.Errorf("an approval of the pods of now: %v, %v", writes(kube), e.History())
+			}
+		})
+	}
+}
+
 // An approval turned down stays so when the pods change back, in this life and
 // after a restart. A later approval of the same pods is another one.
 func TestAct_AnApprovalTurnedDownIsNeverUsed(t *testing.T) {

@@ -93,7 +93,9 @@ func (j *dataJudge) visit(rel string) {
 		j.unchecked = rel + " cannot be read"
 		return
 	}
-	if !rebuildable && (err != nil || len(children) == 0) {
+	// An empty directory holds nothing to lose. Only a never-listed one (an
+	// empty secrets/) holds.
+	if !rebuildable && (err != nil || len(children) == 0 && neverRebuildablePath(rel)) {
 		j.out = append(j.out, rel)
 		return
 	}

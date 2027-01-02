@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.74.0] - 2027-01-02
+
+### Added
+
+- **alerting:** a pause of the evaluator no longer ends firing alerts ([#4324](https://github.com/reliant-labs/forge/pull/4324))
+
+### Fixed
+
+- **storage:** an empty ignored directory no longer keeps a finished worktree on disk ([#4325](https://github.com/reliant-labs/forge/pull/4325))
+
 ## [v1.73.0] - 2027-01-02
 
 ### Added
@@ -11635,7 +11645,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.73.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.74.0...HEAD
+[v1.74.0]: https://github.com/reliant-labs/forge/compare/v1.73.0...v1.74.0
 [v1.73.0]: https://github.com/reliant-labs/forge/compare/v1.72.1...v1.73.0
 [v1.72.1]: https://github.com/reliant-labs/forge/compare/v1.72.0...v1.72.1
 [v1.72.0]: https://github.com/reliant-labs/forge/compare/v1.71.0...v1.72.0

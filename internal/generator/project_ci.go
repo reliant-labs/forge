@@ -129,12 +129,11 @@ func (g *ProjectGenerator) generateCIFiles() error {
 		}
 	}
 
-	// CODEOWNERS is only emitted when we can confidently infer a GitHub
-	// owner from the module path. For non-github module paths (e.g.
-	// `example.com/team/proj`) we skip the file entirely — shipping a
-	// review-free stub that silently bypasses branch protection is worse
-	// than having no file at all. Users can add `.github/CODEOWNERS`
-	// manually when they're ready.
+	// CODEOWNERS sets no owner: its one rule is a commented example, since
+	// a module path does not say whether its owner is a person or an
+	// organization, which GitHub ignores as a code owner. The example names
+	// the GitHub owner, so for non-github module paths (e.g.
+	// `example.com/team/proj`) we skip the file entirely.
 	if owner := githubOwnerFromModulePath(g.ModulePath); owner != "" {
 		content, err := templates.CITemplates(provider).Render("CODEOWNERS.tmpl", templates.CIWorkflowData{GitHubOwner: owner})
 		if err != nil {

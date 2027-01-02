@@ -3731,7 +3731,8 @@ benefits:
     category: security
     title: Dependabot and CODEOWNERS shipped
     claim: >-
-      New projects get Dependabot updates and a CODEOWNERS file out of the box.
+      New projects get Dependabot updates out of the box, and a CODEOWNERS
+      starter to name a team in.
     availability: forge
     evidence:
       - path: internal/templates/ci/github/dependabot.yml.tmpl

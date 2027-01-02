@@ -1,3 +1,2 @@
-# Default owner for everything in this repo. Override with more specific
-# rules below — later rules take precedence in GitHub's CODEOWNERS format.
-* @reliant-labs
+# No code owner is set. GitHub accepts a team (@reliant-labs/<team>) or a person
+# with write access, and ignores an organization alone.

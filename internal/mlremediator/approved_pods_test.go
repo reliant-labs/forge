@@ -155,6 +155,11 @@ func TestAct_ReplacesOnlyTheApprovedPods(t *testing.T) {
 			if f := reportsOf(e, TransitionFailed)[mlremediate.DoReplace]; f.Reason != c.reason || !slices.Equal(f.Action.Pods, []string{"w-0"}) {
 				t.Errorf("replace = %+v, want failed %s with the pods of now", f, c.reason)
 			}
+			// The reader is its own fake: it learns of the cordon here.
+			cordoned := gpuNode("a", true)
+			cordoned.Spec.Unschedulable = true
+			e.Reader = fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).
+				WithRuntimeObjects(cordoned, gpuNode("b", false), runPod("w-0", "a")).Build()
 			e.work = Work{Approved: []Approval{cordon, approval(mlremediate.DoReplace, 1, "w-0")}}
 			r.plan()
 			if _, ok := reportsOf(e, TransitionApplied)[mlremediate.DoReplace]; !ok || !slices.Contains(writes(kube), "delete pods") {

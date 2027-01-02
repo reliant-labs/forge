@@ -1,14 +1,15 @@
 {{- /*
-CODEOWNERS is emitted with a sensible default owner inferred from the
-project's module path (e.g. `github.com/example/demo` -> `@example`).
-Review this file before enabling branch protection — the default is a
-starting point, not a finished policy.
+CODEOWNERS is emitted without an active rule. The module path names the
+GitHub owner (`github.com/example/demo` -> `example`) but not whether that is
+a person or an organization, and GitHub ignores an organization as a code
+owner: `* @example` would look like protection and give none.
 
-When the module path is not on github.com (so no owner can be inferred),
-the generator skips writing this file entirely.
+When the module path is not on github.com (so the example cannot name an
+owner), the generator skips writing this file entirely.
 */ -}}
 # yours: scaffolded once, never touched again — forge will not overwrite this file
-# Starter CODEOWNERS; canonical pattern in `forge skill load deploy`.
-# Default owner for everything in this repo. Override with more specific
-# rules below — later rules take precedence in GitHub's CODEOWNERS format.
-* @{{.GitHubOwner}}
+# No code owner is set. To request a review from one on every pull request,
+# uncomment the line below and name a team or a person with write access.
+# An organization alone (@{{.GitHubOwner}}) does not work: GitHub ignores it.
+# Later rules take precedence over earlier ones.
+# * @{{.GitHubOwner}}/your-team

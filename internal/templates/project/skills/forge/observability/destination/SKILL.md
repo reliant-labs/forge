@@ -167,7 +167,7 @@ In hosted mode:
 
 Retention is declared on the same `retention` block: `traces_days`, `metrics_days`, `logs_days`, `browser_days`, and per-service `overrides = [forge.RetentionOverride {service = "worker", signal = "logs", days = 1}]` (`signal` is traces, metrics, logs or browser; `days` ≥ 1). The control plane clamps each to [1, the plan cap], and 0 means its dev default (3 days).
 
-What database spans and failed statements carry, and never carry (bind values, error text): `observability/destination/span-contents`. Anything your code logs is sent as is, scrubbed for credential shapes at the gateway.
+What database spans and failed statements carry, and never carry (bind values, error text): `observability/destination/span-contents`. Other error text has known credential formats removed and is cut to 1 KiB in the process (same skill). Other attributes your code logs are sent as they are, scrubbed for credential shapes at the gateway.
 
 ## Rotating a credential without a restart
 

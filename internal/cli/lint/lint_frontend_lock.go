@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/frontenddeps"
+	"github.com/reliant-labs/forge/internal/generator"
 )
 
 // ruleFrontendLockDrift is a frontend whose package.json and lockfile disagree
@@ -25,6 +26,11 @@ func collectFrontendLockJSON(rc *lintRunCtx) ([]lintJSONFinding, bool, error) {
 	}
 	if hooks := filepath.Join("packages", "hooks"); dirExists(hooks) {
 		dirs = append(dirs, hooks)
+	}
+	for _, dir := range generator.PortablePackages(".") {
+		if dir != "packages/hooks" {
+			dirs = append(dirs, filepath.FromSlash(dir))
+		}
 	}
 	var out []lintJSONFinding
 	for _, dir := range dirs {

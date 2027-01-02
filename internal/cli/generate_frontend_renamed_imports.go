@@ -9,6 +9,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/generator"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 )
@@ -86,6 +87,8 @@ func rewriteRenamedFrontendImports(cfg *config.ProjectConfig, projectDir string,
 		if _, err := os.Stat(srcDir); err != nil {
 			continue
 		}
+		feRenames := append(append([]renamedFrontendModule(nil), renames...),
+			sharedModuleRenames(cfg, projectDir, filepath.Join(projectDir, feDir))...)
 		_ = filepath.WalkDir(srcDir, func(path string, d os.DirEntry, err error) error {
 			if err != nil {
 				return nil //nolint:nilerr // an unreadable subtree is skipped, not fatal
@@ -101,7 +104,7 @@ func rewriteRenamedFrontendImports(cfg *config.ProjectConfig, projectDir string,
 			default:
 				return nil
 			}
-			if rewriteRenamedImportsInFile(path, renames) {
+			if rewriteRenamedImportsInFile(path, feRenames) {
 				rel, relErr := filepath.Rel(projectDir, path)
 				if relErr != nil {
 					rel = path
@@ -113,7 +116,7 @@ func rewriteRenamedFrontendImports(cfg *config.ProjectConfig, projectDir string,
 	}
 
 	if len(touched) > 0 {
-		fmt.Printf("  ♻️  repointed %d import(s) to the renamed *_gen frontend modules\n", len(touched))
+		fmt.Printf("  ♻️  repointed %d import(s) to the modules forge generates\n", len(touched))
 		for _, rel := range touched {
 			fmt.Printf("      - %s\n", rel)
 		}
@@ -229,6 +232,45 @@ func hookModuleRenames(serviceHookFiles []string) []renamedFrontendModule {
 				new: prefix + base,
 			})
 		}
+	}
+	return out
+}
+
+// sharedModuleRenames covers the pnpm-workspaces layout, where protobuf
+// modules and service hooks are generated into packages/ and never under the
+// frontend's src/. Pages forge scaffolded before it knew that import "@/gen/…"
+// and "@/hooks/<svc>-hooks_gen", which resolve nowhere, so the frontend does
+// not build.
+//
+// A module is repointed only when the app has no file of its own at the old
+// specifier and the shared package has one at the new: an app that keeps local
+// copies is left as it is.
+func sharedModuleRenames(cfg *config.ProjectConfig, projectDir, feDir string) []renamedFrontendModule {
+	shared := generator.SharedImportsFor(cfg, feDir)
+	var out []renamedFrontendModule
+	add := func(pkgDir, localDir, oldPrefix, newPrefix, suffix string) {
+		root := filepath.Join(projectDir, filepath.FromSlash(pkgDir))
+		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, suffix) {
+				return nil //nolint:nilerr // a package not generated yet has nothing to repoint to
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return nil //nolint:nilerr // unreachable for a walked path
+			}
+			if _, err := os.Stat(filepath.Join(feDir, filepath.FromSlash(localDir), rel)); err == nil {
+				return nil
+			}
+			module := strings.TrimSuffix(filepath.ToSlash(rel), ".ts")
+			out = append(out, renamedFrontendModule{old: oldPrefix + module, new: newPrefix + module})
+			return nil
+		})
+	}
+	if shared.API != "" {
+		add("packages/api/src/gen", "src/gen", "@/gen/", shared.API+"/", "_pb.ts")
+	}
+	if shared.Hooks != "" {
+		add("packages/hooks/src/generated", "src/hooks", "@/hooks/", shared.Hooks+"/generated/", "-hooks_gen.ts")
 	}
 	return out
 }

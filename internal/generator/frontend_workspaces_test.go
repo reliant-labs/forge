@@ -151,12 +151,19 @@ func TestWriteFrontendWorkspaceFiles_EmitsWorkspaceLayout(t *testing.T) {
 	if strings.Contains(hooksTsconfig, "\"DOM\"") {
 		t.Errorf("packages/hooks/tsconfig.json must not include DOM lib (hooks are DOM-free), got:\n%s", hooksTsconfig)
 	}
-	// The generated service hooks take an AbortSignal per call, which only
-	// the DOM or WebWorker lib declares: without one, `tsc --noEmit` in the
-	// package fails on the first generated hook file.
-	if !strings.Contains(hooksTsconfig, "\"WebWorker\"") {
-		t.Errorf("packages/hooks/tsconfig.json needs the WebWorker lib for AbortSignal, got:\n%s", hooksTsconfig)
+	// The generated service hooks take an AbortSignal per call. Without a
+	// browser lib only portable-globals.d.ts declares it, so the tsconfig has
+	// to include that file, and the guard that keeps the DOM out.
+	for _, want := range []string{`"lib": ["ES2022"]`, `"portable-globals.d.ts"`, `"portable-guard.ts"`} {
+		if !strings.Contains(hooksTsconfig, want) {
+			t.Errorf("packages/hooks/tsconfig.json lacks %s:\n%s", want, hooksTsconfig)
+		}
 	}
+	globals := mustRead(t, filepath.Join(dir, "packages", "hooks", "portable-globals.d.ts"))
+	if !strings.Contains(globals, "interface AbortSignal {") {
+		t.Errorf("portable-globals.d.ts must declare AbortSignal for the generated hooks:\n%s", globals)
+	}
+	mustRead(t, filepath.Join(dir, "packages", "hooks", "portable-guard.ts"))
 }
 
 // TestWriteFrontendWorkspaceFiles_Idempotent asserts re-running the

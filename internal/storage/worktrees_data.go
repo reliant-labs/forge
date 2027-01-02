@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,6 +15,10 @@ import (
 // during the walk, so they can never fill the cap and hide a real data file.
 const maxDataNames = 20
 
+// maxDataEntries bounds how many directory entries one dataJudge reads; past it
+// the worktree is held as not checked. A variable for tests.
+var maxDataEntries = 500_000
+
 // maxCompareBytes bounds the size of an ignored file compared byte for byte
 // with its copy in the main checkout. A larger one holds the worktree.
 const maxCompareBytes int64 = 64 << 20
@@ -21,7 +26,10 @@ const maxCompareBytes int64 = 64 << 20
 // dataJudge finds the ignored paths of one checkout that are the user's data:
 // what removing the checkout would lose. An ignored path is NOT data when
 //
-//   - a build recreates it (rebuildablePath);
+//   - a build recreates it (rebuildablePath). A rebuildable directory is still
+//     looked inside, because git reports a wholly ignored one (tmp/) as one
+//     entry: what the never-list names in it is data. worktreeToolOnlyDirs are
+//     not;
 //   - it is a regular file whose first line carries the generated-code marker
 //     ("Code generated ... DO NOT EDIT."), and the never-list does not name
 //     it: a tool wrote it from inputs that outlive the worktree;
@@ -43,24 +51,32 @@ type dataJudge struct {
 	source string
 	allow  []string
 	out    []string
+	// entries counts the directory entries read, up to maxDataEntries, and
+	// unchecked says what the walk could not look at, if anything.
+	entries   int
+	unchecked string
 }
 
 // visit judges one ignored path and appends the data under it to j.out. git
 // collapses a directory holding only ignored files into one entry (web/ for
 // web/node_modules/), which would hide an allowlisted child, so an unmatched
-// directory is judged by its contents. Walking stops at every allowlisted
-// directory, so node_modules is never traversed.
-func (j *dataJudge) visit(rel string) []string {
-	j.walk(rel)
-	return j.out
-}
-
-func (j *dataJudge) walk(rel string) {
-	if len(j.out) >= maxDataNames || rebuildablePath(rel, j.allow) {
+// directory is judged by its contents. A rebuildable directory is read only for
+// the never-listed names in it, and walking stops at worktreeToolOnlyDirs, so
+// node_modules is never traversed. A symlink is an entry, never followed.
+func (j *dataJudge) visit(rel string) {
+	if len(j.out) >= maxDataNames || j.unchecked != "" {
+		return
+	}
+	rebuildable := rebuildablePath(rel, j.allow)
+	if rebuildable && (!strings.HasSuffix(rel, "/") || toolOnlyPath(rel)) {
 		return
 	}
 	full := filepath.Join(j.checkout, filepath.FromSlash(rel))
 	info, err := os.Lstat(full)
+	if rebuildable && err != nil {
+		j.unchecked = rel + " cannot be read"
+		return
+	}
 	if err != nil {
 		j.out = append(j.out, rel)
 		return
@@ -73,16 +89,28 @@ func (j *dataJudge) walk(rel string) {
 		return
 	}
 	children, err := os.ReadDir(full)
-	if err != nil || len(children) == 0 {
+	if rebuildable && err != nil {
+		j.unchecked = rel + " cannot be read"
+		return
+	}
+	// An empty directory holds nothing to lose. Only a never-listed one (an
+	// empty secrets/) holds.
+	if !rebuildable && (err != nil || len(children) == 0 && neverRebuildablePath(rel)) {
 		j.out = append(j.out, rel)
+		return
+	}
+	if j.entries += len(children); j.entries > maxDataEntries {
+		j.unchecked = fmt.Sprintf("there are more than %d, counted up to %s", maxDataEntries, rel)
 		return
 	}
 	for _, child := range children {
 		name := strings.TrimSuffix(rel, "/") + "/" + child.Name()
 		if child.IsDir() {
 			name += "/"
+		} else if rebuildable && !neverRebuildablePath(name) {
+			continue // in a rebuildable directory, so rebuildable
 		}
-		j.walk(name)
+		j.visit(name)
 	}
 }
 
@@ -155,12 +183,8 @@ func generatedFile(full string) bool {
 }
 
 // neverRebuildablePath reports whether the never-list names an ignored path.
-func neverRebuildablePath(p string) bool {
-	segments := splitSegments(p)
-	for _, deny := range worktreeNeverRebuildable {
-		if matchesRun(segments, deny) {
-			return true
-		}
-	}
-	return false
-}
+func neverRebuildablePath(p string) bool { return matchesAny(p, worktreeNeverRebuildable) }
+
+// toolOnlyPath reports whether p is, or is inside, a directory only a tool
+// fills.
+func toolOnlyPath(p string) bool { return matchesAny(p, worktreeToolOnlyDirs) }

@@ -37,14 +37,18 @@ type RelaySink func(ctx context.Context, payload []byte) error
 //
 // The spans are encoded by the official OTLP trace exporter (otlptrace), with
 // sink in place of its network client, so the payload is byte for byte what
-// otlptracehttp would POST, without compression. The exporter reads no OTEL_*
-// variable.
+// otlptracehttp would POST from Setup, without compression. The exporter reads
+// no OTEL_* variable.
 func NewRelaySpanExporter(sink RelaySink) (sdktrace.SpanExporter, error) {
 	if sink == nil {
 		return nil, errors.New("observe: relay span exporter needs a sink")
 	}
 	// relayClient.Start does nothing, so the context is never consulted.
-	return otlptrace.New(context.Background(), relayClient{sink: sink})
+	exp, err := otlptrace.New(context.Background(), relayClient{sink: sink})
+	if err != nil {
+		return nil, err
+	}
+	return NewRedactSpanExporter(exp), nil
 }
 
 // relayClient is an otlptrace.Client whose upload is a call to the sink.

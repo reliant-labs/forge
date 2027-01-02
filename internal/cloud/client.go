@@ -60,6 +60,10 @@ type Client struct {
 	// client reads (DeclareResponseLimit); DefaultMaxResponseBytes otherwise.
 	responseLimits responseLimitTable
 
+	// procedureHeaders maps a procedure to the headers sent on its calls and
+	// on no other (DeclareHeaders).
+	procedureHeaders map[string]http.Header
+
 	// credMu guards Credential, which a refresh from the credential helper
 	// replaces.
 	credMu sync.Mutex
@@ -139,9 +143,19 @@ func (c *Client) credential() Credential {
 	return c.Credential
 }
 
+// DeclareHeaders sends h on every call of procedure and on no other call, and
+// such a call follows no redirect, so h reaches no other origin. Declare
+// before the first call.
+func (c *Client) DeclareHeaders(procedure string, h http.Header) {
+	if c.procedureHeaders == nil {
+		c.procedureHeaders = map[string]http.Header{}
+	}
+	c.procedureHeaders[procedure] = h
+}
+
 // call is one HTTP round trip with an explicit bearer.
 func (c *Client) call(ctx context.Context, procedure string, req, out any, token string) error {
-	return c.callWith(ctx, procedure, req, out, token, nil)
+	return c.callWith(ctx, procedure, req, out, token, c.procedureHeaders[procedure])
 }
 
 // callWith is call with extra request headers, set on this one request only
@@ -291,9 +305,10 @@ func (c *Client) sendOnce(ctx context.Context, procedure string, body []byte, pr
 	}
 
 	httpClient := c.httpClientFor(ctx, procedure)
-	if httpReq.Header.Get(ClaimableCanaryHeader) != "" {
+	if len(extra) > 0 {
 		// net/http forwards custom headers across redirects, including to a
-		// different origin. Never let a redirect disclose the canary pass.
+		// different origin, and a per-call header (the canary pass, a query's
+		// chat ids) is meant for this one. A call carrying any follows none.
 		guarded := *httpClient
 		guarded.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse

@@ -135,7 +135,7 @@ func TestRuntimeOwnsTheErrorFramingContract(t *testing.T) {
 		}
 	}
 
-	fu, err := FrontendTemplates().Get(filepath.Join("shared", "src", "lib", "format-utils.ts"))
+	fu, err := FrontendTemplates().Render("shared/src/lib/format-utils.ts.tmpl", FrontendTemplateData{})
 	if err != nil {
 		t.Fatalf("read format-utils: %v", err)
 	}

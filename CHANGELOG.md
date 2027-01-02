@@ -7,6 +7,135 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.73.0] - 2027-01-02
+
+### Added
+
+- **db:** a database query by a Reliant agent names its chat to Reliant Cloud ([#4311](https://github.com/reliant-labs/forge/pull/4311))
+
+## [v1.72.1] - 2027-01-01
+
+### Fixed
+
+- **lint:** say when the golangci-lint that judged is not forge's pin ([#4312](https://github.com/reliant-labs/forge/pull/4312))
+- **db:** a database query waits for the same person's running query instead of failing ([#4316](https://github.com/reliant-labs/forge/pull/4316))
+
+## [v1.72.0] - 2027-01-01
+
+### Added
+
+- **observe:** error text on spans and logs has known credential formats removed and is cut to 1 KiB ([#4286](https://github.com/reliant-labs/forge/pull/4286))
+  - Agent: error text on spans (the status description and exception.message) is now cut to 1 KiB, where forge set no limit before, and known credential formats in error text on spans and logs read [redacted]. Put detail you need past 1 KiB in a log field of its own. An error issue can get a new signature once, when its log message or the text of an error with no type of its own held such a credential or an unbroken run of 40 or more characters: the old issue stops receiving events, and a new-issue alert or `forge obs check` may report the new one as new for this release. Stored history is not migrated; resolve the old issue.
+- **identity:** Sign in with Apple on a managed identity, with no client secret to renew ([#4285](https://github.com/reliant-labs/forge/pull/4285))
+- **lint:** warn about a new migration that a killed run leaves marked dirty ([#4295](https://github.com/reliant-labs/forge/pull/4295))
+- **migratekit:** record a stopped migration as applied only if it is still stopped (force --applied) ([#4297](https://github.com/reliant-labs/forge/pull/4297))
+- **frontend:** workspace apps share their DOM-free logic from packages/core ([#4304](https://github.com/reliant-labs/forge/pull/4304))
+
+### Changed
+
+- **telemetry:** say what forge sends with its calls to the control plane ([#4296](https://github.com/reliant-labs/forge/pull/4296))
+- **obsdash:** the ClickHouse evaluator tests docker exec is not killed by the evaluators client deadline ([#4298](https://github.com/reliant-labs/forge/pull/4298))
+- **deploy:** the cluster script tests leave no folders in /tmp ([#4300](https://github.com/reliant-labs/forge/pull/4300))
+- **integration:** leave the integration lane's variables for a rerun ([#4302](https://github.com/reliant-labs/forge/pull/4302))
+- **lint:** refuse a new rule without a warning window in the PR that adds it ([#4306](https://github.com/reliant-labs/forge/pull/4306))
+
+### Fixed
+
+- **migratekit:** commit a migration together with its version, so a killed run needs no repair ([#4257](https://github.com/reliant-labs/forge/pull/4257))
+- **frontend:** a workspace Next.js app bundles one copy of React Query ([#4288](https://github.com/reliant-labs/forge/pull/4288))
+- **frontend:** build workspace frontends that have entities ([#4287](https://github.com/reliant-labs/forge/pull/4287))
+- **deploy:** pin the component images of v1.71.0 ([#4293](https://github.com/reliant-labs/forge/pull/4293))
+- **storage:** the worktree clean-up looks inside ignored directories for data ([#4294](https://github.com/reliant-labs/forge/pull/4294))
+- **obsquery:** a metrics panel checks the number of filters like the other panels ([#4299](https://github.com/reliant-labs/forge/pull/4299))
+- **frontend:** a fresh workspace project passes its own tests, CI setup and lockfile lint ([#4303](https://github.com/reliant-labs/forge/pull/4303))
+- **migratekit:** retry a migration postgres cancelled to end a deadlock ([#4305](https://github.com/reliant-labs/forge/pull/4305))
+- **lint:** give killed-run-needs-repair the grace row a release cut asks for ([#4301](https://github.com/reliant-labs/forge/pull/4301))
+- **upgrade:** rules that only ever warn are not announced as starting to gate ([#4308](https://github.com/reliant-labs/forge/pull/4308))
+- **scaffold:** a fresh project passes its own CI ([#4309](https://github.com/reliant-labs/forge/pull/4309))
+- **codemod:** a comment naming GOTOOLCHAIN=auto does not set it ([#4310](https://github.com/reliant-labs/forge/pull/4310))
+
+## [v1.71.0] - 2027-01-01
+
+### Added
+
+- **env:** forge env access tells a refused kind of login by the control plane's reason ([#4276](https://github.com/reliant-labs/forge/pull/4276))
+- **deploy:** print what the control plane will refuse later in a promoted release ([#4283](https://github.com/reliant-labs/forge/pull/4283))
+
+### Changed
+
+- **nightly:** run web-runtime's browser smoke test ([#4280](https://github.com/reliant-labs/forge/pull/4280))
+- clarify native styling platform choices ([#4281](https://github.com/reliant-labs/forge/pull/4281))
+- **frontend:** guard filled button color roles across web and native ([#4282](https://github.com/reliant-labs/forge/pull/4282))
+
+## [v1.70.0] - 2027-01-01
+
+### Added
+
+- **env:** `forge env access` makes, lists and ends the tokens and share links that pass an env's access gate ([#4262](https://github.com/reliant-labs/forge/pull/4262))
+- **env:** stopping a database says which restore points a start will delete ([#4269](https://github.com/reliant-labs/forge/pull/4269))
+
+### Changed
+
+- **web-runtime:** the browser smoke test loads its pages again ([#4270](https://github.com/reliant-labs/forge/pull/4270))
+
+### Fixed
+
+- **doctor:** warn about a helm older than 3.8.0 ([#4268](https://github.com/reliant-labs/forge/pull/4268))
+
+## [v1.69.0] - 2027-01-01
+
+### Added
+
+- **config:** accept observability.forensics_requests ([#4261](https://github.com/reliant-labs/forge/pull/4261))
+
+### Fixed
+
+- **deploy:** a CRD that a chart ships as a template is applied once ([#4267](https://github.com/reliant-labs/forge/pull/4267))
+
+## [v1.68.0] - 2027-01-01
+
+### Added
+
+- **mlremediate:** CommandsFor builds a remediation's commands from the action's fields ([#4250](https://github.com/reliant-labs/forge/pull/4250))
+- **deploy:** print what the control plane did about a looser delivery policy ([#4246](https://github.com/reliant-labs/forge/pull/4246))
+- **obs:** the digest workflow files nothing in a public repository unless allow_public is set ([#4253](https://github.com/reliant-labs/forge/pull/4253))
+- **scaffold:** write a regression test from a production issue with forge scaffold regression-test ([#4252](https://github.com/reliant-labs/forge/pull/4252))
+
+### Changed
+
+- **deploy:** compare the KCL cache with a fresh evaluation over generated nestings ([#4249](https://github.com/reliant-labs/forge/pull/4249))
+- **cli:** a unit test that reaches a real bundle registry fails the suite ([#4247](https://github.com/reliant-labs/forge/pull/4247))
+- **deploy:** let an env apply the charts of different clusters at the same time ([#4231](https://github.com/reliant-labs/forge/pull/4231))
+- quarantine flaky TestTwoRunnersOnPostgresFireOncePerTick (pkg/cronkit) ([#4259](https://github.com/reliant-labs/forge/pull/4259))
+
+### Fixed
+
+- **deploy:** building a site leaves its npm lockfile as it was, and says when it does not match ([#4251](https://github.com/reliant-labs/forge/pull/4251))
+- **obs:** removed-rpcs rules out a collector image built from separate modules ([#4260](https://github.com/reliant-labs/forge/pull/4260))
+
+## [v1.67.0] - 2026-12-31
+
+### Added
+
+- **web-runtime:** track() can name the org one product event is about ([#4238](https://github.com/reliant-labs/forge/pull/4238))
+- **web-runtime:** crash reports can name the user while analytics is off ([#4242](https://github.com/reliant-labs/forge/pull/4242))
+- **release:** the shape records the env's remediation policies ([#4244](https://github.com/reliant-labs/forge/pull/4244))
+- **env:** `forge env delete` asks for the code a control plane emails ([#4245](https://github.com/reliant-labs/forge/pull/4245))
+
+### Changed
+
+- **rescaffold:** render the project scaffold once per project, not once per file ([#4227](https://github.com/reliant-labs/forge/pull/4227))
+- quarantine flaky TestRun_AdminListenerDrainsInFlightCallOnShutdown (pkg/serverkit) ([#4240](https://github.com/reliant-labs/forge/pull/4240))
+- **web-runtime:** the unreachable upstream is an address nothing can start listening on ([#4243](https://github.com/reliant-labs/forge/pull/4243))
+- the fake tools that tests run are written once ([#4248](https://github.com/reliant-labs/forge/pull/4248))
+
+### Fixed
+
+- **secrets:** forge env secret set takes Enter to finish a typed value, not Ctrl-D ([#4233](https://github.com/reliant-labs/forge/pull/4233))
+- warn when frontend workspaces cannot apply ([#4235](https://github.com/reliant-labs/forge/pull/4235))
+- **deploy:** share a KCL evaluation only when every path it reads is known ([#4234](https://github.com/reliant-labs/forge/pull/4234))
+- **changes:** an experiment readout can tell goal events with no unit id from no difference ([#4241](https://github.com/reliant-labs/forge/pull/4241))
+
 ## [v1.66.0] - 2026-12-31
 
 ### Added
@@ -11506,7 +11635,15 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.66.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.73.0...HEAD
+[v1.73.0]: https://github.com/reliant-labs/forge/compare/v1.72.1...v1.73.0
+[v1.72.1]: https://github.com/reliant-labs/forge/compare/v1.72.0...v1.72.1
+[v1.72.0]: https://github.com/reliant-labs/forge/compare/v1.71.0...v1.72.0
+[v1.71.0]: https://github.com/reliant-labs/forge/compare/v1.70.0...v1.71.0
+[v1.70.0]: https://github.com/reliant-labs/forge/compare/v1.69.0...v1.70.0
+[v1.69.0]: https://github.com/reliant-labs/forge/compare/v1.68.0...v1.69.0
+[v1.68.0]: https://github.com/reliant-labs/forge/compare/v1.67.0...v1.68.0
+[v1.67.0]: https://github.com/reliant-labs/forge/compare/v1.66.0...v1.67.0
 [v1.66.0]: https://github.com/reliant-labs/forge/compare/v1.65.0...v1.66.0
 [v1.65.0]: https://github.com/reliant-labs/forge/compare/v1.64.0...v1.65.0
 [v1.64.0]: https://github.com/reliant-labs/forge/compare/v1.63.0...v1.64.0

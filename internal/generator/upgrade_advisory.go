@@ -257,9 +257,8 @@ func githubStarterAdvisoryFiles(projectDir string, cfg *config.ProjectConfig) []
 		},
 		Template: templates.CITemplates(provider).SourcePath("pull_request_template.md"),
 	}}
-	// CODEOWNERS is emitted only when a GitHub owner can be inferred;
-	// forge ships no review-free stub, so there is nothing to report when
-	// inference fails.
+	// CODEOWNERS is emitted only when a GitHub owner can be inferred, so
+	// there is nothing to report when inference fails.
 	if owner := githubOwnerFromModulePath(cfg.ModulePath); owner != "" {
 		rows = append(rows, AdvisoryFile{
 			Path: filepath.Join(".github", "CODEOWNERS"),
@@ -356,6 +355,13 @@ func frontendAdvisoryFiles(projectDir string, cfg *config.ProjectConfig) ([]Advi
 			continue
 		}
 		base := filepath.FromSlash(dir)
+		// Whether an app's src/lib modules are facades over packages/core
+		// is the app's own declaration, never the project's layout: an app
+		// scaffolded before core keeps comparing against the
+		// self-contained render.
+		if workspaces && frontendDependsOn(filepath.Join(projectDir, base), layout.CorePackage) {
+			data.CorePackage = layout.CorePackage
+		}
 		// The Dockerfile builds at the frontend's repo path, so the
 		// comparison copy must be rendered for the directory the file
 		// actually sits in.
@@ -384,11 +390,14 @@ func frontendAdvisoryFiles(projectDir string, cfg *config.ProjectConfig) ([]Advi
 			out = append(out, AdvisoryFile{
 				Path: filepath.Join(base, filepath.FromSlash(strings.TrimSuffix(file.Rel, ".tmpl"))),
 				Render: func() ([]byte, error) {
-					return templates.FrontendTemplates().Render(tmplPath, data)
+					return renderFrontendTreeFile(tmplPath, data)
 				},
 				Template: templates.FrontendTemplates().SourcePath(tmplPath),
 			})
 		}
+	}
+	if workspaces {
+		out = append(out, sharedPackageAdvisoryFiles(projectDir, layout, len(cfg.Frontends) > 0)...)
 	}
 	return out, nil
 }

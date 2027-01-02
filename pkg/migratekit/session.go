@@ -40,6 +40,7 @@ func bindMigrate(ctx context.Context, conn *sql.Conn, src source.Driver, embedde
 	}
 	guarded := newLockGuard(conn, drv, embedded, run, !cfg.MultiStatementEnabled)
 	guarded.indexFiles = index
+	guarded.versionSchema, guarded.versionTable = versionTableOf(cfg)
 	m, err := migrate.NewWithInstance("iofs", src, "postgres", pgxErrors{guarded})
 	if err != nil {
 		return nil, fmt.Errorf("creating migrator: %w", err)

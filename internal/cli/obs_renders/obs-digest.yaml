@@ -17,6 +17,11 @@
 #   4. A regressed env ends the run as failed, which puts it in your Reliant
 #      Inbox; a healthy one archives itself.
 #
+# Only a private or internal repository is written to. The digest names your
+# production errors, so when GitHub says the repository is public, or its
+# visibility cannot be read, nothing is filed: the report is the run's output.
+# Set allow_public to true to file in a public repository anyway.
+#
 # publish: pr keeps the report as a FILE in the repository instead of the
 # digest issue (step 2): each run writes health_path (default ops/HEALTH.md)
 # as one new commit on the branch forge-obs/health-<env>, and keeps one pull
@@ -74,6 +79,12 @@ inputs:
       Where the report goes. issue keeps one GitHub issue per env holding it; pr writes it to health_path
       on the branch forge-obs/health-<env> and keeps one pull request open from it (the default branch is
       never pushed). The project must be a checkout of repository for pr.
+  allow_public:
+    type: boolean
+    default: false
+    description: >-
+      File the digest and the issues also when repository is public or its visibility cannot be read. They name
+      your production errors, and anyone can read them there. Off, the report stays in the run.
   health_path:
     type: string
     default: ops/HEALTH.md
@@ -145,6 +156,47 @@ nodes:
     args:
       role: assistant
       content: "{{ nodes.parse.error }}"
+  # Whether the repository may hold production errors: GitHub says, in this
+  # run, that it is private or internal, or allow_public is set. Anything
+  # else, a failed read included, files nothing.
+  - id: repo_info
+    type: action
+    uses: github/repo.get@1
+    with:
+      owner: "{{ nodes.facts.owner }}"
+      repo: "{{ nodes.facts.repo }}"
+  - id: audience
+    type: compute
+    outputs:
+      visibility: >-
+        {{ nodes.repo_info.is_error ? 'unreadable'
+        : nodes.repo_info.data.?private.orValue(false) == true && nodes.repo_info.data.?visibility.orValue('') in ['private', 'internal'] ? string(nodes.repo_info.data.visibility)
+        : nodes.repo_info.data.?private.orValue(true) == false || nodes.repo_info.data.?visibility.orValue('') == 'public' ? 'public' : 'unknown' }}
+      may_file: >-
+        {{ inputs.allow_public == true
+        || (!nodes.repo_info.is_error && nodes.repo_info.data.?private.orValue(false) == true
+            && nodes.repo_info.data.?visibility.orValue('') in ['private', 'internal']) }}
+  - id: kept
+    type: save_message
+    args:
+      role: assistant
+      content: |
+        Nothing was filed on GitHub: {{ nodes.audience.visibility == 'public' ? inputs.repository + ' is public' : 'GitHub did not say that ' + inputs.repository + ' is private (its visibility is ' + nodes.audience.visibility + ')' }}, and this report names production errors. Set `allow_public` to true to file it there anyway.
+
+        {{ nodes.report.stdout.substring(0, math.least(size(nodes.report.stdout), 60000)) }}
+  - id: kept_done
+    type: save_message
+    args:
+      role: assistant
+      content: "{{ inputs.env }}: {{ nodes.parse.health }}. The report is in this run only."
+  - id: kept_attention
+    type: save_message
+    outcome: failure
+    args:
+      role: assistant
+      content: >-
+        {{ inputs.env }}: {{ nodes.parse.health }}{{ size(nodes.parse.reasons) > 0 ? ' (' + nodes.parse.reasons.join('; ') + ')' : '' }}.
+        The report is in this run only{{ nodes.audience.visibility == 'unreadable' ? ', because the visibility of ' + inputs.repository + ' could not be read' : '' }}.
   # The issues this workflow filed that are still open: the digest issue and one
   # per obs issue, found by title. GitHub search indexes new issues within a
   # minute or so, so a run a day never misses its own.
@@ -240,12 +292,6 @@ nodes:
   # publish: pr. The report as a file, committed on top of the health branch
   # (or of the default branch, before there is one), with one pull request
   # open from it.
-  - id: repo_info
-    type: action
-    uses: github/repo.get@1
-    with:
-      owner: "{{ nodes.facts.owner }}"
-      repo: "{{ nodes.facts.repo }}"
   - id: wt
     type: create_worktree
     args:
@@ -409,8 +455,20 @@ edges:
   - from: parse
     cases:
       - condition: nodes.parse.ok == true
-        to: [find]
+        to: [repo_info]
     default: broken
+  - from: repo_info
+    default: audience
+  - from: audience
+    cases:
+      - condition: nodes.audience.may_file == true
+        to: [find]
+    default: kept
+  - from: kept
+    cases:
+      - condition: nodes.parse.health == 'regressed' || nodes.audience.visibility == 'unreadable'
+        to: [kept_attention]
+    default: kept_done
   - from: find
     cases:
       - condition: nodes.find.is_error == true
@@ -422,18 +480,15 @@ edges:
     default: file_issues
   - from: file_issues
     cases:
+      - condition: inputs.publish == 'pr' && nodes.repo_info.is_error == true
+        to: [route]
       - condition: inputs.publish == 'pr'
-        to: [repo_info]
+        to: [wt]
     default: update_digest
   - from: update_digest
     default: create_digest
   - from: create_digest
     default: route
-  - from: repo_info
-    cases:
-      - condition: nodes.repo_info.is_error == true
-        to: [route]
-    default: wt
   - from: wt
     default: wdir
   - from: wdir

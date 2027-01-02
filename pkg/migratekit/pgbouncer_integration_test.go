@@ -46,9 +46,9 @@ func docker(t *testing.T, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// sessionPooler starts postgres and a session-mode PgBouncer capped at two
+// sessionPooler starts postgres and a session-mode PgBouncer capped at limit
 // server connections in front of it, and returns a DSN through PgBouncer.
-func sessionPooler(t *testing.T) string {
+func sessionPooler(t *testing.T, limit int) string {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("-short: starts a postgres and a pgbouncer container")
@@ -77,7 +77,7 @@ func sessionPooler(t *testing.T) string {
 	})
 	docker(t, append(append([]string{"run", "-d", "--name", bouncer, "--network", name, "-p", "127.0.0.1::5432"}, labels...),
 		"-e", "DB_HOST="+pg, "-e", "DB_USER=postgres", "-e", "DB_PASSWORD="+password, "-e", "AUTH_TYPE=scram-sha-256",
-		"-e", "POOL_MODE=session", "-e", "DEFAULT_POOL_SIZE=2", "-e", "MAX_DB_CONNECTIONS=2",
+		"-e", "POOL_MODE=session", "-e", fmt.Sprintf("DEFAULT_POOL_SIZE=%d", limit), "-e", fmt.Sprintf("MAX_DB_CONNECTIONS=%d", limit),
 		"-e", fmt.Sprintf("QUERY_WAIT_TIMEOUT=%d", int(pgbouncerWait.Seconds())),
 		pgbouncerImage)...)
 	addr := docker(t, "port", bouncer, "5432/tcp")
@@ -109,7 +109,7 @@ func waitFor(t *testing.T, what string, ready func() error) {
 }
 
 func TestConcurrentRunsBehindASessionModePgBouncer(t *testing.T) {
-	dsn := sessionPooler(t)
+	dsn := sessionPooler(t, 2)
 
 	// Three `db migrate up` runs as the scaffolded command makes them (Open,
 	// State, Up) and a server booting through the boot path, all at once,
@@ -178,7 +178,7 @@ func TestConcurrentRunsBehindASessionModePgBouncer(t *testing.T) {
 // second, holding no snapshot between polls, and the rest queue in PgBouncer
 // for a server connection, holding none at all.
 func TestConcurrentRunsOverCreateIndexConcurrentlyBehindASessionModePgBouncer(t *testing.T) {
-	dsn := sessionPooler(t)
+	dsn := sessionPooler(t, 2)
 	done := make(chan []replicaRun, 1)
 	go func() { done <- raceReplicasQuiet(release(concurrentlyFiles), dsn, 4) }()
 	select {
@@ -197,7 +197,20 @@ func TestConcurrentRunsOverCreateIndexConcurrentlyBehindASessionModePgBouncer(t 
 // The same cut behind a session-mode PgBouncer, which stands between the run
 // and the session that holds its lock.
 func TestARunCutInAnIndexDropBehindASessionModePgBouncerIsFinishedByTheNext(t *testing.T) {
-	dsn := sessionPooler(t)
+	dsn := sessionPooler(t, 2)
 	mustUp(t, release(withIndex), dsn)
 	cutARunInItsDrop(t, dsn)
+}
+
+// A migrate job killed in its lock wait behind a session-mode PgBouncer: the
+// pooler ends the server session, and the next run needs no repair. The reader
+// and the test's own queries need sessions beside the migrator's.
+func TestAKilledMigratorBehindASessionModePgBouncerNeedsNoRepair(t *testing.T) {
+	dsn := sessionPooler(t, 10)
+	mustUp(t, release(lockBase), dsn)
+	releaseReader := holdReader(t, dsn)
+	killMigrator(t, dsn, "lock wait")
+	releaseReader()
+	mustUp(t, release(noteFiles), dsn)
+	assertRunOnce(t, dsn, State{Version: 2, Applied: true}, map[uint]string{1: "items", 2: "note"})
 }

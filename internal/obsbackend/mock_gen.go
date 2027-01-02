@@ -2032,6 +2032,113 @@ func (m *MockStatusPageWriter) DraftStatusUpdateCalls() []MockStatusPageWriterDr
 // Compile-time check.
 var _ StatusPageWriter = (*MockStatusPageWriter)(nil)
 
+// forge:section MockStatusPagePublisher
+// forge:hash=7275a2f1772ae7285d8d5ff7e02668a3a32bf4cf0f9fd0acf91192ba8b79d15b
+
+// MockStatusPagePublisher is a test mock for the StatusPagePublisher interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockStatusPagePublisher.<Method>Func not set" error.
+type MockStatusPagePublisher struct {
+	contractkit.Recorder
+	GetStatusPageFunc       func(context.Context) (StatusPageView, error)
+	PublishStatusUpdateFunc func(context.Context, StatusUpdateRef) (StatusChangeResult, error)
+	HideStatusUpdateFunc    func(context.Context, StatusUpdateRef, string) (StatusChangeResult, error)
+}
+
+// GetStatusPage records the call and delegates to GetStatusPageFunc when set.
+func (m *MockStatusPagePublisher) GetStatusPage(ctx context.Context) (StatusPageView, error) {
+	m.Recorder.Record("GetStatusPage", ctx)
+	if m.GetStatusPageFunc != nil {
+		return m.GetStatusPageFunc(ctx)
+	}
+	return StatusPageView{}, contractkit.MockNotSet("MockStatusPagePublisher", "GetStatusPage")
+}
+
+// PublishStatusUpdate records the call and delegates to PublishStatusUpdateFunc when set.
+func (m *MockStatusPagePublisher) PublishStatusUpdate(ctx context.Context, ref StatusUpdateRef) (StatusChangeResult, error) {
+	m.Recorder.Record("PublishStatusUpdate", ctx, ref)
+	if m.PublishStatusUpdateFunc != nil {
+		return m.PublishStatusUpdateFunc(ctx, ref)
+	}
+	return StatusChangeResult{}, contractkit.MockNotSet("MockStatusPagePublisher", "PublishStatusUpdate")
+}
+
+// HideStatusUpdate records the call and delegates to HideStatusUpdateFunc when set.
+func (m *MockStatusPagePublisher) HideStatusUpdate(ctx context.Context, ref StatusUpdateRef, reason string) (StatusChangeResult, error) {
+	m.Recorder.Record("HideStatusUpdate", ctx, ref, reason)
+	if m.HideStatusUpdateFunc != nil {
+		return m.HideStatusUpdateFunc(ctx, ref, reason)
+	}
+	return StatusChangeResult{}, contractkit.MockNotSet("MockStatusPagePublisher", "HideStatusUpdate")
+}
+
+// MockStatusPagePublisherGetStatusPageCall is one recorded call of MockStatusPagePublisher.GetStatusPage, one
+// field per parameter.
+type MockStatusPagePublisherGetStatusPageCall struct {
+	Ctx context.Context
+}
+
+// GetStatusPageCalls returns every recorded GetStatusPage call, oldest first, with
+// its arguments typed. It reads the same log as Calls("GetStatusPage").
+func (m *MockStatusPagePublisher) GetStatusPageCalls() []MockStatusPagePublisherGetStatusPageCall {
+	var out []MockStatusPagePublisherGetStatusPageCall
+	for _, c := range m.Recorder.Calls("GetStatusPage") {
+		var r MockStatusPagePublisherGetStatusPageCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		out = append(out, r)
+	}
+	return out
+}
+
+// MockStatusPagePublisherPublishStatusUpdateCall is one recorded call of MockStatusPagePublisher.PublishStatusUpdate, one
+// field per parameter.
+type MockStatusPagePublisherPublishStatusUpdateCall struct {
+	Ctx context.Context
+	Ref StatusUpdateRef
+}
+
+// PublishStatusUpdateCalls returns every recorded PublishStatusUpdate call, oldest first, with
+// its arguments typed. It reads the same log as Calls("PublishStatusUpdate").
+func (m *MockStatusPagePublisher) PublishStatusUpdateCalls() []MockStatusPagePublisherPublishStatusUpdateCall {
+	var out []MockStatusPagePublisherPublishStatusUpdateCall
+	for _, c := range m.Recorder.Calls("PublishStatusUpdate") {
+		var r MockStatusPagePublisherPublishStatusUpdateCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Ref, _ = c.Args[1].(StatusUpdateRef)
+		out = append(out, r)
+	}
+	return out
+}
+
+// MockStatusPagePublisherHideStatusUpdateCall is one recorded call of MockStatusPagePublisher.HideStatusUpdate, one
+// field per parameter.
+type MockStatusPagePublisherHideStatusUpdateCall struct {
+	Ctx    context.Context
+	Ref    StatusUpdateRef
+	Reason string
+}
+
+// HideStatusUpdateCalls returns every recorded HideStatusUpdate call, oldest first, with
+// its arguments typed. It reads the same log as Calls("HideStatusUpdate").
+func (m *MockStatusPagePublisher) HideStatusUpdateCalls() []MockStatusPagePublisherHideStatusUpdateCall {
+	var out []MockStatusPagePublisherHideStatusUpdateCall
+	for _, c := range m.Recorder.Calls("HideStatusUpdate") {
+		var r MockStatusPagePublisherHideStatusUpdateCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.Ref, _ = c.Args[1].(StatusUpdateRef)
+		r.Reason, _ = c.Args[2].(string)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Compile-time check.
+var _ StatusPagePublisher = (*MockStatusPagePublisher)(nil)
+
 // forge:section MockSloStatusReader
 // forge:hash=161f1f576086816cad98f5b821149480a9ac82563b133e54f9b1b7dababc80e3
 

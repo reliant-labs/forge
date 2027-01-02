@@ -11,7 +11,6 @@
 package templates
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -20,7 +19,7 @@ import (
 // (next, vite-spa, react-native) scaffolds.
 func formatUtilsScaffold(t *testing.T) string {
 	t.Helper()
-	b, err := FrontendTemplates().Get(filepath.Join("shared", "src", "lib", "format-utils.ts"))
+	b, err := FrontendTemplates().Render("shared/src/lib/format-utils.ts.tmpl", FrontendTemplateData{})
 	if err != nil {
 		t.Fatalf("read shared/src/lib/format-utils.ts: %v", err)
 	}

@@ -42,7 +42,9 @@ mux.Handle("GET /metrics", metricsHandler)
 propagator and exports traces and metrics. `NewLogHandler` adds `trace_id` and
 `span_id`, and on every record at ERROR or above `code.function.name`,
 `code.file.path` and, for a record carrying an error, `exception.type` and
-`exception.message`: the issue group key. With `OTLPLogs` it also ships the
+`exception.message`: the issue group key. Both remove known credential formats
+from error text and cut it to 1 KiB, a backstop rather than a guarantee
+(`observability/destination/span-contents`). With `OTLPLogs` it also ships the
 records over OTLP; stdout is still written, so do not collect stdout into the
 same env as well.
 

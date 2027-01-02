@@ -9,15 +9,17 @@ Never hand-edit `schema_migrations` or `DROP DATABASE` — measured, two runs di
 
 | Symptom | Do this |
 |---|---|
-| `migration N failed part-way and is marked dirty` — nothing will migrate until the flag clears, and `forge db migrate up` refuses too | repair the schema, then `forge db migrate force N`, then `forge db migrate up` |
+| `migration N failed part-way and is marked dirty` — nothing will migrate until the flag clears, and `forge db migrate up` refuses too | repair the schema, then `forge db migrate force N --applied --reason "<what you found>"`, then `forge db migrate up` |
 | `applied version N is behind latest on disk M` — nothing is broken | `forge db migrate up` |
 | dev rows are stale, wrong, or hand-mangled | `forge db seed reset` |
 
 `forge db migrate force` **asserts** a version is applied without verifying it — forge cannot know how much of the failed migration landed. Inspect with `forge db introspect` and finish or undo the partial migration **first**; forcing past SQL that never ran leaves the schema permanently behind what forge thinks is applied. Use it only for a migration that genuinely failed mid-flight, never to skip one.
 
+**Dirty does not say that nothing was applied.** A run that was killed may have left a statement in postgres that waits for a lock and is applied once it gets it. Before a `force`, wait until that session is gone (`pg_stat_activity`), then look whether N's changes are there. Only a file that is not plain transactional work, one with a `DO` block for example, can be left like this (`db/migration-timeouts`).
+
 Two ways out of a migration N that stopped part-way:
 
-- **Finished it by hand:** `forge db migrate force N` asserts N, then `up` carries on after it.
+- **All of it is there,** because postgres applied it or you finished it by hand: `forge db migrate force N --applied` prints its SQL, to compare with the database. Run again with `--reason "<what you found>"`, it records N and runs no SQL; then `up` carries on after it. It refuses unless the schema is still dirty at exactly N. In Go: `Migrator.ShowStopped(w, N)`, then `Migrator.ConfirmStopped(N, reason)`. Plain `forge db migrate force N` still works, checks none of this, and logs a warning that says so.
 - **Undid it by hand, so it runs again:** step back to the migration before it, guarded: `forge db migrate force <previous> --stopped-at N`. Under the migration run lock every `up` holds, forge reads the state again and refuses, writing nothing, unless the schema is still dirty at exactly N and `<previous>` is a migration below it. A repair that went stale (someone else already repaired it, and an `up` may have run since) changes nothing, and neither does one whose database session is lost before it writes. Then `forge db migrate up` reruns N. In Go this is `Migrator.ForceStopped(N, previous)`, whose refusal is a `*migratekit.ForceRefusedError`.
 
 `seed reset` fixes *data*, not migration state: on a dirty database it refuses just like `seed apply`. Clear the migration state first.

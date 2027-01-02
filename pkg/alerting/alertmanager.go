@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,7 +24,28 @@ type AlertmanagerNotifier struct {
 	client *http.Client
 	// GeneratorURL, when set, is attached to every alert.
 	GeneratorURL string
+	// ReportPartial makes Notify return a *PartialDeliveryError when some
+	// replicas accepted the alerts and others did not; unset, that is a
+	// success. Set it with EvaluatorDeps.FiringHold: replicas do not share
+	// alerts, so one that missed an end keeps the alert firing for the whole
+	// hold, and notifies about it again.
+	ReportPartial bool
 }
+
+// PartialDeliveryError is a Notify that reached some replicas and not others.
+// The alerts are delivered, but a replica that missed an end still holds the
+// alert as firing: with EvaluatorDeps.FiringHold the evaluator sends the end
+// again.
+type PartialDeliveryError struct {
+	// Accepted is how many of Replicas took the alerts.
+	Accepted, Replicas int
+	Err                error
+}
+
+func (e *PartialDeliveryError) Error() string {
+	return fmt.Sprintf("alerting: %d of %d Alertmanager replicas accepted the alerts: %v", e.Accepted, e.Replicas, e.Err)
+}
+func (e *PartialDeliveryError) Unwrap() error { return e.Err }
 
 // NewAlertmanagerNotifier builds a notifier. baseURLs are scheme://host:port.
 // A nil client gets a 10s-timeout default.
@@ -65,16 +87,19 @@ func (n *AlertmanagerNotifier) Notify(ctx context.Context, alerts []Alert) error
 		return err
 	}
 	var errs []string
-	ok := false
+	accepted := 0
 	for _, u := range n.urls {
 		if err := n.post(ctx, u+"/api/v2/alerts", body); err != nil {
 			errs = append(errs, err.Error())
 			continue
 		}
-		ok = true
+		accepted++
 	}
-	if !ok {
+	if accepted == 0 {
 		return fmt.Errorf("alerting: no Alertmanager accepted the alerts: %s", strings.Join(errs, "; "))
+	}
+	if n.ReportPartial && accepted < len(n.urls) {
+		return &PartialDeliveryError{Accepted: accepted, Replicas: len(n.urls), Err: errors.New(strings.Join(errs, "; "))}
 	}
 	return nil
 }

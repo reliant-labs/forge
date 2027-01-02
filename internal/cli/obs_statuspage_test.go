@@ -200,7 +200,7 @@ var statusOpenArgs = []string{"incident", "open", "prod", "--title", "Deploys ar
 	"--status", "identified", "--started-at", "2026-12-17T09:30:00Z"}
 
 // open drafts the incident, sends the proto's enum names, and says it is a
-// draft a person publishes in the console.
+// draft, and where a person publishes it.
 func TestObsStatusPageIncidentOpenDraftsAndSaysWhereToPublish(t *testing.T) {
 	f := newFakeStatusCP()
 	out, _, err := runStatusPage(t, f, statusOpenArgs...)

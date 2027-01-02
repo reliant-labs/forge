@@ -3,12 +3,12 @@ package obsbackend
 // An env's maintenance windows on its status page: planned downtime of some
 // components, from a start to an end, over the control plane's StatusService
 // (control-plane proto/services/status/v1/status.proto, "MAINTENANCE
-// WINDOWS"). As with incidents, forge only DRAFTS: ScheduleMaintenance makes a
-// window with a draft first update, and nothing is public until a person
-// publishes that update in the console. A published window is changed or
-// cancelled only by a person in a browser session (reason
-// "console_session_required"); a window that has started is ended, never
-// cancelled (reason "maintenance_started").
+// WINDOWS"). As with incidents, ScheduleMaintenance makes a window with a
+// draft first update, and nothing is public until that update is published
+// (cloud_statuspage_publish.go). Changing or cancelling a published window
+// needs what publishing does (else reason "console_session_required" or
+// "scope_missing"); a window that has started is ended, never cancelled
+// (reason "maintenance_started").
 
 import (
 	"context"
@@ -25,9 +25,10 @@ const (
 	procUpdateMaintenance     = "controlplane.v1.StatusService/UpdateMaintenance"
 	procCancelMaintenance     = "controlplane.v1.StatusService/CancelMaintenance"
 
-	// ReasonConsoleSessionRequired is the refusal of a change only a person
-	// in a browser session of the console may make: publishing, and
-	// changing or cancelling a published maintenance window.
+	// ReasonConsoleSessionRequired is the refusal of a credential that may
+	// not change what is public: publishing, hiding, and changing or
+	// cancelling a published maintenance window take a person's browser
+	// session of the console, or a token that person created to publish.
 	ReasonConsoleSessionRequired = "console_session_required"
 	// ReasonMaintenanceStarted is the refusal to cancel a maintenance window
 	// that has started (it is ended instead: UpdateMaintenance, ends_at now),
@@ -103,8 +104,8 @@ func (m StatusMaintenance) PendingDrafts() int {
 	return n
 }
 
-// Published reports whether a person has published the window: from then
-// on only a person in the console may change or cancel it.
+// Published reports whether the window has been published: from then on
+// changing or cancelling it needs what publishing does.
 func (m StatusMaintenance) Published() bool { return !m.PublishedAt.IsZero() }
 
 // ListStatusMaintenanceRequest pages through an env's maintenance windows.

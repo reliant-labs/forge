@@ -37,6 +37,10 @@ const (
 // never sampled away while its log lines survive. Wrap the handler INSIDE
 // NewErrorClassHandler (as serverkit does) so the event follows the level the
 // line is written at: a user error lowered to INFO adds none.
+//
+// The message and the error text of every record reach next with the credential
+// formats pkg/redact knows removed, and error text cut to MaxExceptionMessage
+// bytes (error_text.go).
 func NewTraceHandler(next slog.Handler) slog.Handler { return &traceHandler{next: next} }
 
 // NewLogHandler is the handler serverkit builds for the process logger: next
@@ -122,7 +126,7 @@ func (h *traceHandler) Handle(ctx context.Context, r slog.Record) error {
 	if r.Level >= slog.LevelWarn {
 		addLogEvent(trace.SpanFromContext(ctx), r)
 	}
-	return h.next.Handle(ctx, r)
+	return h.next.Handle(ctx, redactRecord(r))
 }
 
 // Span event names NewTraceHandler adds for a WARN or ERROR record. The
@@ -147,11 +151,11 @@ func addLogEvent(span trace.Span, r slog.Record) {
 	}
 	attrs := []attribute.KeyValue{
 		attribute.String("log.severity", r.Level.String()),
-		attribute.String("log.message", truncate(r.Message, maxLogEventMessage)),
+		attribute.String("log.message", errorText(r.Message, maxLogEventMessage)),
 	}
 	r.Attrs(func(a slog.Attr) bool {
 		if err, ok := a.Value.Any().(error); ok && err != nil {
-			attrs = append(attrs, attribute.String("exception.message", truncate(err.Error(), maxLogEventMessage)))
+			attrs = append(attrs, attribute.String("exception.message", errorText(err.Error(), maxLogEventMessage)))
 			if st, ok := svcerr.StackOf(err); ok {
 				attrs = append(attrs, attribute.String(LogKeyExceptionStacktrace, st.Trace))
 			}
@@ -174,7 +178,7 @@ func truncate(s string, n int) string {
 }
 
 func (h *traceHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return &traceHandler{next: h.next.WithAttrs(attrs)}
+	return &traceHandler{next: h.next.WithAttrs(redactSlogAttrs(attrs))}
 }
 
 func (h *traceHandler) WithGroup(name string) slog.Handler {

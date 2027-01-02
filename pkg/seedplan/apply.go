@@ -691,7 +691,7 @@ var migrationVersionRE = regexp.MustCompile(`^(\d+)_`)
 // states need opposite advice and the caller cannot tell them apart from
 // prose: a PENDING database is fixed by `forge db migrate up`, while a DIRTY
 // one refuses that command again and is fixed by `forge db migrate force
-// <version>`. Version and Latest carry the numbers the advice has to name —
+// <version> --applied`. Version and Latest carry the numbers the advice has to name —
 // telling someone to force a version without saying which one leaves most of
 // the dead end in place.
 type MigrationBlock struct {

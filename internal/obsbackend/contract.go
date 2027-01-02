@@ -311,13 +311,28 @@ type PGOExporter interface {
 // StatusPageWriter lists an env's status page incidents and drafts them: a
 // new incident with its first update, and a new update of one (`forge obs
 // statuspage incident`). Only the cloud backend implements it: the status
-// page is the control plane's StatusService, and nothing it drafts is public.
+// page is the control plane's StatusService, and nothing it drafts is public
+// until it is published (StatusPagePublisher).
 //
 //forge:contract
 type StatusPageWriter interface {
 	ListStatusIncidents(ctx context.Context, req ListStatusIncidentsRequest) (ListStatusIncidentsResult, error)
 	CreateStatusIncident(ctx context.Context, req CreateStatusIncidentRequest) (StatusDraftResult, error)
 	DraftStatusUpdate(ctx context.Context, req DraftStatusUpdateRequest) (StatusDraftResult, error)
+}
+
+// StatusPagePublisher reads what an env's status page shows now, publishes a
+// drafted update of an incident or a maintenance window, and hides a published
+// one (`forge obs statuspage incident|maintenance publish|hide`). Only the
+// cloud backend implements it. The control plane admits a publish or a hide
+// only from a person's browser session or a token that person created to
+// publish with.
+//
+//forge:contract
+type StatusPagePublisher interface {
+	GetStatusPage(ctx context.Context) (StatusPageView, error)
+	PublishStatusUpdate(ctx context.Context, ref StatusUpdateRef) (StatusChangeResult, error)
+	HideStatusUpdate(ctx context.Context, ref StatusUpdateRef, reason string) (StatusChangeResult, error)
 }
 
 // SloStatusReader reads the SLO status the control plane records for an env
@@ -337,7 +352,8 @@ type SloStatusReader interface {
 // drafts them: a new window with its first update, a change to an
 // unpublished window, its cancellation, and a new update of one (`forge obs
 // statuspage maintenance`). Only the cloud backend implements it; nothing it
-// drafts is public, and a published window is a person's to change.
+// drafts is public, and changing or cancelling a published window needs what
+// publishing does.
 //
 //forge:contract
 type StatusMaintenanceWriter interface {

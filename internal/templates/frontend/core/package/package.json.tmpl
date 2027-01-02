@@ -1,0 +1,23 @@
+{
+  "name": "{{.CorePackage}}",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "prettier": {
+    "printWidth": 100
+  },
+  "exports": {
+    "./event-bus": "./src/event-bus.ts",
+    "./event-hooks": "./src/event-hooks.ts",
+    "./format": "./src/format.ts",
+    "./query-key": "./src/query-key.ts",
+    "./query-policy": "./src/query-policy.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "typescript": "^5.8.0"
+  }
+}

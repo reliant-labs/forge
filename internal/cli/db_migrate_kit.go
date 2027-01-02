@@ -26,6 +26,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -290,6 +291,25 @@ func runMigrateVersion(w io.Writer, dsn, migDir string) error {
 	})
 }
 
+// migrateForceOptions are `forge db migrate force`'s flags. stoppedAt is nil
+// without --stopped-at.
+type migrateForceOptions struct {
+	stoppedAt *uint
+	applied   bool
+	reason    string
+}
+
+// validate refuses flags that don't go together.
+func (o migrateForceOptions) validate() error {
+	if o.applied && o.stoppedAt != nil {
+		return errors.New("force: --applied records the stopped migration itself, --stopped-at steps back from it: pass one of them")
+	}
+	if o.reason != "" && !o.applied {
+		return errors.New("force: --reason goes with --applied")
+	}
+	return nil
+}
+
 // runMigrateForce records version as the schema's, clean, without running
 // SQL. migratekit keeps its applied record in step (Migrator.Force), which is
 // what lets the `force` → `up` recovery through: forced by golang-migrate
@@ -300,7 +320,9 @@ func runMigrateVersion(w io.Writer, dsn, migDir string) error {
 // state is read again under the run lock, and the force is refused, writing
 // nothing, unless the schema is still dirty at exactly stoppedAt and version
 // is an embedded migration below it.
-func runMigrateForce(w io.Writer, dsn, migDir, arg string, stoppedAt *uint) error {
+//
+// With applied (--applied), it is runMigrateConfirm.
+func runMigrateForce(w io.Writer, dsn, migDir, arg string, opts migrateForceOptions) error {
 	h, ok, herr := projectMigrationHook(migDir)
 	if herr != nil {
 		return herr
@@ -308,7 +330,10 @@ func runMigrateForce(w io.Writer, dsn, migDir, arg string, stoppedAt *uint) erro
 	if ok {
 		return refuseUnderMigrationHook("migrate force", h, "repair the state with "+h.Tool+"'s own command (it keeps its own version table)")
 	}
-	if stoppedAt != nil {
+	if opts.applied {
+		return runMigrateConfirm(w, dsn, migDir, arg, opts.reason)
+	}
+	if stoppedAt := opts.stoppedAt; stoppedAt != nil {
 		version, err := strconv.ParseUint(arg, 10, 0)
 		if err != nil {
 			return fmt.Errorf("force: %q is not a migration version to step back to (a non-negative integer below --stopped-at)", arg)
@@ -330,6 +355,30 @@ func runMigrateForce(w io.Writer, dsn, migDir, arg string, stoppedAt *uint) erro
 			return err
 		}
 		_, _ = fmt.Fprintf(w, "forced version %d: the dirty flag is cleared and no SQL was run\n", version)
+		return nil
+	})
+}
+
+// runMigrateConfirm is `force <version> --applied`: migratekit's
+// ConfirmStopped for the migration the schema is stopped at, with what the
+// caller found as the reason. Its SQL is printed first; without a reason that
+// is all that happens.
+func runMigrateConfirm(w io.Writer, dsn, migDir, arg, reason string) error {
+	version, err := strconv.ParseUint(arg, 10, 0)
+	if err != nil {
+		return fmt.Errorf("force: %q is not the version of a stopped migration", arg)
+	}
+	return withProjectMigrator(w, dsn, migDir, func(m *migratekit.Migrator) error {
+		if err := m.ShowStopped(w, uint(version)); err != nil {
+			return err
+		}
+		if strings.TrimSpace(reason) == "" {
+			return fmt.Errorf("nothing was recorded: if all of it is there, run `forge db migrate force %d --applied --reason \"<what you found>\"`", version)
+		}
+		if err := m.ConfirmStopped(uint(version), reason); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(w, "recorded migration %d as applied: the dirty flag is cleared, no SQL was run, and the next 'up' goes on after it\n", version)
 		return nil
 	})
 }

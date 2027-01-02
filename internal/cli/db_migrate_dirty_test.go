@@ -99,7 +99,8 @@ func TestDirtyRecovery_SeedAndMigrateShareOneSource(t *testing.T) {
 	migrate := dirtyMigrationMessage(block, "up")
 
 	for _, shared := range []string{
-		"forge db migrate force 9",
+		"should have done:  forge db migrate force 9 --applied\n",
+		"forge db migrate force 9 --applied --reason",
 		"WITHOUT running any SQL",
 		"forge db introspect",
 	} {

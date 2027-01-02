@@ -22,9 +22,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/pkg/dbquery"
@@ -81,7 +83,30 @@ func newDBQueryCloudClient(ep cloud.Endpoint, cred cloud.Credential, stmtTimeout
 	// A query needs db:query, which no login carries: elevate before the
 	// call rather than after the control plane refuses (and audits) it.
 	client.DeclareScope("db:query", procQueryDatabase)
+	if cloud.IsReliantCloud(ep.URL) {
+		client.DeclareHeaders(procQueryDatabase, dbQueryOriginHeaders(os.Getenv))
+	}
 	return client
+}
+
+// The headers naming the Reliant chat and thread a query came from, which
+// Reliant's control plane records with the read. No other control plane is sent
+// them.
+const (
+	agentChatIDHeader   = "Forge-Agent-Chat-Id"
+	agentThreadIDHeader = "Forge-Agent-Thread-Id"
+)
+
+func dbQueryOriginHeaders(getenv func(string) string) http.Header {
+	h := http.Header{}
+	chatID, threadID := buildinfo.ReliantOrigin(getenv)
+	if chatID != "" {
+		h.Set(agentChatIDHeader, chatID)
+	}
+	if threadID != "" {
+		h.Set(agentThreadIDHeader, threadID)
+	}
+	return h
 }
 
 // dbQueryAudit is what the control plane recorded about a hosted query.
@@ -177,7 +202,8 @@ func queryDatabaseHosted(ctx context.Context, caller dbQueryCaller, envID string
 		body["reason"] = r
 	}
 	var w wireQueryDatabase
-	if err := callWhileWaking(ctx, caller, body, &w, o.progress); err != nil {
+	retrying := &inFlightCaller{caller: caller, progress: o.progress}
+	if err := callWhileWaking(ctx, retrying, body, &w, o.progress); err != nil {
 		return nil, nil, "", dbQueryCloudError(err)
 	}
 	res, err := resultOfWire(w, o.maxRows)

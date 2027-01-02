@@ -2,12 +2,11 @@ package cli
 
 // `forge obs statuspage incident open|update|resolve|list`: the written half
 // of an env's status page, over control-plane StatusService (forge
-// docs/proposals/status-page.md §4 and §8). Forge DRAFTS: an incident opened
-// or updated here is a draft, and nothing is public until a person publishes
-// it in a browser session of the Reliant console (owner decision 4: public
-// words are published only by a person; the control plane refuses a CLI
-// credential). Every verb needs a hosted env whose current release declares a
-// forge.StatusPage.
+// docs/proposals/status-page.md §4 and §8). These verbs DRAFT: an incident
+// opened or updated here is a draft, and nothing is public until it is
+// published (obs_statuspage_publish.go) or a person publishes it in the
+// Reliant console. Every verb needs a hosted env whose current release
+// declares a forge.StatusPage.
 
 import (
 	"context"
@@ -31,7 +30,7 @@ const (
 	// statusDraftLabel is an incident's status while nothing of it is
 	// published.
 	statusDraftLabel = "draft"
-	// statusPublishWhere is where a person publishes a draft.
+	// statusPublishWhere is where a person publishes a draft in a browser.
 	statusPublishWhere = "the Reliant console: Observability › Uptime & Status page"
 	// defaultResolveBody is the resolving update's text when --body is not
 	// given.
@@ -73,8 +72,9 @@ func statusSchemaFieldsOf(parent string, rows []string, extra ...string) []strin
 }
 
 var obsStatusIncidentSchema = obsout.Schema{
-	Name:   schemaObsStatusIncident,
-	Fields: statusSchemaFields("incident", "action", "update_id", "publish", "publish.where", "publish.url", "suggested"),
+	Name: schemaObsStatusIncident,
+	Fields: statusSchemaFields("incident",
+		append([]string{"action", "update_id", "publish", "publish.where", "publish.url", "suggested"}, obsStatusPageChangeFields...)...),
 }
 
 var obsStatusIncidentsSchema = obsout.Schema{
@@ -124,7 +124,7 @@ type obsStatusIncidentDoc struct {
 	Updates []obsStatusUpdateDoc `json:"updates"`
 }
 
-// obsStatusPublishDoc says where a person publishes the draft.
+// obsStatusPublishDoc says where a person publishes in a browser.
 type obsStatusPublishDoc struct {
 	Where string `json:"where"`
 	// URL is the project's console page for the env; absent when forge
@@ -132,18 +132,24 @@ type obsStatusPublishDoc struct {
 	URL string `json:"url,omitempty"`
 }
 
-// obsStatusIncidentWriteDoc is the document of open, update and resolve.
+// obsStatusIncidentWriteDoc is the document of open, update, resolve, publish
+// and hide.
 type obsStatusIncidentWriteDoc struct {
 	obsout.Head
 	Scope     obsout.Scope `json:"scope"`
 	QueryMode string       `json:"query_mode"`
-	// Action is open, update or resolve.
+	// Action is open, update, resolve, publish or hide.
 	Action   string               `json:"action"`
 	Incident obsStatusIncidentDoc `json:"incident"`
-	// UpdateID is the update this run drafted.
+	// UpdateID is the update this run drafted, or publishes or hides.
 	UpdateID  string              `json:"update_id"`
 	Publish   obsStatusPublishDoc `json:"publish"`
 	Suggested []string            `json:"suggested,omitempty"`
+	// State is preview (nothing was changed), published or hidden, on publish
+	// and hide; absent on a draft write.
+	State string `json:"state,omitempty"`
+	// Change is what publish and hide put up or take down.
+	Change *obsStatusPageChangeDoc `json:"change,omitempty"`
 }
 
 // obsStatusIncidentsDoc is the document of list.
@@ -186,21 +192,25 @@ func statusLabel(status string) string {
 func newObsStatusPageCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "statuspage",
-		Short: "Draft the incidents and maintenance windows an env's status page shows",
+		Short: "Draft, publish and take down an env's status page incidents and maintenance windows",
 		Long: `The written half of an env's status page: the incidents people post about it,
 and its maintenance windows (planned downtime). The page itself is declared by
 the env's release (forge.StatusPage, opt-in; ` + Name() + ` skill load
 observability/status-page) and its component states are measured by the
 uptime checks.
 
-Forge drafts and never publishes. An incident or maintenance window written
-here is a DRAFT: nothing is public until a person publishes it in
-` + statusPublishWhere + `. A cloud env only (its control plane
-holds them).
+An incident or maintenance window written here is a DRAFT: nothing is public
+until it is published. publish and hide (and cancel of a published window)
+change what visitors read, so without --confirm-env they only print what would
+change. The control plane takes them from an access token with status:publish
+that a person creates in the web app; a person can also publish in
+` + statusPublishWhere + `. Making the whole page public or
+private is done only there. A cloud env only (its control plane holds them).
 
   ` + Name() + ` obs statuspage incident open prod --title "Deploys are queued" --impact major \
       --component hosted-deploys --body "Deploys are waiting longer than usual; we are looking into it."
   ` + Name() + ` obs statuspage incident list prod
+  ` + Name() + ` obs statuspage incident publish prod si_123
   ` + Name() + ` obs statuspage incident update prod si_123 --status identified --body "A stuck worker; restarting it."
   ` + Name() + ` obs statuspage incident resolve prod si_123
   ` + Name() + ` obs statuspage maintenance schedule prod --title "Database upgrade" --component api \
@@ -214,23 +224,27 @@ holds them).
 func newObsStatusIncidentCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "incident",
-		Short: "Open, update, resolve and list an env's status incidents (drafts)",
-		Long: `Open, update, resolve and list an env's status incidents.
+		Short: "Open, update, resolve, publish, hide and list an env's status incidents",
+		Long: `Open, update, resolve, publish, hide and list an env's status incidents.
 
 open, update and resolve write DRAFTS (status:write; a person's ` + "`forge login`" + ` is
-elevated for it, a CI or agent token must carry it). Publishing a draft needs a
-person in ` + statusPublishWhere + `. list reads (obs:read).
+elevated for it, a CI or agent token must carry it). publish and hide change the
+public page and need an access token with status:publish that a person creates
+in the web app (or a person in ` + statusPublishWhere + `);
+without --confirm-env they only preview. list reads (obs:read).
 
 Every write names the incident's revision it read; update and resolve read it
 first, and when the incident changed in between they read it again and retry
-once.
+once. publish and hide write only the revision that was previewed.
 
-Exit codes: 1 the request is wrong (a flag, an unknown incident or component,
-an env that declares no forge.StatusPage, a second revision conflict); 2 forge
-could not look (no credential, an unreachable control plane, or one that does
-not serve status incidents yet).`,
+Exit codes: 1 the request is wrong or refused (a flag, an unknown incident or
+component, an env that declares no forge.StatusPage, a second revision
+conflict); 2 forge could not look (no credential, an unreachable control plane,
+or one that does not serve status incidents yet); 5 a preview: nothing was
+changed.`,
 	}
-	cmd.AddCommand(newObsStatusIncidentOpenCmd(), newObsStatusIncidentUpdateCmd(), newObsStatusIncidentResolveCmd(), newObsStatusIncidentListCmd())
+	cmd.AddCommand(newObsStatusIncidentOpenCmd(), newObsStatusIncidentUpdateCmd(), newObsStatusIncidentResolveCmd(), newObsStatusIncidentListCmd(),
+		newObsStatusPublishCmd(statusSubjectIncident), newObsStatusHideCmd(statusSubjectIncident))
 	return cmdutil.StrictGroup(cmd)
 }
 
@@ -256,8 +270,9 @@ func newObsStatusIncidentOpenCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "open <env>",
 		Short: "Draft a status incident and its first update",
-		Long: `Draft a status incident and its first update. Nothing is public: a person
-publishes the draft in ` + statusPublishWhere + `.
+		Long: `Draft a status incident and its first update. Nothing is public until the
+draft is published (incident publish), which a person can also do in
+` + statusPublishWhere + `.
 
 --component names an affected component by id: the declared component's name
 slugged ("Hosted deploys" is hosted-deploys; ` + Name() + ` env render <env> shows
@@ -360,7 +375,8 @@ func newObsStatusIncidentUpdateCmd() *cobra.Command {
 		Use:   "update <env> <incident-id>",
 		Short: "Draft the next update of a status incident",
 		Long: `Draft the next update of a status incident: its step and what to say. Nothing
-is public until a person publishes it in ` + statusPublishWhere + `.
+is public until it is published (incident publish), which a person can also do
+in ` + statusPublishWhere + `.
 
   ` + Name() + ` obs statuspage incident update prod si_123 --status identified \
       --body "A stuck worker held the queue; we are restarting it."
@@ -384,7 +400,8 @@ func newObsStatusIncidentResolveCmd() *cobra.Command {
 		Use:   "resolve <env> <incident-id>",
 		Short: "Draft the update that resolves a status incident",
 		Long: `Draft the update that resolves a status incident. The incident is resolved
-when a person publishes it in ` + statusPublishWhere + `.
+when that update is published (incident publish), which a person can also do in
+` + statusPublishWhere + `.
 
   ` + Name() + ` obs statuspage incident resolve prod si_123
   ` + Name() + ` obs statuspage incident resolve prod si_123 --body "Deploys are back to normal."
@@ -507,7 +524,8 @@ func emitStatusDraft(d obsDeps, cb obsbackend.Cloud, env, action string, res obs
 	default:
 		fmt.Fprintf(w, "Drafted update %s (%s) of status incident %s on %s\n", res.UpdateID, statusOfUpdate(res), inc.ID, env)
 	}
-	fmt.Fprintf(w, "It is a DRAFT: nothing is public until a person publishes it in %s.\n", statusPublishWhere)
+	fmt.Fprintf(w, "It is a DRAFT: nothing of it is public until it is published (forge obs statuspage incident publish %s %s), by what may publish, or in %s.\n",
+		env, inc.ID, statusPublishWhere)
 	if publish.URL != "" {
 		fmt.Fprintf(w, "  %s\n", publish.URL)
 	}
@@ -553,7 +571,7 @@ func newObsStatusIncidentListCmd() *cobra.Command {
 		Long: `List an env's status incidents, newest started first: the open ones (drafts
 included), and with --all the resolved ones too. STATUS is the newest
 published update's step, or "draft" while nothing of the incident is
-published; DRAFTS counts updates waiting for a person to publish them.
+published; DRAFTS counts updates not yet published.
 
   ` + Name() + ` obs statuspage incident list prod
   ` + Name() + ` obs statuspage incident list prod --all --json

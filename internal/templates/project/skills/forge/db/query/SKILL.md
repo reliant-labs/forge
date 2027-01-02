@@ -123,7 +123,7 @@ data_access = forge.DataAccess {db_query = "audited"}
 | `audited` | a person | `--confirm-env <env>` (the env name again) and `--reason "…"` (at most 500 characters). The default for every other env |
 | `deny` | nobody | — |
 
-The policy is recorded in the release shape. For a hosted env the control plane enforces the **recorded** one (not this checkout's KCL) and audits every call; a client flag cannot weaken it. On a hosted audited env it is people only (an org automation token is refused) and needs the `db:query` grant (owners and admins hold it); a machine token on an open env needs the `db:query` scope. One query per person per env at a time, 30 a minute.
+The policy is recorded in the release shape. For a hosted env the control plane enforces the **recorded** one (not this checkout's KCL) and audits every call; a client flag cannot weaken it. When a Reliant agent runs the query, forge also names its chat and thread, which are recorded with the read. On a hosted audited env it is people only (an org automation token is refused) and needs the `db:query` grant (owners and admins hold it); a machine token on an open env needs the `db:query` scope. One query per person per env at a time, 30 a minute.
 
 On every other transport the policy is judged by the `forge` process you run, so it guards against mistakes, not against someone holding the role's password. What bounds that person is the role, hence the next two rules.
 
@@ -143,7 +143,7 @@ The READ ONLY transaction binds one transaction, not the role: the same role can
 
 A hosted env's query, and a server route's, is recorded by the control plane (its audit log and activity feed). Every query forge runs itself, on the direct, port-forward and `--addr` transports, is recorded where it runs, the refused ones included:
 
-- one JSON line appended to `.forge/audit/<env>.jsonl` in the project (`schema` `forge.db.query.audit/v1`: `id`, `at`, `env`, `transport`, `database`, `policy`, `who` {`user`, `host`, `kube_context`}, `reason`, `role`, `role_writes`, `sql`, `sql_sha256`, `outcome`, `error`, `row_count`, `duration_ms`);
+- one JSON line appended to `.forge/audit/<env>.jsonl` in the project (`schema` `forge.db.query.audit/v1`: `id`, `at`, `env`, `transport`, `database`, `policy`, `who` {`user`, `host`, `kube_context`, and under a coding agent `agent`, plus `agent_chat_id` and `agent_thread_id` for a Reliant agent}, `reason`, `role`, `role_writes`, `sql`, `sql_sha256`, `outcome`, `error`, `row_count`, `duration_ms`);
 - one structured log line on stderr naming the record (the statement itself stays in the file);
 - the record's id in the connection's `application_name` (`forge db query dbq_…`), so the database's own logs and `pg_stat_activity` name it.
 
@@ -164,7 +164,7 @@ A record that cannot be written withholds the rows (exit 2). It is a record, not
 - On failure `error` carries the message, and `reason` carries a stable subcode such as `multiple_statements` or `statement_timeout`.
 - Cells are JSON values. A bigint or numeric beyond 15 digits is a string, so no reader rounds it. Dates, uuids and arrays are Postgres's text. `json`/`jsonb` is inline JSON.
 - `scope.database` is present on the port-forward and control-plane transports. On the control-plane transport `scope.policy` is absent (the control plane applied the recorded one) and `audit` carries `id` (the audit_log row), `sql_sha256` and `replica` (`ro` or `rw`). On the others `audit` carries `id`, `sql_sha256` and `record` (the `.forge/audit/<env>.jsonl` file). The table footer names the audit id.
-- A hosted refusal keeps the control plane's `reason`: `confirmation_required` (pass `--confirm-env` and `--reason`), `credential_missing` (the env's `forge_ro` is not provisioned yet), `rate_limited`, `query_in_flight`, or the executor's subcode.
+- A hosted refusal keeps the control plane's `reason`: `confirmation_required` (pass `--confirm-env` and `--reason`), `credential_missing` (the env's `forge_ro` is not provisioned yet), `rate_limited`, `query_in_flight`, or the executor's subcode. The control plane runs one query per person and environment at a time: on `query_in_flight` forge retries for about 10 seconds, saying so on stderr, before it gives the refusal back. It retries no other refusal.
 - `release` is the release live in the env when the query ran (`version`, `promotion_id`, `promoted_at`, and `unsettled` when its rollout hadn't finished), read from the env's release ledger. It's absent when nothing was promoted yet; a ledger that is unreadable or takes over 3 seconds warns on stderr and never fails the query. `forge env releases at <env> <time>` answers the same question for any moment.
 
 | Exit | Meaning |

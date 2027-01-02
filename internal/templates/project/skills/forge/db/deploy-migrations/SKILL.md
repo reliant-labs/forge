@@ -105,16 +105,15 @@ against the Deployments at all.
 - **The schema is dirty** (a previous migration failed partway). `db migrate
   up` refuses and names the version. Applying more on top is how a
   half-applied migration becomes a corrupted one. Repair the schema, then
-  clear it deliberately with the release's own image:
-  `<binary> db migrate force <version>` (same `DATABASE_URL`, run as a one-off
-  — the only route to a hosted database), or
-  `forge db migrate force <version> --dsn ...` from a checkout of that
-  release. Both call `Migrator.Force`: no SQL runs; the version and
-  `schema_migrations_applied` are updated so `up` can proceed. To rerun, use
-  `forge db migrate force <previous> --stopped-at <stopped>`: requires the
-  schema still dirty there (`db/recovery`). Each completed version is recorded,
-  even if the process is killed. If an older binary lacks `force`, copy it from
-  a fresh scaffold's `cmd/<binary>/cmd/db.go`.
+  clear it deliberately with the release's own image, `<binary> db migrate
+  force` (same `DATABASE_URL`, run as a one-off — the only route to a hosted
+  database), or `forge db migrate force --dsn ...` from a checkout of that
+  release. All of it is there: `force <stopped> --applied` prints its SQL, and
+  with `--reason` records it. To rerun it: `force <previous> --stopped-at
+  <stopped>`. No SQL runs, and both require the schema still dirty there
+  (`db/recovery`). After a kill only some files need this
+  (`db/migration-timeouts`). If an older binary lacks `force` or these flags,
+  copy it from a fresh scaffold's `cmd/<binary>/cmd/db.go`.
 - **A migration's lock is busy.** It fails fast, is retried, and if the blocker
   outlasts the attempts the run fails with the schema unchanged. See
   `db/migration-timeouts`, also for how to write an index migration that the

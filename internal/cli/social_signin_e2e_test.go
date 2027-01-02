@@ -5,8 +5,12 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -33,9 +37,9 @@ import (
 // sign-in on a forge.ManagedIdentity, against the REAL pinned identity
 // provider and the SCAFFOLDED login broker.
 //
-// It declares both providers the way KCL lowers them — GitHub with its
+// It declares the providers the way KCL lowers them — GitHub with its
 // client id AND secret as managed-secret names, Google with a literal client
-// id and a secret name — converges the host Zitadel the way `forge env up`
+// id and a secret name, Apple with its key — converges the host Zitadel the way `forge env up`
 // does, and then proves, hop by hop:
 //
 //   - Zitadel holds both IdPs with the declared client ids and scopes, both
@@ -66,6 +70,9 @@ func TestE2ESocialSignInGitHubAndGoogleAgainstZitadel(t *testing.T) {
 	// build the authorize URL, so starting a Google sign-in needs the network.
 	if !reachable("https://accounts.google.com/.well-known/openid-configuration") {
 		t.Skip("needs outbound HTTPS to accounts.google.com: the pinned Zitadel's Google provider reads its discovery document to start a sign-in")
+	}
+	if !reachable("https://appleid.apple.com/.well-known/openid-configuration") {
+		t.Skip("needs outbound HTTPS to appleid.apple.com: the pinned Zitadel's Apple provider reads its discovery document to start a sign-in")
 	}
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()
@@ -124,13 +131,17 @@ message Widget {
 		frontend       = "http://localhost:3000"
 		githubClientID = "Iv1.forge-e2e-github"
 		googleClientID = "forge-e2e.apps.googleusercontent.com"
+		appleClientID  = "com.example.forge-e2e"
 	)
 	githubScopes := []string{"read:user", "user:email"}
 	googleScopes := []string{"openid", "profile", "email"}
+	appleScopes := []string{"name", "email"}
+	appleKey := appleKeyE2E(t)
 	store := map[string]string{
 		"GITHUB_CLIENT_ID":     githubClientID,
 		"GITHUB_CLIENT_SECRET": "dummy-github-secret",
 		"GOOGLE_CLIENT_SECRET": "dummy-google-secret",
+		"APPLE_PRIVATE_KEY":    appleKey,
 	}
 	shape := &release.ShapeIdentity{
 		Name:         "identity",
@@ -143,6 +154,7 @@ message Widget {
 		Social: []release.ShapeIdentitySocial{
 			{Type: release.IdentitySocialGitHub, ClientIDSecret: "GITHUB_CLIENT_ID", ClientSecretSecret: "GITHUB_CLIENT_SECRET", Scopes: githubScopes},
 			{Type: release.IdentitySocialGoogle, ClientID: googleClientID, ClientSecretSecret: "GOOGLE_CLIENT_SECRET", Scopes: googleScopes},
+			{Type: release.IdentitySocialApple, ClientID: appleClientID, ClientSecretSecret: "APPLE_PRIVATE_KEY", Scopes: appleScopes, TeamID: "ABCDE12345", KeyID: "FGHIJ67890"},
 		},
 	}
 	idpBase := fmt.Sprintf("http://localhost:%d", idpSpec.Port)
@@ -216,6 +228,7 @@ message Widget {
 				Options map[string]any `json:"options"`
 				GitHub  *idpClient     `json:"github"`
 				Google  *idpClient     `json:"google"`
+				Apple   *idpClient     `json:"apple"`
 			} `json:"config"`
 		} `json:"result"`
 	}
@@ -227,6 +240,7 @@ message Widget {
 	}{
 		{"forge:github", "PROVIDER_TYPE_GITHUB", githubClientID, githubScopes},
 		{"forge:google", "PROVIDER_TYPE_GOOGLE", googleClientID, googleScopes},
+		{"forge:apple", "PROVIDER_TYPE_APPLE", appleClientID, appleScopes},
 	} {
 		found := false
 		for _, got := range idps.Result {
@@ -238,6 +252,9 @@ message Widget {
 			c := got.Config.GitHub
 			if got.Config.Google != nil {
 				c = got.Config.Google
+			}
+			if got.Config.Apple != nil {
+				c = got.Config.Apple
 			}
 			if got.Type != want.typ || c == nil || c.ClientID != want.clientID || !sameScopes(c.Scopes, want.scopes) {
 				t.Errorf("%s in Zitadel = type %s client %+v, want %s with client id %s and scopes %v", want.name, got.Type, c, want.typ, want.clientID, want.scopes)
@@ -265,8 +282,8 @@ message Widget {
 	for _, l := range lp.Policy.Idps {
 		linked = append(linked, l.IdpID)
 	}
-	if !lp.Policy.AllowExternalIdp || !slices.Contains(linked, idpIDs["forge:github"]) || !slices.Contains(linked, idpIDs["forge:google"]) {
-		t.Errorf("login policy: allowExternalIdp=%v linked %v, want both of %v", lp.Policy.AllowExternalIdp, linked, idpIDs)
+	if !lp.Policy.AllowExternalIdp || !slices.Contains(linked, idpIDs["forge:github"]) || !slices.Contains(linked, idpIDs["forge:google"]) || !slices.Contains(linked, idpIDs["forge:apple"]) {
+		t.Errorf("login policy: allowExternalIdp=%v linked %v, want all of %v", lp.Policy.AllowExternalIdp, linked, idpIDs)
 	}
 
 	// The LOGIN_POLICY document names each with its issuer id.
@@ -282,12 +299,12 @@ message Widget {
 	for _, s := range doc.Social {
 		gotSocial[s.Type] = s.IdPID
 	}
-	if gotSocial["github"] != idpIDs["forge:github"] || gotSocial["google"] != idpIDs["forge:google"] || len(gotSocial) != 2 {
-		t.Errorf("LOGIN_POLICY social = %+v, want github=%s google=%s", doc.Social, idpIDs["forge:github"], idpIDs["forge:google"])
+	if gotSocial["github"] != idpIDs["forge:github"] || gotSocial["google"] != idpIDs["forge:google"] || gotSocial["apple"] != idpIDs["forge:apple"] || len(gotSocial) != 3 {
+		t.Errorf("LOGIN_POLICY social = %+v, want github=%s google=%s apple=%s", doc.Social, idpIDs["forge:github"], idpIDs["forge:google"], idpIDs["forge:apple"])
 	}
 	// No client secret reaches the store a workload reads.
 	for k, v := range vals {
-		if strings.Contains(v, "dummy-github-secret") || strings.Contains(v, "dummy-google-secret") {
+		if strings.Contains(v, "dummy-github-secret") || strings.Contains(v, "dummy-google-secret") || strings.Contains(v, "PRIVATE KEY") {
 			t.Errorf("store key %s carries a social client secret", k)
 		}
 	}
@@ -384,8 +401,8 @@ message Widget {
 		m, _ := b.(map[string]any)
 		buttons[fmt.Sprint(m["type"])] = fmt.Sprint(m["label"])
 	}
-	if buttons["github"] != "GitHub" || buttons["google"] != "Google" || len(buttons) != 2 {
-		fail("GET /auth/options social = %s, want GitHub and Google buttons", text)
+	if buttons["github"] != "GitHub" || buttons["google"] != "Google" || buttons["apple"] != "Apple" || len(buttons) != 3 {
+		fail("GET /auth/options social = %s, want GitHub, Google and Apple buttons", text)
 	}
 	if strings.Contains(text, idpIDs["forge:github"]) || strings.Contains(text, idpIDs["forge:google"]) {
 		fail("GET /auth/options leaks an issuer IdP id: %s", text)
@@ -417,6 +434,8 @@ message Widget {
 	}{
 		{"github", "https://github.com/login/oauth/authorize", githubClientID, githubScopes},
 		{"google", "https://accounts.google.com/o/oauth2/v2/auth", googleClientID, googleScopes},
+		// Zitadel adds openid itself.
+		{"apple", "https://appleid.apple.com/auth/authorize", appleClientID, append(slices.Clone(appleScopes), "openid")},
 	} {
 		s := start(want.provider)
 		if s.authURL == "" {
@@ -451,7 +470,7 @@ message Widget {
 
 	// --check-social --app: the same check, started through this broker.
 	statusDoc := identityStatusDocument{HasInstance: true, Issuer: idpBase, SocialCallbackURL: callbackURL,
-		Social: []identitySocialStatusWire{{Type: "github", State: "applied"}, {Type: "google", State: "applied"}}}
+		Social: []identitySocialStatusWire{{Type: "github", State: "applied"}, {Type: "google", State: "applied"}, {Type: "apple", State: "applied"}}}
 	checks, err := checkSocial(ctx, statusDoc, brokerSocialStarter(socialCheckHTTPClient(), base))
 	if err != nil || socialCheckErr(checks) != nil {
 		fail("--check-social --app %s: %v %+v", base, err, checks)
@@ -494,6 +513,21 @@ message Widget {
 			fail("social callback with a forged token = HTTP %d, want 401 social_failed: %s", code, text)
 		}
 	}
+	// Apple answers with a form POST, which the issuer's callback must take.
+	if ap := start("apple"); ap.intentID != "" {
+		if u, _ := url.Parse(ap.authURL); u.Query().Get("response_mode") != "form_post" {
+			fail("apple authorize URL asks for response_mode %q, want form_post: %s", u.Query().Get("response_mode"), ap.authURL)
+		}
+		resp, err := noRedirect.PostForm(callbackURL, url.Values{"state": {ap.intentID}, "error": {"user_cancelled_authorize"}})
+		if err != nil {
+			t.Fatalf("POST the issuer's callback: %v", err)
+		}
+		loc := resp.Header.Get("Location")
+		_ = resp.Body.Close()
+		if lu, _ := url.Parse(loc); resp.StatusCode/100 != 3 || lu == nil || !strings.HasPrefix(loc, frontend+"/auth/sign-in?") || lu.Query().Get("id") != ap.intentID {
+			fail("the issuer's callback with Apple's POST = HTTP %d Location %q, want a redirect to %s/auth/sign-in carrying the intent id", resp.StatusCode, loc, frontend)
+		}
+	}
 	// The binding is single-use per intent: another start's cookie does not
 	// carry this intent.
 	gg := start("google")
@@ -530,6 +564,21 @@ message Widget {
 	if again, err := devidentity.Converge(ctx, in); err != nil || again.Report.Changed() {
 		t.Errorf("converge after the rotation: %v, changes %v", err, again.Report.Changes)
 	}
+}
+
+// appleKeyE2E is a private key in the form of Apple's .p8 file. Zitadel signs
+// the client secret with it when a sign-in starts, so it has to parse.
+func appleKeyE2E(t *testing.T) string {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 }
 
 func sameScopes(a, b []string) bool {

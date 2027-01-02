@@ -67,6 +67,8 @@ const runLockKey = 7250513029716893483
 // record must stay locked across a golang-migrate write (adoption, Force),
 // the record's lock is held at SESSION level around both, with the record's
 // own transaction committed before golang-migrate runs (withSessionLock).
+// Its Run opens no transaction, so a migration does run inside one of ours,
+// with its version (wholefile.go).
 
 // lockRun waits until conn's session holds the run lock, polling (see A
 // WAITER HOLDS NOTHING below). The caller keeps conn for the whole run and

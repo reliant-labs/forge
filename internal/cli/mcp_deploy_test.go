@@ -377,6 +377,7 @@ func TestExplainForgeError(t *testing.T) {
 		{exitRefused, cloud.ReasonClaimableClaimed, "", "login && ", "no", "claimed"},
 		{exitUndetermined, ReasonNoControlPlaneCredential, "", "env deploy prod --claimable", "no", "no Reliant credential"},
 		{exitWrong, cloud.ReasonClientUpgradeRequired, "", "npx -y @reliantlabs/forge@latest", "no", "older"},
+		{exitNeedsHuman, reasonAccessPersonRequired, "", "", "no", "a person's act"},
 		{exitWrong, "", "Error: forge.yaml not found in current directory", "project new --in-place --kind site", "no", "not a forge project"},
 		{exitTimedOut, "", "", "obs check prod --wait", "later", "still progressing"},
 		{exitQueued, "", "", "", "no", "action URL"},
@@ -486,6 +487,26 @@ func TestClaimableResultSaysLiveOnlyWhenVerified(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The agent that deployed reads the tool's result, not forge's stderr, so the
+// platform's vulnerability warning must reach it there.
+func TestClaimableToolResultCarriesTheVulnerabilityWarning(t *testing.T) {
+	const warning = "Release v1 has a known vulnerability to fix: CVE-1 in npm."
+	doc, ok := lastDeployDocument(`{"ok":true,"vulnerability_warning":"` + warning + `"}`)
+	if !ok || doc.VulnerabilityWarning != warning {
+		t.Fatalf("lastDeployDocument = %+v, %v", doc, ok)
+	}
+	for _, tc := range []struct{ warning, want string }{{warning, "Warning:    " + warning + "\n"}, {"", ""}} {
+		out := claimableToolResult(&claimableDeployResult{OK: true, State: "live", VulnerabilityWarning: tc.warning})
+		text := out.Content[0].(*mcp.TextContent).Text
+		if got := strings.Contains(text, "Warning:"); got != (tc.want != "") || !strings.Contains(text, tc.want) {
+			t.Errorf("warning %q: text is\n%s", tc.warning, text)
+		}
+		if _, got := out.StructuredContent.(map[string]any)["vulnerability_warning"]; got != (tc.want != "") {
+			t.Errorf("warning %q: structured content is %v", tc.warning, out.StructuredContent)
+		}
 	}
 }
 

@@ -31,14 +31,15 @@ func TestMapUsers(t *testing.T) {
 		{UserID: "u-pass", Provider: "email", ProviderID: "u-pass"},
 		{UserID: "u-social", Provider: "github", ProviderID: "583231", IdentityData: json.RawMessage(`{"user_name":"carol"}`)},
 		{UserID: "u-social", Provider: "google", IdentityData: json.RawMessage(`{"sub":"109876543210"}`)}, // pre-provider_id GoTrue
-		{UserID: "u-social", Provider: "apple", ProviderID: "000.abc"},
+		{UserID: "u-social", Provider: "apple", ProviderID: "000123.abc.0456"},
+		{UserID: "u-social", Provider: "azure", ProviderID: "az-1"},
 	}
 	plan := MapUsers(users, identities)
 
 	if len(plan.Rows) != 3 || len(plan.Skipped) != 5 {
 		t.Fatalf("%d rows, %d skipped; want 3 and 5: %+v", len(plan.Rows), len(plan.Skipped), plan.Skipped)
 	}
-	if plan.WithPassword != 2 || plan.SocialOnly != 1 || plan.Unverified != 1 || plan.AppRoles != 1 || plan.LinksDropped["apple"] != 1 {
+	if plan.WithPassword != 2 || plan.SocialOnly != 1 || plan.Unverified != 1 || plan.AppRoles != 1 || len(plan.LinksDropped) != 1 || plan.LinksDropped["azure"] != 1 {
 		t.Errorf("counts: %+v", plan)
 	}
 	ada := plan.Rows[0]
@@ -49,7 +50,7 @@ func TestMapUsers(t *testing.T) {
 		t.Errorf("ada metadata %q: GoTrue's own keys must be dropped", got)
 	}
 	carol := plan.Rows[2]
-	if carol.PasswordHash != "" || len(carol.Links) != 2 || carol.Links[0].ProviderUserID != "583231" || carol.Links[1].ProviderUserID != "109876543210" {
+	if carol.PasswordHash != "" || len(carol.Links) != 3 || carol.Links[0].ProviderUserID != "000123.abc.0456" || carol.Links[1].ProviderUserID != "583231" || carol.Links[2].ProviderUserID != "109876543210" {
 		t.Errorf("carol: %+v", carol)
 	}
 

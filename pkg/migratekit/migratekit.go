@@ -130,6 +130,10 @@ type Migrator struct {
 	db *sql.DB
 	// source is what this binary embeds, parsed once at Open.
 	source sourceSet
+	// files holds source's files in dir, for ShowStopped. Nil unless Open
+	// built the Migrator.
+	files fs.FS
+	dir   string
 	// run is the limits every statement the run issues is guarded by
 	// (locktimeout.go): its migrations, through bindMigrate, and its grants.
 	run RunOptions
@@ -139,12 +143,16 @@ type Migrator struct {
 	// dashRefs are the embedded migrations that name the dashboard role
 	// (dashboard.go).
 	dashRefs []dashboardRef
-	// afterStoppedCheck, when a test sets it, runs inside ForceStopped
+	// afterStoppedCheck, when a test sets it, runs inside repairStopped
 	// between its check and its first write, still holding the locks.
 	afterStoppedCheck func()
 	// indexFiles are the embedded migrations that build or drop one index and
 	// can simply be run again (indexfile.go), by version.
 	indexFiles map[uint]*indexFile
+	// reopen opens another session of pool when the Migrator's was lost in a
+	// COMMIT (wholefile.go).
+	reopen func(context.Context) (*Migrator, error)
+	pool   *sql.DB
 }
 
 // Open builds a Migrator over the embedded migration set in opts.FS, on one
@@ -211,6 +219,14 @@ func Open(opts Options) (*Migrator, error) {
 		return nil, fmt.Errorf("open migrator: %w", err)
 	}
 	mg.db = db
+	mg.files, mg.dir = opts.FS, dir
+	mg.reopenOn(db, func(ctx context.Context) (*Migrator, error) {
+		src, err := iofs.New(opts.FS, dir)
+		if err != nil {
+			return nil, err
+		}
+		return openSession(ctx, db, src, embedded, index, opts.Run, cfg)
+	})
 	mg.grants = grants
 	mg.dashRefs = dashRefs
 	return mg, nil
@@ -415,12 +431,7 @@ type Result struct {
 // On error the Result still says what the run did before it failed: Before,
 // and Adopted when an adoption committed — a later refusal does not undo it.
 func (mg *Migrator) Up() (res Result, err error) {
-	ctx := context.Background()
-	err = withRunLock(ctx, mg.conn, func() error {
-		res, err = mg.up(ctx)
-		return err
-	})
-	return res, err
+	return mg.goOn(context.Background(), mg.up)
 }
 
 // up is Up's body, run on mg.conn while it holds the run lock. Apply runs it
@@ -457,6 +468,9 @@ func (mg *Migrator) up(ctx context.Context) (res Result, err error) {
 	mg.warnInvalidIndexes(ctx, res.Before)
 	applied, err := mg.apply(mg.m.Up)
 	if err != nil {
+		if unknown := (*CommitUnknownError)(nil); errors.As(err, &unknown) {
+			return res, err // The session is gone.
+		}
 		if recErr := recordFailedRun(ctx, mg.conn, mg.m, mg.source, res.Before); recErr != nil {
 			err = errors.Join(err, recErr)
 		}
@@ -491,10 +505,13 @@ func (mg *Migrator) up(ctx context.Context) (res Result, err error) {
 // It runs under the run lock, so it never interleaves with a replica's Up or a
 // server's AutoMigrate. It does not check the state it forces from: a caller
 // that read State first and decided from it can be acting on a state that has
-// changed by the time Force holds the lock. ForceStopped is the step back with
-// that check made under the lock. The record and the version are both written while the
-// session holds appliedLockKey, as adopt does, so no reader sees the two
-// disagree.
+// changed by the time Force holds the lock. ForceStopped (step back) and
+// ConfirmStopped (it is applied) make that check under the lock, so a Force to
+// a version logs a warning that names them. Force(-1) has no checked form, and
+// logs none.
+//
+// The record and the version are both written while the session holds
+// appliedLockKey, as adopt does, so no reader sees the two disagree.
 //
 // The record is committed FIRST, then the version. A crash between the two
 // leaves the record ahead of a version that is still the old one, and running
@@ -509,6 +526,10 @@ func (mg *Migrator) Force(version int) error {
 	})
 	if err != nil {
 		return fmt.Errorf("force migration version %d: %w", version, err)
+	}
+	if version >= 0 {
+		mg.run.logger().Warn("forced without checking that the schema was still stopped where you saw it",
+			"version", version, "checked_instead", "ConfirmStopped (force --applied) or ForceStopped (force --stopped-at)")
 	}
 	return nil
 }

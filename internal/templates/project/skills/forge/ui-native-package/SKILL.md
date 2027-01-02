@@ -1,6 +1,6 @@
 ---
 name: ui-native-package
-description: The `@<scope>/ui-native` workspace package — what ships, the web/native gap, ownership rules, and when to outgrow it for Tamagui or Unistyles.
+description: The `@<scope>/ui-native` workspace package — what ships, ownership, and choosing StyleSheet, Uniwind, Tamagui, or Unistyles.
 ---
 
 # UI Native Package
@@ -96,61 +96,64 @@ rm packages/ui-native/src/components/button.tsx
 forge generate
 ```
 
-## When to outgrow this
+## Choosing a styling and component approach
 
-The point at which you should reach for a real design system rather
-than extending `ui-native`:
+The scaffold's StyleSheet primitives are the safe starting point, not a
+complete design system. Extend the owned components when that is enough;
+share business logic, theme tokens and variant names across web and native
+while letting controls follow their platform's interaction patterns. A
+shared component library is useful when a team values one implementation
+across both platforms enough to accept its constraints; it does not make a
+web table or sidebar a good mobile interaction automatically.
 
-- You want **one component library across web AND native** (write
-  `<Button>` once, render on both platforms).
-- You need **runtime theme switching**, brand variants, or a
-  token graph (primary-dark, primary-hover, primary-pressed, …).
-- You need DataTable / Sidebar / NavHeader equivalents that work on
-  mobile.
-- You want **animation primitives** (Reanimated bindings, layout
-  transitions) baked in.
+### Uniwind or StyleSheet
 
-Two paths forward:
+[Uniwind](https://uniwind.dev/) offers Tailwind-style classes for React
+Native, making styling vocabulary more familiar to a team using Tailwind on
+the web. It is a styling layer, not a shared component library: keep native
+components and test their behavior independently. Forge's current native
+primitives use StyleSheet; Uniwind is not the scaffold default. A team can
+opt in for its own app, but should validate its exact Expo, React Native,
+Metro and Uniwind versions rather than assume a web class works on native.
+
+Before making Uniwind a native default, exercise Button, Input and a dialog
+on iOS and Android, in light and dark modes, at the largest text size, with
+VoiceOver and TalkBack, custom fonts and images, press and disabled states,
+and a release build. Check class coverage too: a historical sample in
+[control-plane #6739](https://github.com/reliant-labs/control-plane/issues/6739)
+found 7 of 26 classes from Forge's Button were dropped. That sample is not a
+claim about current versions. The same investigation identified import
+interception and an Expo asset-loading regression as upgrade risks: gate Expo
+upgrades on a build that loads an image and font. If validation fails, stay
+with StyleSheet and tokens rather than silently shipping lost styles. A
+single token source with a web/native drift test is a separate prerequisite
+for keeping themes aligned; the scaffold does not promise that alignment.
 
 ### Tamagui
 
-[Tamagui](https://tamagui.dev) compiles down to native StyleSheet on
-RN and CSS-in-JS on web from one component definition. Migration
-shape:
+[Tamagui](https://tamagui.dev/) is an opt-in worth evaluating when one
+component set for web and native is a priority and the team accepts a more
+opinionated design and build setup. Forge does not scaffold it. Migration is
+not a mechanical search-and-replace: map tokens and variants, integrate its
+build configuration, then verify accessibility, platform-specific behavior,
+and visual states on both targets. The owned `ui-native` files can be
+replaced incrementally as those checks pass.
 
-```bash
-cd packages/ui-native
-pnpm add tamagui @tamagui/config react-native-reanimated@4.7.1  # the version your app declares; `npx expo install` picks it
-```
+The comparison recorded in [control-plane #6739](https://github.com/reliant-labs/control-plane/issues/6739)
+found a small test page grew from 73 KB to 137 KB gzipped with the tested
+Tamagui Tailwind-mode port, and some hover and disabled styles disappeared
+without an error. It also recorded dependency and Metro compatibility
+problems in the versions tested. These are historical results, not claims
+about today's releases: repeat the bundle and compatibility checks against
+your actual stack. Forge's recorded reconsideration criteria were current
+Tailwind and Expo support, a second regular maintainer, and under roughly
+25 KB added on the same page, or demand from several customers; meeting
+those criteria is not a substitute for testing the app itself.
 
-Replace `colors` / `spacing` / `radius` in `tokens.ts` with a Tamagui
-config object, then rewrite each primitive as a Tamagui `styled()`
-component. Because everything was a thin RN primitive, the
-search-and-replace is mechanical: `Pressable` → `styled(Pressable, {...})`,
-inline `style={…}` → variant props.
-
-### Unistyles
-
-[react-native-unistyles](https://www.unistyl.es/) is a lighter-weight
-option that adds theming + responsive breakpoints + variants on top of
-StyleSheet, but stays RN-only. If you don't need a unified web library
-this is the smaller migration.
-
-Either way: `ui-native` was scaffolded as a one-time copy so you can
-delete it freely once you've replaced the surface.
-
-## Why not just ship Tamagui by default?
-
-- **Lock-in.** Tamagui is opinionated; not every team wants the
-  compile-time component model.
-- **Build complexity.** Tamagui's compiler is an extra babel + metro
-  setup step that adds friction to a fresh scaffold.
-- **Scope.** Forge's job is the scaffolding seam — once that seam
-  exists, picking a design system is a project decision, not a
-  generator one.
-
-The thin primitive set keeps the seam working out-of-the-box so an
-agent can ship a screen on day 1 without picking a design system.
+[React Native Unistyles](https://www.unistyl.es/) is another option for teams
+seeking native theming, responsive breakpoints and variants without adopting
+one shared web/native component set. Evaluate its current compatibility and
+migration cost for your app rather than assuming it is always smaller.
 
 ## See also
 

@@ -385,6 +385,37 @@ printf '%s\n' '{"Action":"pass","Package":"fixture/package","Test":"TestCheap","
 	}
 }
 
+// TestIntegrationLaneLeavesItsRerunEnvironment pins what control-plane's main
+// gate reads to run a failed test of the integration lane again: without these
+// variables its envtest and ClickStack tests skip, and the rerun repeats nothing.
+func TestIntegrationLaneLeavesItsRerunEnvironment(t *testing.T) {
+	testkit.Slow(t, "execs bash")
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"scripts/ci-test-integration.sh": readText(t, filepath.Join("..", "..", "scripts", "ci-test-integration.sh")),
+		"scripts/ci-go-test.sh":          readText(t, filepath.Join("..", "..", "scripts", "ci-go-test.sh")),
+		"scripts/ci-quarantine-skip.sh":  readText(t, filepath.Join("..", "..", "scripts", "ci-quarantine-skip.sh")),
+		// setup-envtest (go run) answers with its directory.
+		"go": "#!/usr/bin/env bash\n[ \"$1\" != run ] || { echo /opt/envtest/bin; exit 0; }\n",
+	} {
+		writeExecutable(t, filepath.Join(root, name), content)
+	}
+	cmd := exec.Command("bash", "scripts/ci-test-integration.sh", "integration")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"),
+		installStubForge(t, root), "FORGE_LOG="+filepath.Join(root, "forge-log"), "STUB_RUN="+filepath.Join(root, "run"), "STUB_STDOUT=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("ci-test-integration.sh integration: %v\n%s", err, out)
+	}
+	got := readText(t, filepath.Join(root, "run", "integration", "rerun.env"))
+	if want := "KUBEBUILDER_ASSETS=/opt/envtest/bin\nRUN_CLICKSTACK_CONTRACT=1\n"; got != want {
+		t.Errorf("rerun.env = %q, want %q", got, want)
+	}
+}
+
 // TestVulnSBOMStepPullsTheDatabaseFirst pins the build job's SBOM scan:
 // while vuln-gate does not gate (forge.yaml's lint.rules sets it to warn),
 // `forge ci vuln-sbom` never downloads the

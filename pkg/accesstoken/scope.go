@@ -565,11 +565,13 @@ const (
 	// visibility). Implies status:write at the point of use (a holder that
 	// can publish can draft). Held by grant (the admin bundle), NEVER ON A
 	// DAEMON and never elevated to on demand: public words speak for the
-	// company, and an agent's credential never publishes them (proposal
-	// decision 4). A control plane further requires a PERSON in a browser
-	// session for every act this scope covers; that is the control plane's
-	// check, made with the credential's identity, and the scope alone never
-	// satisfies it.
+	// company, so an agent publishes them only with a token a person made
+	// for it to (proposal decision 4, as replaced on 2027-01-01). A control
+	// plane admits updates, hides and overrides from a person's browser
+	// session or from a personal access token that person created there with
+	// this scope, and visibility from the browser session alone; that is the
+	// control plane's check, made with the credential's identity, and the
+	// scope alone never satisfies it.
 	ScopeStatusPublish Scope = "status:publish"
 
 	// The two scopes below are an app's admin actions: the support and

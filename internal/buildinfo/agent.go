@@ -1,5 +1,7 @@
 package buildinfo
 
+import "regexp"
+
 // agent.go — "which coding agent is running this command?", answered from the
 // environment the agent's shell tool injects. Two consumers read it: `forge
 // project new` picks the files to scaffold for that agent
@@ -54,7 +56,8 @@ func agentMarkers() []struct {
 // DetectAgent reports which coding agent is running this process, from the
 // markers above, and the variable that identified it. It returns ("", "") when
 // none is set. Only the variable's NAME is ever reported: values such as a
-// codex thread id are per-session identifiers and never leave the process.
+// codex thread id are per-session identifiers and never leave the process. The
+// one exception is Reliant's own chat and thread id (ReliantOrigin).
 // getenv is os.Getenv in production.
 func DetectAgent(getenv func(string) string) (agent, marker string) {
 	for _, m := range agentMarkers() {
@@ -65,4 +68,26 @@ func DetectAgent(getenv func(string) string) (agent, marker string) {
 		}
 	}
 	return "", ""
+}
+
+// reliantIDPattern bounds an id to an opaque token, so a stray value never
+// becomes a header the request cannot carry.
+var reliantIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+
+// ReliantOrigin is the Reliant chat and thread whose agent is running this
+// process, each "" when unknown. A database query names them, so the read is
+// recorded with the chat it came from; they go nowhere else, telemetry
+// included. Only when DetectAgent says reliant, and only Reliant's own two
+// variables are read: no other agent's id is ever looked at.
+func ReliantOrigin(getenv func(string) string) (chatID, threadID string) {
+	if agent, _ := DetectAgent(getenv); agent != AgentReliant {
+		return "", ""
+	}
+	id := func(name string) string {
+		if v := getenv(name); reliantIDPattern.MatchString(v) {
+			return v
+		}
+		return ""
+	}
+	return id("RELIANT_CHAT_ID"), id("RELIANT_THREAD_ID")
 }

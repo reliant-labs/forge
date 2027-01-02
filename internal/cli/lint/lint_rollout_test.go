@@ -16,6 +16,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/linter/migrationlint"
 	"github.com/reliant-labs/forge/internal/releasekey"
 )
 
@@ -511,11 +512,14 @@ func TestRulesThisChangeAddsAreKeyedToNextVersion(t *testing.T) {
 // addedRulesOffNextVersion names each rule a change adds (in the tree, here,
 // but not in the base, carried) whose row says anything but nextRelease, or
 // whose nextRelease a release has already answered: a rule that shipped, was
-// reverted and comes back would gate on the window it had then.
+// reverted and comes back would gate on the window it had then. It also names
+// an added rule whose nextRelease row has no Grace: arrivalFindings refuses
+// every release that would be the first to ship it, so without this the row
+// merges and stops the releases after it (forge#4295, v1.72.0).
 func addedRulesOffNextVersion(groups []rolloutGroup, base string, here, carried map[string]bool) []string {
 	var out []string
 	for _, g := range groups {
-		if g.unreleased {
+		if g.unreleased && g.Grace != nil {
 			continue
 		}
 		var added []string
@@ -524,7 +528,14 @@ func addedRulesOffNextVersion(groups []rolloutGroup, base string, here, carried 
 				added = append(added, rule)
 			}
 		}
-		if len(added) > 0 {
+		switch {
+		case len(added) == 0:
+		case g.unreleased:
+			out = append(out, fmt.Sprintf("%s: this change adds the rule(s) (base %.12s does not carry them), "+
+				"but their nextRelease row grants no warning window, and the release cut refuses such a row: add Grace: &rolloutGrace{Reason: \"...\"}, "+
+				"also for a rule that only ever warns, since grace softens errors alone (a rule that gates on arrival is the owner's call: ask first)",
+				strings.Join(added, ", "), base))
+		default:
 			out = append(out, fmt.Sprintf("%s: this change adds the rule(s) (base %.12s does not carry them), "+
 				"but their row names %s, which may be tagged before this merges: write IntroducedIn: nextRelease, with no Grace.Until (and drop the rule from %s if it is listed there)",
 				strings.Join(added, ", "), base, g.IntroducedIn, releasekey.LedgerFile))
@@ -566,6 +577,16 @@ func TestAddedRulesOffNextVersion(t *testing.T) {
 	}
 	if got := addedRulesOffNextVersion(next("lint-rule seo-title-missing v1.11.0\n"), base, here, carried); len(got) != 1 || !strings.Contains(got[0], "drop the rule from internal/releasekey/released.txt") {
 		t.Errorf("a rule that shipped in v1.11.0, was reverted and comes back: got %q, want one finding naming the ledger", got)
+	}
+	// killed-run-needs-repair (#4295): a nextRelease row with no Grace passed
+	// here, and the cut of v1.72.0 refused it. A rule the base carries already
+	// is not this change's to answer for.
+	noGrace := []rolloutGroup{{IntroducedIn: "v1.13.0", Rules: []string{"seo-title-missing"}, unreleased: true}}
+	if got := addedRulesOffNextVersion(noGrace, base, here, carried); len(got) != 1 || !strings.HasPrefix(got[0], "seo-title-missing: ") || !strings.Contains(got[0], "grants no warning window") {
+		t.Errorf("a new rule keyed nextRelease with no Grace: got %q, want one finding naming it and the missing window", got)
+	}
+	if got := addedRulesOffNextVersion(noGrace, base, here, map[string]bool{"seo-title-missing": true}); len(got) != 0 {
+		t.Errorf("a rule the base carries, with no Grace: got %q, want none", got)
 	}
 	// A rule this tree cannot see as a literal is reported by the caller,
 	// never as an added rule.
@@ -936,6 +957,74 @@ func TestPinDecidesWhetherARuleStillWarns(t *testing.T) {
 				t.Errorf("grace note = %+v", got[0].Grace)
 			}
 		})
+	}
+}
+
+// killed-run-needs-repair has a grace row because a release cut refuses a new
+// rule without one, not because it is to gate: the end of the window must not
+// turn its warning into an error. Real findings of the real lane, graded at
+// each pin around the window; only lint.rules raises them.
+func TestKilledRunNeedsRepairStaysAWarningAtAnyPin(t *testing.T) {
+	if testing.Short() {
+		t.Skip("execs git; runs in task test")
+	}
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	migrations := filepath.Join(dir, "db", "migrations")
+	mustMkdirAll(t, migrations)
+	mustWrite(t, filepath.Join(migrations, "20260101000000_a.up.sql"), "CREATE TABLE a (id INT);\n")
+	git("init", "-q", "--initial-branch=main")
+	git("add", "-A")
+	git("commit", "-qm", "main")
+	git("checkout", "-q", "-b", "feature")
+	mustWrite(t, filepath.Join(migrations, "20260102000000_do.up.sql"), "DO $$ BEGIN UPDATE a SET id = 1; END $$;\n")
+
+	const rule = migrationlint.RuleKilledRunNeedsRepair
+	all, laneGates, err := lintMigrationSafetyDir(migrations, migrationlint.DefaultConfig(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []lintJSONFinding
+	for _, f := range all {
+		if f.Rule == rule {
+			found = append(found, f)
+		}
+	}
+	if len(found) != 1 || laneGates {
+		t.Fatalf("want one %s finding and a lane that does not gate, got %+v, gates=%v", rule, all, laneGates)
+	}
+
+	ro := lintRollouts[rule]
+	if ro.GatesFrom == "" {
+		t.Fatalf("%s has no grace row: a release cut refuses it as gating on arrival", rule)
+	}
+	after := nextMinor(ro.GatesFrom)
+	for _, pin := range []struct{ at, from string }{
+		{ro.IntroducedIn, ""}, {ro.GatesFrom, ""}, {ro.GatesFrom, ro.IntroducedIn}, {after, ro.GatesFrom}, {"", ""},
+	} {
+		withPreviousPin(t, pin.from)
+		got, gated := gradeProjectLane(pinnedCfg(pin.at, nil), found, laneGates)
+		if gated || len(got) != 1 || got[0].Severity != lintSevWarning || got[0].Grace != nil {
+			t.Errorf("at %q (from %q): got %+v, gates=%v; want the plain warning", pin.at, pin.from, got, gated)
+		}
+		got, gated = gradeProjectLane(pinnedCfg(pin.at, map[string]string{rule: "error"}), found, laneGates)
+		if !gated || len(got) != 1 || got[0].Severity != lintSevError {
+			t.Errorf("at %q with lint.rules error: got %+v, gates=%v; want an error that gates", pin.at, got, gated)
+		}
+	}
+
+	// The window really is over at these pins: an error of the same rule gates.
+	withPreviousPin(t, ro.IntroducedIn)
+	asError := found[0]
+	asError.Severity = lintSevError
+	if _, gated := gradeProjectLane(pinnedCfg(ro.GatesFrom, nil), []lintJSONFinding{asError}, true); !gated {
+		t.Errorf("an error of %s does not gate at %s: this test grades inside the window", rule, ro.GatesFrom)
 	}
 }
 

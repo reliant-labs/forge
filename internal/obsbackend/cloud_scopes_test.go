@@ -51,6 +51,14 @@ func TestEveryTelemetryProcedureDeclaresItsScope(t *testing.T) {
 				return true
 			}
 			seen++
+			// status:publish is never elevated to on demand, so these two
+			// are called with the credential as it is (cloud_scopes.go).
+			if proc == procPublishStatusUpdate || proc == procHideStatusUpdate {
+				if scope, ok := declared[proc]; ok {
+					t.Errorf("%s declares %q: forge must not elevate to publish", proc, scope)
+				}
+				return true
+			}
 			if _, ok := declared[proc]; !ok {
 				t.Errorf("%s (%s) names %s but DeclareCloudScopes does not declare its scope", name, fset.Position(lit.Pos()), proc)
 			}
@@ -70,7 +78,7 @@ func TestEveryTelemetryProcedureDeclaresItsScope(t *testing.T) {
 			t.Errorf("%s declares %q, want status:write (drafting a status incident or maintenance window)", draft, declared[draft])
 		}
 	}
-	for _, read := range []string{procListStatusIncidents, procListStatusMaintenance, procListMaintenanceWindows} {
+	for _, read := range []string{procGetStatusPage, procListStatusIncidents, procListStatusMaintenance, procListMaintenanceWindows} {
 		if declared[read] != "obs:read" {
 			t.Errorf("%s declares %q, want obs:read", read, declared[read])
 		}

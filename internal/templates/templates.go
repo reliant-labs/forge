@@ -128,6 +128,9 @@ func FuncMap() template.FuncMap {
 		// `{{if connectV2 .}}` rather than `.ConnectV2`, which would fail
 		// on the many callers whose data never grew the field.
 		"connectV2": connectV2,
+		// goToolchain is the `toolchain` line a generated go.mod or go.work
+		// carries beside its `go` line, "" when that line already asks as much.
+		"goToolchain": goToolchainFor,
 	}
 }
 
@@ -458,7 +461,7 @@ type CIWorkflowData struct {
 	Module       string
 	FrontendName string // first frontend name for dependabot
 
-	// GitHubOwner is the inferred GitHub owner for default CODEOWNERS entries.
+	// GitHubOwner is the inferred GitHub owner the CODEOWNERS example names.
 	// Empty when we couldn't confidently infer one (e.g. non-github module
 	// path), in which case the CODEOWNERS template emits no file contents and
 	// the generator drops the file. Populated by the generator from the
@@ -523,6 +526,28 @@ type FrontendCIConfig struct {
 	// PackageManager owns the frontend's install: "pnpm", "npm" or "yarn".
 	// Empty means pnpm, the manager a scaffolded frontend pins.
 	PackageManager string
+	// InstallRoot is set only for a member of a pnpm workspace: the
+	// project-relative directory ("." for the project root) that holds the
+	// one lockfile and that an install runs in. Empty means Path.
+	InstallRoot string
+}
+
+// InstallDir is the project-relative directory the frontend's install runs in
+// and its lockfile lives in.
+func (f FrontendCIConfig) InstallDir() string {
+	if f.InstallRoot != "" {
+		return f.InstallRoot
+	}
+	return f.Path
+}
+
+// LockPath is the project-relative lockfile that governs the frontend, as a
+// workflow names it (a cache key).
+func (f FrontendCIConfig) LockPath() string {
+	if f.InstallRoot == "" {
+		return f.Path + "/" + f.Lockfile()
+	}
+	return path.Join(f.InstallRoot, f.Lockfile())
 }
 
 // PM is the frontend's package manager, defaulting to pnpm.
@@ -618,6 +643,20 @@ func FrontendsSharingDir(fes []FrontendCIConfig) map[string]string {
 // keys — range over.
 func (d CIWorkflowData) FrontendDirs() []FrontendCIConfig {
 	return UniqueFrontendDirs(d.Frontends)
+}
+
+// FrontendInstalls is one entry per install: FrontendDirs, with the members of
+// a workspace collapsed into the one install that serves them all.
+func (d CIWorkflowData) FrontendInstalls() []FrontendCIConfig {
+	seen := map[string]bool{}
+	var out []FrontendCIConfig
+	for _, fe := range d.FrontendDirs() {
+		if dir := fe.InstallDir(); !seen[dir] {
+			seen[dir] = true
+			out = append(out, fe)
+		}
+	}
+	return out
 }
 
 // DeployEnv represents a single deploy environment (e.g. staging, prod).
@@ -963,6 +1002,17 @@ type FrontendTemplateData struct {
 	// React Native templates reference this in their package.json
 	// workspace deps and example screens.
 	UINativePackage string
+	// CorePackage is the npm package name of the shared DOM-free logic
+	// package (packages/core), e.g. "@myapp/core". Set only for an app that
+	// consumes it; the app's src/lib modules then import their portable
+	// halves from it and keep their app-owned state. Empty renders the same
+	// modules self-contained.
+	CorePackage string
+	// CoreModule selects which module of packages/core a src/lib template
+	// renders ("format", "query-key", …): the shared templates are the one
+	// source of both the self-contained app files and the package's modules.
+	// Empty renders the app file.
+	CoreModule string
 	// Output selects the Next.js build/runtime shape. Mirrors
 	// config.FrontendConfig.Output. Only the nextjs templates read it
 	// (`next.config.ts.tmpl`); other template trees ignore it.

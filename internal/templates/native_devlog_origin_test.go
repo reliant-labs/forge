@@ -28,7 +28,7 @@ func TestNativeDevlogReadsOriginEnvStatically(t *testing.T) {
 // previous userMessage helper produced the generic retry copy; both shared
 // helpers map it back, and still import only the portable /interceptors entry.
 func TestNativeSharedHelpersKeepGenericErrorCopy(t *testing.T) {
-	for _, path := range []string{"shared/src/lib/query-client.ts", "shared/src/hooks/use-optimistic-mutation.ts"} {
+	for _, path := range []string{"shared/src/lib/query-client.ts.tmpl", "shared/src/hooks/use-optimistic-mutation.ts"} {
 		raw, err := FrontendTemplates().Get(path)
 		if err != nil {
 			t.Fatal(err)

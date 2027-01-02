@@ -242,6 +242,7 @@ func collectNamedLaneOutcomes(
 		ctx:          ctx,
 		fix:          fix,
 		strict:       flags.strict,
+		quiet:        flags.quiet,
 		install:      flags.install,
 		installOut:   installOutput(flags.quiet),
 		paths:        paths,

@@ -953,6 +953,11 @@ func (r *upgradeRun) lockTargets() []string {
 	if st, err := os.Stat(filepath.Join(r.projectDir, "packages", "hooks", "package.json")); err == nil && !st.IsDir() {
 		dirs = append(dirs, "packages/hooks")
 	}
+	for _, dir := range generator.PortablePackages(r.projectDir) {
+		if dir != "packages/hooks" {
+			dirs = append(dirs, dir)
+		}
+	}
 	return dirs
 }
 

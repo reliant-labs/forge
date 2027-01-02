@@ -37,7 +37,8 @@ v1.0.0, so it warns at v1.7.0 and gates from the next pin`, and `--json` adds
 
 `forge project upgrade` lists the rules whose grace the pin bump ends under
 "Starts gating" (`starts_gating` in `--json`), with how many of their findings
-now gate, so bump the pin with it rather than by hand.
+now gate, so bump the pin with it rather than by hand. A rule that only ever
+warns is not listed: it gates nothing unless `lint.rules` raises it.
 
 The warning says what to do:
 
@@ -67,7 +68,9 @@ table with `IntroducedIn: nextRelease`, never a version: the release that ships
 the rule records which one that is. A warning window is opt-in: `Grace` records
 why the rule needs it, and the rule gates from the minor after the release that
 ships it. A rule whose commit missed a tag ships in the next release and warns
-through that release (owner, forge#2638). The cohort first declared as v1.9.0 missed that tag, so it ships
+through that release (owner, forge#2638). A rule that never reports an error is
+named in its row's `Advisory` too; `TestAdvisoryRulesNeverReportAnError` reads the
+source and says when one is missing. The cohort first declared as v1.9.0 missed that tag, so it ships
 in v1.10.0 and gates from v1.11.0; `crud-table-unowned`, declared v1.10.0,
 missed that tag, so it ships in v1.11.0 and gates from v1.12.0. Rules whose
 windows were closed in #2410 stay closed. `TestRolloutRowsAreWellFormed`

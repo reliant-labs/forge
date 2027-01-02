@@ -1,4 +1,6 @@
-go {{.GoVersion}}
+go {{.GoVersion}}{{with goToolchain .GoVersion}}
+
+toolchain {{.}}{{end}}
 
 use (
 	.

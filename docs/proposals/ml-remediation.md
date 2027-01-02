@@ -447,7 +447,10 @@ Three, each showing something different:
   correlation id, **not** `Event.ID`. Each lifecycle event gets a separate
   UUIDv5 in a fixed remediation-event namespace, derived from (action id,
   lifecycle transition, occurrence id). For a transition that occurs only
-  once, the occurrence id is a fixed value shared by both planners. Repeatable
+  once, the occurrence id is a fixed value shared by both planners. A proposal
+  of an executor in `act` uses the reason it waits (`awaiting_approval`)
+  instead, so it is reported again when that reason changes: the control plane
+  refreshes the action's row and records no second event. Repeatable
   transitions (for example, a later failed execution attempt) use a distinct
   occurrence id, allocated before reporting and retained in the local Event
   for replay. Retries of the same transition occurrence reuse that tuple and

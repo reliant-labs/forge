@@ -150,7 +150,11 @@ func (e *Executor) wasApplied(id string) bool {
 }
 
 func (e *Executor) emitOnce(ctx context.Context, a mlremediate.Action, transition, reason string, now time.Time) {
-	e.Emit(ctx, Report{Action: a, Transition: transition, OccurrenceID: OccurrenceOnce, Reason: reason, At: now})
+	occurrence := OccurrenceOnce
+	if transition == TransitionProposed && reason != "" {
+		occurrence = reason
+	}
+	e.Emit(ctx, Report{Action: a, Transition: transition, OccurrenceID: occurrence, Reason: reason, At: now})
 }
 
 // emitFailed reports a failed attempt once per (action, reason): a fresh

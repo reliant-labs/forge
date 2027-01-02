@@ -183,7 +183,7 @@ func TestAct_RestartWorkersResumeSurvivesDelayedApprovalAndRestart(t *testing.T)
 		t.Fatalf("not both await approval: %v", e.History())
 	}
 	ok := func(id string) Approval {
-		return Approval{ActionID: id, PolicyDigest: e.Policy.Digest(), ExpiresAt: e.now().Add(time.Hour)}
+		return Approval{ActionID: id, PolicyDigest: e.Policy.Digest(), Pods: []string{"w-0"}, ExpiresAt: e.now().Add(time.Hour)}
 	}
 	e.work = Work{Approved: []Approval{ok(restartID)}}
 	if err := e.PlanOnce(ctx); err != nil {

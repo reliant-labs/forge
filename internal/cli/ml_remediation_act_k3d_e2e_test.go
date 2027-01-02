@@ -159,7 +159,7 @@ func TestE2ENightlyMLRemediationExecutorActChaos(t *testing.T) {
 	var approvals []mlremediator.Approval
 	for _, r := range awaiting {
 		approvals = append(approvals, mlremediator.Approval{ActionID: r.Action.ID, ApprovedBy: "e2e@example.com",
-			ApprovedAt: time.Now(), ExpiresAt: time.Now().Add(30 * time.Minute), PolicyDigest: policy.Digest()})
+			ApprovedAt: time.Now(), ExpiresAt: time.Now().Add(30 * time.Minute), PolicyDigest: policy.Digest(), Pods: r.Action.Pods})
 	}
 	cp.setWork(mlremediator.Work{Cursor: "approved", Approved: approvals})
 	for _, do := range []string{mlremediate.DoCordonNode, mlremediate.DoReplace} {

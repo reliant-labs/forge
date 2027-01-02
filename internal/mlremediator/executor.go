@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	"github.com/google/uuid"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -120,10 +121,13 @@ type Executor struct {
 
 	mu       sync.Mutex
 	reported map[string]bool
-	history  []Report
-	signals  []Signal
-	work     Work
-	crds     []schema.GroupVersionKind
+	// shown is each action's newest report that gave the control plane the pods
+	// a person decides on (showsPods).
+	shown   map[string]Report
+	history []Report
+	signals []Signal
+	work    Work
+	crds    []schema.GroupVersionKind
 
 	// Act mode's state (act.go).
 	resumes    map[string]*pendingResume
@@ -174,7 +178,7 @@ func (e *Executor) Poke() {
 func (e *Executor) Init(ctx context.Context) error {
 	e.trigger = make(chan struct{}, 1)
 	e.recorder = Recorder{Kube: e.Kube, Namespace: e.Namespace}
-	e.reported = map[string]bool{}
+	e.reported, e.shown = map[string]bool{}, map[string]Report{}
 	e.buffer.Max = maxQueuedReports
 	poke := toolscache.ResourceEventHandlerFuncs{
 		AddFunc:    func(any) { e.Poke() },
@@ -296,6 +300,9 @@ func (e *Executor) replay(ctx context.Context) error {
 		if e.reported[r.Key()] || (r.Transition == TransitionProposed && last[r.Action.ID] != r.Key()) {
 			continue
 		}
+		if r.showsPods() && last[r.Action.ID] == r.Key() {
+			e.shown[r.Action.ID] = r
+		}
 		e.reported[r.Key()] = true
 		e.history = append(e.history, r)
 		e.buffer.Add(r)
@@ -308,14 +315,15 @@ func (e *Executor) replay(ctx context.Context) error {
 	return nil
 }
 
-// lastProposals is the key of each action's newest proposal. The control plane
-// keeps the last one it is sent, and Events are listed in no order of time: an
-// older one is not replayed, and not counted as reported either, so the plan
-// reports it again if it is what holds now.
+// lastProposals is the key of each action's newest proposal, or of the approval
+// turned down since, which made it a proposal again. The control plane keeps
+// the last one it is sent, and Events are listed in no order of time: an older
+// one is not replayed, and not counted as reported either, so the plan reports
+// it again if it is what holds now.
 func lastProposals(rs []Report) map[string]string {
 	newest := map[string]Report{}
 	for _, r := range rs {
-		if have, ok := newest[r.Action.ID]; r.Transition == TransitionProposed && (!ok || r.At.After(have.At)) {
+		if have, ok := newest[r.Action.ID]; r.showsPods() && (!ok || r.At.After(have.At)) {
 			newest[r.Action.ID] = r
 		}
 	}
@@ -334,7 +342,7 @@ func (e *Executor) pullLoop(ctx context.Context) {
 	cursor := ""
 	for ctx.Err() == nil {
 		info := ExecutorInfo{Version: e.Version, PolicyDigest: e.Policy.Digest(), Mode: e.Policy.Mode,
-			Leader: e.Identity, Permissions: e.SelfCheck(ctx)}
+			Leader: e.Identity, Permissions: e.SelfCheck(ctx), ComparesApprovedPods: true}
 		w, err := e.CP.Pull(ctx, cursor, info)
 		if errors.Is(err, ErrOffline) {
 			return
@@ -562,12 +570,23 @@ func proposals(res mlremediate.Result, now time.Time) []Report {
 }
 
 // Emit records a report once (its Event) and queues it for the control
-// plane. A report whose key was emitted before is dropped.
+// plane. A report whose key was emitted before is dropped. A proposal to delete
+// other pods than the ones last shown is a new occurrence: a person approves
+// the pods they were shown, so they must be shown these.
 func (e *Executor) Emit(ctx context.Context, r Report) {
+	r.Reason = cutReason(r.Reason)
 	e.mu.Lock()
+	if r.Transition == TransitionProposed && deletesPods(r.Action) {
+		if last, ok := e.shown[r.Action.ID]; ok && !samePods(last.Action.Pods, r.Action.Pods) {
+			r.OccurrenceID = uuid.NewString()
+		}
+	}
 	if e.reported[r.Key()] {
 		e.mu.Unlock()
 		return
+	}
+	if r.showsPods() {
+		e.shown[r.Action.ID] = r
 	}
 	e.reported[r.Key()] = true
 	e.history = append(e.history, r)

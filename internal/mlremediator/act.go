@@ -41,6 +41,12 @@ import (
 //   - mark: every transition is reported with an occurrence id and recorded
 //     as an Event.
 //
+// An approval to delete pods is for the pods the person was shown. The executor
+// compares them with the plan it is about to carry out and, when they differ,
+// does nothing and turns the approval down (comparePods). A deletion that ends
+// with an error turns it down too: some of the pods may be gone, and what is
+// left is not what the person approved.
+//
 // Guards, before acting: the planner's invariants (max_cordoned, the last
 // schedulable node) and budget, counted from the local record; a budget of
 // 0 is propose only (§4.1), so act then proposes as recommend does; a halt
@@ -67,6 +73,11 @@ const (
 	// and schedulable and nothing in the plan cordons it: the run's pods
 	// would be rescheduled straight back onto it.
 	ReasonNodeSchedulable = "node_schedulable"
+	// ReasonActionChanged turns an approval down: the plan names other pods
+	// than the approved ones. The control plane asks a person again.
+	ReasonActionChanged = "action_changed"
+	// ReasonApprovalWithoutPods is an approval to delete pods that names none.
+	ReasonApprovalWithoutPods = "approval_without_pods"
 )
 
 // errNodeSchedulable is replace's refusal on a Ready, schedulable node.
@@ -161,6 +172,7 @@ func (e *Executor) emitOnce(ctx context.Context, a mlremediate.Action, transitio
 // occurrence id the first time, so a later failure for another reason is
 // its own event, and replanning the same refusal adds none.
 func (e *Executor) emitFailed(ctx context.Context, a mlremediate.Action, reason string, now time.Time) {
+	reason = cutReason(reason) // as the history has it
 	key := a.ID + "\x00" + reason
 	e.mu.Lock()
 	if e.failedSeen == nil {
@@ -211,6 +223,8 @@ func (e *Executor) actOne(ctx context.Context, a mlremediate.Action, planned map
 			return
 		case approval.ExpiresAt.IsZero() || !approval.ExpiresAt.After(now):
 			e.emitFailed(ctx, a, ReasonStale, now)
+			return
+		case !e.comparePods(ctx, a, approval, now):
 			return
 		}
 	}
@@ -265,6 +279,10 @@ func (e *Executor) actOne(ctx context.Context, a mlremediate.Action, planned map
 		return
 	}
 	if err != nil {
+		if a.Approve && deletesPods(a) {
+			e.turnDown(ctx, a, approval, err.Error(), now)
+			return
+		}
 		e.emitFailed(ctx, a, err.Error(), now)
 		return
 	}
@@ -303,6 +321,60 @@ func (e *Executor) approvalFor(id string) (Approval, bool) {
 		}
 	}
 	return Approval{}, false
+}
+
+// comparePods reports whether a may be carried out on the approval: an action
+// that deletes pods only when it would delete the approved ones, all of them
+// and no other. Otherwise nothing is done and the approval is turned down, for
+// good: the pods may change back before the next pull takes it away.
+func (e *Executor) comparePods(ctx context.Context, a mlremediate.Action, approval Approval, now time.Time) bool {
+	if !deletesPods(a) {
+		return true
+	}
+	if len(approval.Pods) == 0 {
+		e.emitFailed(ctx, a, ReasonApprovalWithoutPods, now)
+		return false
+	}
+	if e.turnedDown(a.ID, approval) {
+		return false
+	}
+	if samePods(a.Pods, approval.Pods) {
+		return true
+	}
+	e.turnDown(ctx, a, approval, ReasonActionChanged, now)
+	return false
+}
+
+// turnDown reports that the approval is used up without the action being
+// carried out. The control plane then asks a person again. Each is an
+// occurrence of its own: a second approval can fail for the same reason.
+func (e *Executor) turnDown(ctx context.Context, a mlremediate.Action, approval Approval, reason string, now time.Time) {
+	e.Emit(ctx, Report{Action: a, Transition: TransitionFailed, OccurrenceID: uuid.NewString(),
+		Reason: reason, At: now, ApprovedAt: approval.ApprovedAt})
+}
+
+// turnedDown reports whether the executor, in this life or an earlier one,
+// turned this approval of the action down.
+func (e *Executor) turnedDown(id string, approval Approval) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.ContainsFunc(e.history, func(r Report) bool {
+		return r.Action.ID == id && r.turnsDown() && r.ApprovedAt.Equal(approval.ApprovedAt)
+	})
+}
+
+// deletesPods reports whether the action deletes the pods it names, by those
+// names: a rewind deletes an attempt's, whichever they are.
+func deletesPods(a mlremediate.Action) bool {
+	return a.Do == mlremediate.DoReplace || a.Do == mlremediate.DoRestartWorkers
+}
+
+// samePods compares pod names in any order.
+func samePods(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
 }
 
 // cordon marks the node unschedulable and annotates it with the action id.

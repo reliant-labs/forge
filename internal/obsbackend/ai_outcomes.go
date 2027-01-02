@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/genaisql"
 	"github.com/reliant-labs/forge/pkg/llmprice"
 	"github.com/reliant-labs/forge/pkg/observe/genai"
 	"github.com/reliant-labs/forge/pkg/releasehealth"
@@ -37,6 +38,8 @@ var aiVersionRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+:@/-]{0,127}$`)
 const (
 	aiSQLRange    = "Timestamp >= {from:DateTime64(9)} AND Timestamp < {to:DateTime64(9)}"
 	aiSQLEnvScope = "(empty({env_ids:Array(String)}) OR has({env_ids:Array(String)}, ResourceAttributes['reliant.env.id']))"
+	// aiSQLParentRange is aiSQLRange from genaisql.ParentLookback earlier.
+	aiSQLParentRange = "Timestamp >= {from:DateTime64(9)} - " + genaisql.ParentLookbackSQL + " AND Timestamp < {to:DateTime64(9)}"
 )
 
 func spanAttr(key string) string { return "SpanAttributes['" + key + "']" }
@@ -45,15 +48,7 @@ func eitherAttr(key, fallback string) string {
 	return "if(" + spanAttr(key) + " != '', " + spanAttr(key) + ", " + spanAttr(fallback) + ")"
 }
 
-func sqlStrings(vs []string) string {
-	q := make([]string, len(vs))
-	for i, v := range vs {
-		q[i] = "'" + v + "'"
-	}
-	return "(" + strings.Join(q, ", ") + ")"
-}
-
-// aiCostSQL is one window's model calls, by service and the provider and
+// aiCostSQL is one window's model calls, each counted once, by service and the provider and
 // model that served them: how many, the reported cost and its calls, and,
 // over the calls with no reported cost but token usage, the tokens a list
 // price applies to (the input not read from or written to the cache, clamped
@@ -61,7 +56,7 @@ func sqlStrings(vs []string) string {
 // traces on every row. version, when set, keeps only that service.version's
 // calls.
 func aiCostSQL(version string) (string, error) {
-	where := aiSQLRange + " AND " + aiSQLEnvScope + " AND " + spanAttr(genai.AttrOperationName) + " IN " + sqlStrings(aiModelOps)
+	where := aiSQLRange + " AND " + aiSQLEnvScope + " AND " + genaisql.CountedCall("otel_traces", aiSQLParentRange+" AND "+aiSQLEnvScope, "ResourceAttributes['reliant.env.id']")
 	if version != "" {
 		if !aiVersionRE.MatchString(version) {
 			return "", Wrong("release version %q is not a plain version string; its AI cost cannot be scoped to it", version)

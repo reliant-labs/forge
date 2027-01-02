@@ -73,8 +73,10 @@ func checkAICostStatements(t *testing.T, d dashspec.Dashboard, sc obsquery.Scope
 					t.Errorf("%s: uses {%s}, which the console does not bind", name, m[1])
 				}
 			}
-			if strings.Count(sql, "FROM otel_traces") != 1 || strings.Count(sql, aiEnvScope) < 1 {
-				t.Errorf("%s: must read otel_traces once, scoped to the environments", name)
+			// Once for the calls and once for the parents that stand for some
+			// of them (aiCall).
+			if strings.Count(sql, "FROM otel_traces") != 2 || strings.Count(sql, aiEnvScope) != 2 {
+				t.Errorf("%s: must read otel_traces twice, each time scoped to the environments", name)
 			}
 			if strings.Contains(sql, "dictGet") || strings.Contains(sql, "product_events") {
 				t.Errorf("%s: reads something besides otel_traces and %s", name, llmprice.TenantTable)
@@ -110,6 +112,9 @@ func pricesSeedSQL(db string, prices []llmprice.Price) string {
 	fmt.Fprintf(&b, "CREATE TABLE %s.%s (%s String, %s Nullable(Float64), %s Nullable(Float64), %s Nullable(Float64), %s Nullable(Float64), %s String) ENGINE = Join(ANY, LEFT, %s);\n",
 		db, llmprice.TenantTable, llmprice.ColModel, llmprice.ColInputPerToken, llmprice.ColOutputPerToken,
 		llmprice.ColCacheReadPerToken, llmprice.ColCacheWritePerToken, llmprice.ColSource, llmprice.ColModel)
+	if len(prices) == 0 {
+		return b.String()
+	}
 	fmt.Fprintf(&b, "INSERT INTO %s.%s VALUES\n", db, llmprice.TenantTable)
 	for i, p := range prices {
 		if i > 0 {

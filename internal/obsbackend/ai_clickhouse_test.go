@@ -95,6 +95,36 @@ SELECT toDateTime64('%s', 9), 't%d', 's%d', 'x', 'Internal', '%s', map('deployme
 	}
 }
 
+// TestAICostCountsANestedCallOnce: the cost read prices the app's span and not
+// its client library's under it, when the parent started before the window too.
+func TestAICostCountsANestedCallOnce(t *testing.T) {
+	testkit.Slow(t, "boots a ClickHouse container and runs the cost read against it")
+	runner, write := obstest.Start(t)
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	span := func(ago time.Duration, trace, id, parent string) string {
+		return fmt.Sprintf(`INSERT INTO otel_traces (Timestamp, TraceId, SpanId, ParentSpanId, SpanName, SpanKind, ServiceName, ResourceAttributes, SpanAttributes, Duration, StatusCode)
+SELECT toDateTime64('%s', 9), '%s', '%s', '%s', 'x', 'Internal', 'agent', map('deployment.environment.name','dev'),
+       map('gen_ai.operation.name','chat','gen_ai.provider.name','openai','gen_ai.request.model','gpt-4o','gen_ai.usage.input_tokens','1000'), 1000000, 'Unset'`,
+			now.Add(-ago).Format("2006-01-02 15:04:05.000000000"), trace, id, parent)
+	}
+	write(t, strings.Join([]string{
+		span(10*time.Minute, "t1", "app", ""), span(10*time.Minute, "t1", "lib", "app"),
+		span(65*time.Minute, "t2", "app", ""), span(55*time.Minute, "t2", "lib", "app"),
+		span(5*time.Minute, "t3", "lib", "gone"),
+	}, ";\n")+";")
+	l := obsbackend.Local{Env: "dev", Runner: runner}
+	res, err := l.AI(context.Background(), obsbackend.AIRequest{Narrow: obsbackend.Narrow{Range: obsbackend.Range{From: now.Add(-time.Hour), To: now}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Services) != 1 || res.Services[0].Window.Cost == nil {
+		t.Fatalf("services = %+v", res.Services)
+	}
+	if c := res.Services[0].Window.Cost; c.EstimatedCalls != 2 || c.Traces != 2 {
+		t.Errorf("cost = %+v, want 2 calls in 2 traces: t1's app span and t3's library span", c)
+	}
+}
+
 // TestAIScoresAgainstClickHouse runs the scores read over the hosted
 // tenant's scores table (control-plane obstenant 0037_scores.sql, the
 // columns it reads): an edit is a newer row with the same id and counts once

@@ -39,10 +39,11 @@ func TestAISessionsCompile(t *testing.T) {
 		"(ai_op != '' OR SpanAttributes['forge.ai.node.id'] != '' OR SpanAttributes['forge.ai.run.id'] != '')",
 		"group_key != ''", "group_key = {",
 		// a cancellation is never a failure; cost is reported, else NULL
-		"SpanAttributes['error.type'] != 'canceled') AS ai_failed",
+		"SpanAttributes['error.type'] != 'canceled' AND (ai_is_call OR NOT ",
 		"toFloat64OrNull(if(SpanAttributes['forge.ai.cost.usd'] != '', SpanAttributes['forge.ai.cost.usd'], SpanAttributes['reliant.cost_usd'])) AS ai_cost",
 		"sumIf(ai_cost, ai_is_call) AS cost_usd", "countIf(ai_is_call AND ai_cost IS NOT NULL) AS cost_calls",
-		"ai_op IN ('chat', 'text_completion', 'generate_content', 'embeddings') AS ai_is_call",
+		// a call under a call that answers for it does not count
+		"SpanAttributes['gen_ai.operation.name'] IN ('chat', 'text_completion', 'generate_content', 'embeddings') AND cityHash64(ResourceAttributes['reliant.env.id'], TraceId, ParentSpanId) NOT IN (SELECT cityHash64(ResourceAttributes['reliant.env.id'], TraceId, SpanId) FROM t_org_a.otel_traces WHERE ",
 		"countIf(ai_op = 'execute_tool') AS tool_calls", "countIf(ai_op = 'invoke_agent') AS agent_turns",
 		"uniqExact(TraceId) AS traces", "groupUniqArrayIf(5)(ai_model",
 		"GROUP BY group_key",
@@ -60,6 +61,32 @@ func TestAISessionsCompile(t *testing.T) {
 	}
 	if !strings.Contains(havingSQL, "HAVING countIf(if(mapContains(SpanAttributes, {") || !strings.Contains(havingSQL, "countIf(mapContains(SpanAttributes, {") {
 		t.Errorf("span filters not per group:\n%s", st.SQL)
+	}
+}
+
+func TestAISessionsParentEnvironment(t *testing.T) {
+	for _, column := range []bool{false, true} {
+		for _, restricted := range []bool{false, true} {
+			sc := aiScope()
+			sc.EnvIDColumn, sc.EnvRestricted = column, restricted
+			sc.EnvIDs = []string{"e1", "e2"}
+			st, err := (AISessionsQuery{Scope: sc}).Compile()
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := envIDExpr
+			if column {
+				env = envIDColumn
+			}
+			for _, key := range []string{
+				"cityHash64(" + env + ", TraceId, ParentSpanId)",
+				"SELECT cityHash64(" + env + ", TraceId, SpanId)",
+			} {
+				if !strings.Contains(st.SQL, key) {
+					t.Errorf("column=%v restricted=%v: parent matching lacks %q", column, restricted, key)
+				}
+			}
+		}
 	}
 }
 

@@ -43,6 +43,8 @@ language's instrumentation.
   `text_completion`, `generate_content` or `embeddings`.
   The model is `gen_ai.response.model`, else `gen_ai.request.model`; the provider
   `gen_ai.provider.name`, else the older `gen_ai.system`.
+  A call whose direct parent is a model call that reports tokens or failed does
+  not count: it is the client library's own span under yours.
 - **Tokens** are `gen_ai.usage.input_tokens` / `output_tokens` as reported
   (input includes cache reads). Cache reads are
   `gen_ai.usage.cache_read.input_tokens` (the older
@@ -111,8 +113,10 @@ has the exact anthropic-go and openai-go usage mappings (Anthropic's
 cancellation as `error.type=canceled` with no error status.
 
 **One span per call.** Anthropic's SDKs write a chat span of their own since
-October 2026 (Go 1.81.0, Python 1.14.0, TypeScript 0.134.0). Beside yours, each
-call, its tokens and its estimated cost count twice. Turn it off on the client:
+October 2026 (Go 1.81.0, Python 1.14.0, TypeScript 0.134.0). The AI dashboards
+and alerts leave it out when it sits directly under yours; with a span of
+another kind between the two, the call counts twice, and so it does in release
+health's call counts and a transcript's totals. Turn it off on the client:
 `option.WithoutOpenTelemetry()` in Go, `open_telemetry=False` in Python,
 `openTelemetry: false` in TypeScript, or `ANTHROPIC_OPEN_TELEMETRY=false` for
 all three. The client then also stops sending trace headers. Leave it on where

@@ -1,6 +1,7 @@
 package obsbuiltin
 
 import (
+	"github.com/reliant-labs/forge/internal/genaisql"
 	"github.com/reliant-labs/forge/pkg/dashspec"
 	"github.com/reliant-labs/forge/pkg/observe/genai"
 )
@@ -12,7 +13,9 @@ import (
 // (pkg/observe/genai, which also emits them). There is no rollup: a panel
 // reads raw spans, so the longest range it answers is the trace retention.
 // A token total is a plain sum over the spans: AI spans are never sampled
-// (genai.KeepSampler), so a stored one stands for itself.
+// (genai.KeepSampler), so a stored one stands for itself. A model call that
+// has two spans, the app's and its client library's under it, counts once
+// (genaisql.CountedCall).
 //
 // No figure is a price: tokens are shown as counted, and a cost only where a
 // span carries the one its provider or gateway reported (forge.ai.cost.usd,
@@ -53,6 +56,8 @@ func AIDashboards(in Input) []dashspec.Dashboard {
 const (
 	aiEnvScope = "(empty({env_ids:Array(String)}) OR has({env_ids:Array(String)}, ResourceAttributes['reliant.env.id']))"
 	aiScope    = inRange + " AND " + aiEnvScope
+	// aiParentScope is aiScope from genaisql.ParentLookback earlier.
+	aiParentScope = "Timestamp >= " + from + " - " + genaisql.ParentLookbackSQL + " AND Timestamp < " + to + " AND " + aiEnvScope
 )
 
 // attr is the SpanAttributes value of key.
@@ -65,8 +70,8 @@ var (
 	// aiSpan is any AI span: an operation, or a workflow node (forge.ai.*
 	// without one).
 	aiSpan = "(" + aiOp + " != '' OR " + attr(genai.AttrNodeID) + " != '' OR " + attr(genai.AttrRunID) + " != '')"
-	// aiCall is a model call.
-	aiCall = aiOp + " IN " + lits([]string{genai.OpChat, genai.OpTextCompletion, genai.OpGenerateContent, genai.OpEmbeddings})
+	// aiCall is a model call, counted once.
+	aiCall = genaisql.CountedCall("otel_traces", aiParentScope, "ResourceAttributes['reliant.env.id']")
 	// aiTool is a tool call; aiAgent an agent turn; aiWorkflow a workflow
 	// segment.
 	aiTool     = aiOp + " = " + lit(genai.OpExecuteTool)
@@ -278,11 +283,12 @@ FROM otel_traces WHERE `+aiScope+` AND `+aiCall+` AND `+attr(genai.AttrNodeID)+`
 GROUP BY "Workflow", "Node" ORDER BY "Calls" DESC LIMIT 100`, 12, 9),
 		table("inside", "agents", "Agents",
 			"Each agent's turns (invoke_agent spans), and the model calls and tokens under them, by agent name (gen_ai.agent.name).",
-			`SELECT `+attr(genai.AttrAgentName)+` AS "Agent",
-       countIf(`+aiAgent+`) AS "Turns", countIf(`+aiCall+`) AS "Calls",
-       sumIf(`+aiIn+`, `+aiCall+`) AS "Input tokens", sumIf(`+aiOut+`, `+aiCall+`) AS "Output tokens",
+			`WITH `+aiCall+` AS is_call
+SELECT `+attr(genai.AttrAgentName)+` AS "Agent",
+       countIf(`+aiAgent+`) AS "Turns", countIf(is_call) AS "Calls",
+       sumIf(`+aiIn+`, is_call) AS "Input tokens", sumIf(`+aiOut+`, is_call) AS "Output tokens",
        round(quantileIf(0.95)(`+aiMs+`, `+aiAgent+`)) AS "Turn p95 ms"
-FROM otel_traces WHERE `+aiScope+` AND `+attr(genai.AttrAgentName)+` != '' AND (`+aiAgent+` OR `+aiCall+`)
+FROM otel_traces WHERE `+aiScope+` AND `+attr(genai.AttrAgentName)+` != '' AND (`+aiAgent+` OR is_call)
 GROUP BY "Agent" ORDER BY "Calls" DESC LIMIT 50`, 12, 9),
 	}
 	return d

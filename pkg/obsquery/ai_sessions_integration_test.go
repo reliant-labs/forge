@@ -25,14 +25,15 @@ import (
 )
 
 type aiSpan struct {
-	trace     int
-	at        time.Duration // after aiBase
-	dur       time.Duration
-	env       string
-	status    string
-	name      string
-	attrs     map[string]string
-	spanIndex int
+	trace  int
+	at     time.Duration // after aiBase
+	dur    time.Duration
+	env    string
+	status string
+	name   string
+	attrs  map[string]string
+	id     string // SpanId; "" is one of its own
+	parent string // ParentSpanId
 }
 
 var aiBase = time.Date(2026, 10, 19, 10, 0, 0, 0, time.UTC)
@@ -47,9 +48,13 @@ func aiSpansFixture(t *testing.T, spans []aiSpan) string {
 		if env == "" {
 			env = "env-prod"
 		}
+		id := s.id
+		if id == "" {
+			id = fmt.Sprintf("%016x", i+1)
+		}
 		raw, err := json.Marshal(map[string]any{
 			"Timestamp": aiBase.Add(s.at).Format("2006-01-02 15:04:05.000000000"), "TraceId": aiTraceID(s.trace),
-			"SpanId": fmt.Sprintf("%016x", i+1), "SpanName": s.name, "SpanKind": "Internal", "ServiceName": "agent",
+			"SpanId": id, "ParentSpanId": s.parent, "SpanName": s.name, "SpanKind": "Internal", "ServiceName": "agent",
 			"ResourceAttributes": map[string]string{"reliant.env.id": env}, "SpanAttributes": s.attrs,
 			"Duration": s.dur.Nanoseconds(), "StatusCode": s.status,
 		})
@@ -251,5 +256,41 @@ func TestAISessionsOverGenAISpans(t *testing.T) {
 	want := []string{aiTraceID(1), aiTraceID(2), aiTraceID(4)}
 	if !reflect.DeepEqual(ids, want) {
 		t.Errorf("u-1 traces = %v, want %v", ids, want)
+	}
+}
+
+// A call that has the app's span and its client library's under it counts
+// once, with the app's figures, whichever of the two failed.
+func TestAISessionsCountANestedCallOnce(t *testing.T) {
+	c := startClickHouse(t)
+	const db = "t_ai_nested"
+	rumHostedDB(t, c, db)
+	scope := rumScopeOf(db, "env-prod")
+	beforeRange := scope.Start.Sub(aiBase) - time.Minute
+	chat := func(conv string, kv ...string) map[string]string {
+		m := aiAttrs(append([]string{"gen_ai.operation.name", "chat", "gen_ai.request.model", "m"}, kv...)...)
+		if conv != "" {
+			m["gen_ai.conversation.id"] = conv
+		}
+		return m
+	}
+	rumInsert(t, c, db, "otel_traces", aiSpansFixture(t, []aiSpan{
+		{trace: 1, id: "app-1", dur: time.Second, status: "Unset", name: "chat", attrs: chat("c-1", "gen_ai.usage.input_tokens", "100")},
+		{trace: 1, parent: "app-1", dur: time.Second, status: "Error", name: "chat", attrs: chat("c-1", "gen_ai.usage.input_tokens", "90")},
+		{trace: 2, id: "app-2", dur: time.Second, status: "Error", name: "chat", attrs: chat("c-1")},
+		{trace: 2, parent: "app-2", dur: time.Second, status: "Error", name: "chat", attrs: chat("c-1")},
+		// The app's span has no conversation: the library's still does not count.
+		{trace: 3, id: "app-3", dur: time.Second, status: "Unset", name: "chat", attrs: chat("", "gen_ai.usage.input_tokens", "100")},
+		{trace: 3, parent: "app-3", dur: time.Second, status: "Unset", name: "chat", attrs: chat("c-1", "gen_ai.usage.input_tokens", "90")},
+		// The app's span started before the range.
+		{trace: 4, at: beforeRange, id: "app-4", dur: time.Hour, status: "Unset", name: "chat", attrs: chat("c-1", "gen_ai.usage.input_tokens", "100")},
+		{trace: 4, parent: "app-4", dur: time.Second, status: "Unset", name: "chat", attrs: chat("c-1", "gen_ai.usage.input_tokens", "90")},
+	}))
+	page, err := obsquery.ListAISessions(context.Background(), rumRunner(c), obsquery.AISessionsQuery{Scope: scope})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Sessions) != 1 || page.Sessions[0].ModelCalls != 2 || page.Sessions[0].InputTokens != 100 || page.Sessions[0].Failed != 1 {
+		t.Errorf("sessions = %+v, want c-1 with 2 model calls, 100 input tokens, 1 failed", page.Sessions)
 	}
 }

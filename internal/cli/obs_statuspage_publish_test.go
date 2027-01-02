@@ -180,6 +180,25 @@ func (f *fakePublishCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		reply(map[string]any{key: row})
+	case "UpdateMaintenance":
+		_, row := write()
+		if row == nil {
+			return
+		}
+		for _, k := range []string{"title", "startsAt", "endsAt", "componentIds", "silenceAlerts"} {
+			if v, ok := req[k]; ok {
+				row[k] = v
+			}
+		}
+		reply(map[string]any{"maintenance": row})
+	case "DraftStatusUpdate":
+		_, row := write()
+		if row == nil {
+			return
+		}
+		up := publishUpdate("su_new", req["maintenanceStatus"].(string), draftStep, req["body"].(string))
+		row["updates"] = append(row["updates"].([]map[string]any), up)
+		reply(map[string]any{"maintenance": row, "updateId": "su_new"})
 	case "CancelMaintenance":
 		_, row := write()
 		if row == nil {

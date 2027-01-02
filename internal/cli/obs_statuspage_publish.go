@@ -1,8 +1,8 @@
 package cli
 
 // `forge obs statuspage incident|maintenance publish|hide`, and the cancelling
-// of a published maintenance window: the writes that change what a status
-// page's visitors read (forge docs/proposals/status-page.md §4). Without
+// or updating (obs_statuspage_update.go) of a published maintenance window:
+// the writes that change what a status page's visitors read (forge docs/proposals/status-page.md §4). Without
 // --confirm-env each changes nothing and prints what will become public or
 // disappear; with it, it acts at the --revision that preview showed and at no
 // other. The control plane decides who may: a person's browser session, or an
@@ -31,12 +31,14 @@ const (
 	statusVerbPublish = "publish"
 	statusVerbHide    = "hide"
 	statusVerbCancel  = "cancel"
+	statusVerbUpdate  = "update"
 
 	// The states of a publish, hide or cancel document.
 	statusStatePreview   = "preview"
 	statusStatePublished = "published"
 	statusStateHidden    = "hidden"
 	statusStateCancelled = "cancelled"
+	statusStateUpdated   = "updated"
 
 	statusSubjectIncident    = "incident"
 	statusSubjectMaintenance = "maintenance"
@@ -72,8 +74,8 @@ type obsStatusPageChangeTextDoc struct {
 	Text     string `json:"text"`
 }
 
-// obsStatusPageChangeDoc says what a publish, hide or cancel puts on the page or
-// takes off it. Every string of it is as shown: a character that hides or
+// obsStatusPageChangeDoc says what a publish, hide or cancel, or an update of a
+// published window, puts on the page or takes off it. Every string of it is as shown: a character that hides or
 // reorders text is written <U+XXXX>.
 type obsStatusPageChangeDoc struct {
 	// Effect says, in sentences, what happens.
@@ -107,10 +109,17 @@ type obsStatusPageChangeDoc struct {
 	// Confirm is the command that makes exactly this change; absent once
 	// made, and when the text cannot be published.
 	Confirm string `json:"confirm,omitempty"`
+	// Before and After are the window as it is and as maintenance update
+	// would leave it, Changes the fields that differ, and Draft the text
+	// --body would draft; only update carries them.
+	Before  *obsStatusWindowShapeDoc `json:"before,omitempty"`
+	After   *obsStatusWindowShapeDoc `json:"after,omitempty"`
+	Changes []string                 `json:"changes,omitempty"`
+	Draft   *obsStatusWindowDraftDoc `json:"draft,omitempty"`
 }
 
 // obsStatusPageChangeFields are the selectable paths of "change".
-var obsStatusPageChangeFields = []string{
+var obsStatusPageChangeFields = slices.Concat([]string{
 	"state", "change", "change.effect", "change.page", "change.page.title", "change.page.url",
 	"change.page.custom_hostnames", "change.page.visibility", "change.page.publishing_available",
 	"change.title", "change.status_now", "change.revision", "change.impact",
@@ -118,7 +127,7 @@ var obsStatusPageChangeFields = []string{
 	"change.started_at", "change.starts_at", "change.ends_at", "change.alerts",
 	"change.texts", "change.texts.update_id", "change.texts.step", "change.texts.text",
 	"change.reason", "change.hidden_characters", "change.can_publish", "change.confirm",
-}
+}, obsStatusWindowShapeFields)
 
 // ── hidden characters ───────────────────────────────────────────────────
 
@@ -587,6 +596,17 @@ func statusConfirmCommand(s statusSubject, verb, env, updateID string, o obsStat
 
 // ── what changes ────────────────────────────────────────────────────────
 
+// statusChangeComponent is component id as page names it.
+func statusChangeComponent(page obsbackend.StatusPageView, id, override string) obsStatusPageChangeComponentDoc {
+	c := obsStatusPageChangeComponentDoc{ID: shownStatusLine(id), Override: override}
+	for _, p := range page.Components {
+		if p.ID == id {
+			c.Name = shownStatusLine(p.Name)
+		}
+	}
+	return c
+}
+
 // statusChange describes verb's change of s on page; texts are the updates it
 // puts up or takes down.
 func statusChange(s statusSubject, verb string, page obsbackend.StatusPageView, texts []obsbackend.StatusUpdate, reason string) *obsStatusPageChangeDoc {
@@ -618,13 +638,7 @@ func statusChange(s statusSubject, verb string, page obsbackend.StatusPageView, 
 	// The title goes up with a publish when nothing of the subject is showing.
 	newTitle := publish && len(s.showing()) == 0
 	component := func(id, override string) {
-		c := obsStatusPageChangeComponentDoc{ID: shownStatusLine(id), Override: override}
-		for _, p := range page.Components {
-			if p.ID == id {
-				c.Name = shownStatusLine(p.Name)
-			}
-		}
-		doc.Components = append(doc.Components, c)
+		doc.Components = append(doc.Components, statusChangeComponent(page, id, override))
 	}
 	if w := s.window; w != nil {
 		doc.Title, doc.StatusNow = see(w.Title, false, newTitle), w.Status
@@ -658,13 +672,29 @@ func statusChange(s statusSubject, verb string, page obsbackend.StatusPageView, 
 	return doc
 }
 
+// statusPageName is how an effect names the page.
+func statusPageName(page obsbackend.StatusPageView) string {
+	if page.Visibility == "public" {
+		return "the public page"
+	}
+	return "the page"
+}
+
+// statusPageNotShowing says why a change does not reach everyone now.
+func statusPageNotShowing(page obsbackend.StatusPageView) []string {
+	switch {
+	case page.Visibility != "public":
+		return []string{"The page is not public: only members see it now. What is published shows to everyone once the page is made public."}
+	case !page.PublishingAvailable:
+		return []string{"This control plane is not writing this public page now, so the change does not show until it does."}
+	}
+	return nil
+}
+
 func statusChangeEffect(s statusSubject, verb string, page obsbackend.StatusPageView, texts []obsbackend.StatusUpdate) []string {
-	subject, where := statusSubjectIncident, "the page"
+	subject, where := statusSubjectIncident, statusPageName(page)
 	if s.window != nil {
 		subject = "window"
-	}
-	if page.Visibility == "public" {
-		where = "the public page"
 	}
 	var out []string
 	switch verb {
@@ -688,13 +718,7 @@ func statusChangeEffect(s statusSubject, verb string, page obsbackend.StatusPage
 	case statusVerbCancel:
 		out = append(out, "The window and the texts below leave "+where+". A cancelled window cannot be brought back.")
 	}
-	switch {
-	case page.Visibility != "public":
-		out = append(out, "The page is not public: only members see it now. What is published shows to everyone once the page is made public.")
-	case !page.PublishingAvailable:
-		out = append(out, "This control plane is not writing this public page now, so the change does not show until it does.")
-	}
-	return out
+	return append(out, statusPageNotShowing(page)...)
 }
 
 // ── refusals ────────────────────────────────────────────────────────────
@@ -750,6 +774,8 @@ func statusChangeRefusal(err error, cb obsbackend.Cloud, env string, s statusSub
 			return statusNeedsPublishToken(cb, "publishing", "update "+updateID+" is unchanged, still a draft", err)
 		case statusVerbHide:
 			return statusNeedsPublishToken(cb, "hiding a published update", "update "+updateID+" is unchanged, still published", err)
+		case statusVerbUpdate:
+			return statusNeedsPublishToken(cb, "changing a published maintenance window", "window "+s.id()+" is unchanged", err)
 		}
 		return statusNeedsPublishToken(cb, "cancelling a published window", "window "+s.id()+" is unchanged", err)
 	case obsbackend.IsStatusRevisionConflict(err):
@@ -818,6 +844,22 @@ func emitStatusChange(d obsDeps, cb obsbackend.Cloud, r statusChangeReport, out 
 	return refusal
 }
 
+// statusChangeComponentList is components on one line.
+func statusChangeComponentList(components []obsStatusPageChangeComponentDoc) string {
+	out := make([]string, 0, len(components))
+	for _, comp := range components {
+		v := comp.ID
+		if comp.Name != "" {
+			v = fmt.Sprintf("%s (%s)", comp.Name, comp.ID)
+		}
+		if comp.Override != "" {
+			v += ", shown as " + comp.Override + " by a person's override"
+		}
+		out = append(out, v)
+	}
+	return statusOr(strings.Join(out, "; "), "none")
+}
+
 func printStatusChange(w io.Writer, envID string, r statusChangeReport) {
 	env, s, verb, state, updateID, c := r.env, r.subject, r.verb, r.state, r.updateID, r.change
 	what := fmt.Sprintf("%s %s", s.noun(), s.id())
@@ -851,7 +893,9 @@ func printStatusChange(w io.Writer, envID string, r statusChangeReport) {
 	}
 	line("address", statusOr(strings.Join(addresses, ", "), "none yet"))
 	line("visibility", statusOr(c.Page.Visibility, "unknown"))
-	line(s.name(), c.Title)
+	if c.Before == nil {
+		line(s.name(), c.Title)
+	}
 	if s.window != nil {
 		line("status", s.window.Status)
 	} else {
@@ -860,21 +904,14 @@ func printStatusChange(w io.Writer, envID string, r statusChangeReport) {
 	if c.Impact != "" {
 		line("impact", c.Impact)
 	}
-	comps := make([]string, 0, len(c.Components))
-	for _, comp := range c.Components {
-		v := comp.ID
-		if comp.Name != "" {
-			v = fmt.Sprintf("%s (%s)", comp.Name, comp.ID)
-		}
-		if comp.Override != "" {
-			v += ", shown as " + comp.Override + " by a person's override"
-		}
-		comps = append(comps, v)
-	}
-	line("components", statusOr(strings.Join(comps, "; "), "none"))
-	if s.window != nil {
+	switch {
+	case c.Before != nil:
+		printStatusWindowUpdate(line, c)
+	case s.window != nil:
+		line("components", statusChangeComponentList(c.Components))
 		line("window", statusTime(c.StartsAt)+" to "+statusTime(c.EndsAt))
-	} else {
+	default:
+		line("components", statusChangeComponentList(c.Components))
 		line("started", statusTime(c.StartedAt))
 	}
 	line("alerts", c.Alerts)
@@ -887,6 +924,9 @@ func printStatusChange(w io.Writer, envID string, r statusChangeReport) {
 		for l := range strings.SplitSeq(t.Text, "\n") {
 			fmt.Fprintf(w, "  | %s\n", l)
 		}
+	}
+	if c.Draft != nil {
+		printStatusWindowDraft(w, c.Draft)
 	}
 	if state != statusStatePreview {
 		return

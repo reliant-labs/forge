@@ -145,7 +145,8 @@ forge obs statuspage maintenance schedule prod --title "Database upgrade" --comp
     --body "The API is read-only while we upgrade its database." --silence-alerts
 forge obs statuspage maintenance list prod          # current ones, drafts included; --all adds past and cancelled
 forge obs statuspage maintenance update prod sm_123 --body "Halfway there." --status in_progress
-forge obs statuspage maintenance update prod sm_123 --end now   # end it early (a draft window)
+forge obs statuspage maintenance update prod sm_123 --end now   # end it early; previews a published one
+forge obs statuspage maintenance update prod sm_123 --end now --confirm-env prod --revision 4
 forge obs statuspage maintenance cancel prod sm_123             # only before it starts; previews a published one
 ```
 
@@ -161,29 +162,37 @@ forge obs statuspage maintenance cancel prod sm_123             # only before it
   `--silence-alerts=true|false`, and with `--body` drafts its next update
   (`--status` scheduled, in_progress or completed; default the window's
   status).
-- **On a published window, `update` changes the public page at once, with no
-  preview and no confirmation** (`--title`, `--start`, `--end`,
-  `--component`; only the `--body` update is a draft). It takes what
-  publishing does: a `status:publish` token ("Publishing and hiding"). With a
-  forge login or CI token it is refused, and the window is unchanged.
+- **On a published window, `update` previews a change until it is confirmed**,
+  as `publish` does (`--title`, `--start`, `--end`/`--duration`,
+  `--component`, `--silence-alerts`): it prints the window before and after and
+  the command that makes the change, with `--confirm-env` and `--revision`, and
+  exits 5. The confirmed change takes what publishing does: a `status:publish`
+  token ("Publishing and hiding"). With a forge login or CI token it is
+  refused, and the window is unchanged.
+- `--body` alone is a draft and is written at once, published window or not.
+  Beside a change to a published window it waits for the same confirmation,
+  then is drafted, never published by `update`.
 - `cancel` works only before the window starts. A draft window is cancelled at
   once; a published one is public, so `cancel` previews until `--confirm-env`
   and `--revision`, and takes the same token. A started window is ended with
   `update <env> <id> --end now` (the refusal names that command).
 - A draft write reads the window's revision and sends it; when the window
-  changed in between, it reads it again and retries once.
+  changed in between, it reads it again and retries once. A confirmed write
+  is made at the previewed revision only.
 - Scheduling, and changing or cancelling a draft, need `status:write`; `list`
   needs `obs:read`.
 - `--json` prints `forge.obs.statuspage.maintenance/v1` (schedule, update,
   cancel: the window, `changed`, the drafted `update_id`, and
-  `publish.where`/`publish.url`) or `forge.obs.statuspage.maintenances/v1`
+  `publish.where`/`publish.url`; on a published window `update` adds `state`
+  (`preview`, `updated`) and `change`, with `before`, `after`, `changes`,
+  `draft` and `confirm`) or `forge.obs.statuspage.maintenances/v1`
   (list). `public` says whether the page shows a window, `drafts_pending`
   counts the updates not yet published, and an update's `status` is the
   step it announces.
 - Exit 1: a wrong flag, an unknown window or component, a started window (for
   cancel), a credential that may not change a published one, or an env with no
   `forge.StatusPage`. Exit 2: forge could not look, including a control plane
-  that does not serve maintenance windows yet.
+  that does not serve maintenance windows yet. Exit 5: a preview.
 
 ## Publishing and hiding
 
@@ -191,7 +200,7 @@ forge obs statuspage maintenance cancel prod sm_123             # only before it
 forge obs statuspage incident publish prod si_123       # preview: nothing changes
 forge obs statuspage incident publish prod si_123 --update su_9 --confirm-env prod --revision 3
 forge obs statuspage incident hide prod si_123 --reason "It named a customer."
-forge obs statuspage maintenance publish prod sm_123    # hide and cancel work the same way
+forge obs statuspage maintenance publish prod sm_123    # hide, cancel and update work the same way
 ```
 
 **Without `--confirm-env` nothing changes.** The command prints what becomes

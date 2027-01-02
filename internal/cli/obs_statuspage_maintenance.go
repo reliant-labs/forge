@@ -8,8 +8,9 @@ package cli
 // (obs_statuspage_publish.go). While a window is unpublished, its title, times
 // and components are changed or it is cancelled from here. Once published,
 // changing or cancelling it needs what publishing does, and changes what
-// visitors read: cancel previews until confirmed, update acts at once. Updates
-// of a published window are drafted from here like any other.
+// visitors read: both preview until confirmed (update is run in
+// obs_statuspage_update.go). Updates of a published window are drafted from
+// here like any other.
 
 import (
 	"context"
@@ -101,11 +102,12 @@ type obsStatusMaintenanceWriteDoc struct {
 	UpdateID  string              `json:"update_id,omitempty"`
 	Publish   obsStatusPublishDoc `json:"publish"`
 	Suggested []string            `json:"suggested,omitempty"`
-	// State is preview (nothing was changed), published, hidden or cancelled,
-	// on publish, hide and cancel; absent on a draft write.
+	// State is preview (nothing was changed), published, hidden, cancelled or
+	// updated, on publish, hide, cancel and the update of a published window;
+	// absent on a draft write.
 	State string `json:"state,omitempty"`
-	// Change is what publish, hide and the cancel of a published window put
-	// up or take down.
+	// Change is what publish, hide, and the cancel or update of a published
+	// window put up or take down.
 	Change *obsStatusPageChangeDoc `json:"change,omitempty"`
 }
 
@@ -156,18 +158,19 @@ update changes a window's title, times, components or alert silencing, and
 with --body drafts its next update; cancel cancels a window that has not
 started. A PUBLISHED window is public: changing or cancelling it takes what
 publishing does (an access token with status:publish a person created in the
-web app). update then changes the public page at once, without a preview;
-cancel previews first. A started window is ended, never cancelled: update
---end now. list reads (obs:read).
+web app), and both preview first and act only with --confirm-env. A started
+window is ended, never cancelled: update --end now. list reads (obs:read).
 
-Every write names the window's revision it read; when the window changed in
-between, it is read again and the write retried once.
+Every write names the window's revision it read; when a draft write finds the
+window changed in between, it is read again and the write retried once. A
+confirmed write is made at the previewed revision only.
 
 Exit codes: 1 the request is wrong or refused (a flag, an unknown window or
 component, a started window (for cancel), a credential that may not change a
-published one, an env that declares no forge.StatusPage, a second revision
-conflict); 2 forge could not look (no credential, an unreachable control plane,
-or one that does not serve maintenance windows yet).`,
+published one, an env that declares no forge.StatusPage, a revision conflict
+that forge does not retry or meets twice); 2 forge could not look (no
+credential, an unreachable control plane, or one that does not serve
+maintenance windows yet); 5 a preview: nothing was changed.`,
 	}
 	cmd.AddCommand(newObsStatusMaintenanceScheduleCmd(), newObsStatusMaintenanceUpdateCmd(),
 		newObsStatusMaintenanceCancelCmd(), newObsStatusMaintenanceListCmd(),
@@ -290,13 +293,15 @@ func runObsStatusMaintenanceSchedule(ctx context.Context, d obsDeps, env string,
 	if err != nil {
 		return fail(err)
 	}
-	return emitStatusMaintenance(d, cb, env, "schedule", res, nil, o.out, fields)
+	return emitStatusMaintenance(d, cb, env, statusMaintenanceReport{action: "schedule", res: res}, o.out, fields)
 }
 
 // ── update ──────────────────────────────────────────────────────────────
 
 type obsStatusMaintUpdateOpts struct {
-	obsStatusOutOpts
+	// --confirm-env, --revision and the output flags; update takes neither
+	// --update nor --reason.
+	obsStatusPageChangeOpts
 	title, start, end, body, status string
 	duration                        time.Duration
 	components                      []string
@@ -310,16 +315,18 @@ func newObsStatusMaintenanceUpdateCmd() *cobra.Command {
 	var o obsStatusMaintUpdateOpts
 	cmd := &cobra.Command{
 		Use:   "update <env> <maintenance-id>",
-		Short: "Change a maintenance window, or draft its next update",
+		Short: "Change a maintenance window (a published one previews unless confirmed), or draft its next update",
 		Long: `Change a maintenance window's title, times, components or alert silencing,
 and with --body draft its next update. Only flags given change anything.
 
-ON A PUBLISHED WINDOW, a change to its title, times or components changes the
-public page at once: there is no preview and no confirmation. The control plane
-takes it only from what may publish (an access token with status:publish that a
-person created in the web app; else forge is refused, and says so), and it can
-be made in ` + statusPublishWhere + `. The next update is only
-drafted here (--body), and is public once published (maintenance publish).
+A DRAFT window is public to nobody, so it is changed at once. A PUBLISHED one
+is on the status page: without --confirm-env nothing changes, and forge prints
+the window before and after (title, times, components, alert silencing) and the
+command that makes the change, which names the env again and the --revision the
+preview showed; forge refuses when the window changed since. --body drafts the
+next update, which is public only once published (maintenance publish). Alone it
+is drafted at once, published window or not; with a change to a published window
+it waits for the same confirmation.
 
 --end now ends a window early; a later --end extends it. --duration sets the
 end from the window's start (or --start). --start moves a window that has not
@@ -330,11 +337,17 @@ the window's status after the change.
   ` + Name() + ` obs statuspage maintenance update prod sm_123 --end now \
       --body "The upgrade is done; the API accepts writes again." --status completed
   ` + Name() + ` obs statuspage maintenance update prod sm_123 --start 2026-12-21T02:00:00Z --duration 3h
+  ` + Name() + ` obs statuspage maintenance update prod sm_123 --duration 3h --confirm-env prod --revision 4
+
+For a published window: ` + statusPublishCredential + `
+
+` + statusChangeExitCodes + `
 
 ` + obsStatusMaintenanceSchema.Help(),
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			f := cmd.Flags()
+			o.read(cmd)
 			o.titleSet, o.silenceSet, o.bodySet = f.Changed("title"), f.Changed("silence-alerts"), f.Changed("body")
 			return runObsStatusMaintenanceUpdate(cmd.Context(), defaultObsDeps(cmd), args[0], args[1], o)
 		},
@@ -348,6 +361,8 @@ the window's status after the change.
 	f.BoolVar(&o.silenceAlerts, "silence-alerts", false, "whether publishing silences the components' uptime alerts (--silence-alerts=false stops)")
 	f.StringVar(&o.body, "body", "", "draft the window's next update with this text, plain text")
 	f.StringVar(&o.status, "status", "", "with --body: scheduled | in_progress | completed (default: the window's status)")
+	f.StringVar(&o.confirmEnv, "confirm-env", "", "for a published window: the env's name again, to make the change. Without it nothing changes and the preview is printed")
+	f.Int64Var(&o.revision, "revision", 0, "the window's revision to change: with --confirm-env, the one the preview showed")
 	o.register(cmd)
 	return cmd
 }
@@ -463,72 +478,6 @@ func (p maintenanceUpdatePlan) request(cur obsbackend.StatusMaintenance) (obsbac
 	return req, changed, nil
 }
 
-func runObsStatusMaintenanceUpdate(ctx context.Context, d obsDeps, env, id string, o obsStatusMaintUpdateOpts) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	fail := func(err error) error { return obsFail(d, o.out.JSON, schemaObsStatusMaintenance, err) }
-	fields, err := o.out.Parsed(obsStatusMaintenanceSchema)
-	if err != nil {
-		return fail(err)
-	}
-	if id = strings.TrimSpace(id); id == "" {
-		return fail(obsbackend.Wrong("the maintenance id is empty; %s obs statuspage maintenance list %s lists them", Name(), env))
-	}
-	p, err := o.plan(d.Now())
-	if err != nil {
-		return fail(err)
-	}
-	cb, err := d.Cloud(ctx, env)
-	if err != nil {
-		return fail(err)
-	}
-	var (
-		res     obsbackend.StatusMaintenanceResult
-		changed []string
-		read    *obsbackend.StatusMaintenance
-	)
-	if p.changes() {
-		err := withMaintenanceRevision(ctx, cb, id, nil, func(cur obsbackend.StatusMaintenance) error {
-			req, ch, err := p.request(cur)
-			if err != nil {
-				return err
-			}
-			r, err := cb.UpdateMaintenance(ctx, req)
-			if err == nil {
-				res, changed = r, ch
-			}
-			return err
-		})
-		if err != nil {
-			return fail(maintenanceRefusal(err, cb, env, id, "change"))
-		}
-		read = &res.Maintenance
-	}
-	if p.draft {
-		err := withMaintenanceRevision(ctx, cb, id, read, func(cur obsbackend.StatusMaintenance) error {
-			step := p.status
-			if step == "" {
-				step = cur.Status
-			}
-			if !slices.Contains(obsbackend.MaintenanceSteps, step) {
-				return obsbackend.Wrong("maintenance window %s is %s: it takes no more updates", id, statusOr(cur.Status, "cancelled"))
-			}
-			r, err := cb.DraftMaintenanceUpdate(ctx, obsbackend.DraftMaintenanceUpdateRequest{
-				MaintenanceID: cur.ID, ExpectedRevision: cur.Revision, Status: step, Body: p.body,
-			})
-			if err == nil {
-				res.Maintenance, res.UpdateID = r.Maintenance, r.UpdateID
-			}
-			return err
-		})
-		if err != nil {
-			return fail(maintenanceRefusal(err, cb, env, id, "change"))
-		}
-	}
-	return emitStatusMaintenance(d, cb, env, "update", res, changed, o.out, fields)
-}
-
 // ── cancel ──────────────────────────────────────────────────────────────
 
 func newObsStatusMaintenanceCancelCmd() *cobra.Command {
@@ -563,8 +512,8 @@ For a published window: ` + statusPublishCredential + `
 	return cmd
 }
 
-// errStatusWindowPublished stops a draft window's cancel when the window was
-// published while it was being written: cancelling it then takes a preview.
+// errStatusWindowPublished stops a draft window's write when the window was
+// published while it was being written: writing it then takes a preview.
 var errStatusWindowPublished = errors.New("the window is published")
 
 func runObsStatusMaintenanceCancel(ctx context.Context, d obsDeps, env, id string, o obsStatusPageChangeOpts) error {
@@ -623,7 +572,7 @@ func runObsStatusMaintenanceCancel(ctx context.Context, d obsDeps, env, id strin
 	case err != nil:
 		return fail(maintenanceRefusal(err, cb, env, id, statusVerbCancel))
 	}
-	return emitStatusMaintenance(d, cb, env, statusVerbCancel, res, nil, o.out, fields)
+	return emitStatusMaintenance(d, cb, env, statusMaintenanceReport{action: statusVerbCancel, res: res}, o.out, fields)
 }
 
 // ── list ────────────────────────────────────────────────────────────────
@@ -789,6 +738,16 @@ func maintenanceStartedRefusal(env, id string) *obsbackend.Error {
 		With(obsbackend.Cmd("forge", "obs", "statuspage", "maintenance", "update", env, id, "--end", "now"))
 }
 
+// maintenanceStartMovedRefusal is the refusal to move a started window's
+// start, and maintenanceCompletedRefusal to change an ended one.
+func maintenanceStartMovedRefusal(id string) *obsbackend.Error {
+	return obsbackend.Wrong("maintenance window %s has started, so its start does not move; --end or --duration changes when it ends", id)
+}
+
+func maintenanceCompletedRefusal(id string) *obsbackend.Error {
+	return obsbackend.Wrong("maintenance window %s has ended, so its title, times and components no longer change; --body alone drafts an update about it", id)
+}
+
 // maintenanceRefusal words the control plane's refusals of a window's change
 // (verb "change") or cancellation ("cancel") that forge cannot work around,
 // as the request's fault (exit 1): changing a published window takes what
@@ -806,27 +765,42 @@ func maintenanceRefusal(err error, cb obsbackend.Cloud, env, id, verb string) er
 	case obsbackend.IsStatusRefusal(err, obsbackend.ReasonMaintenanceStarted) && verb == statusVerbCancel:
 		return maintenanceStartedRefusal(env, id).Cause(err)
 	case obsbackend.IsStatusRefusal(err, obsbackend.ReasonMaintenanceStarted):
-		return obsbackend.Wrong("maintenance window %s has started, so its start does not move; --end or --duration changes when it ends", id).Cause(err)
+		return maintenanceStartMovedRefusal(id).Cause(err)
 	case obsbackend.IsStatusRefusal(err, obsbackend.ReasonMaintenanceCompleted):
-		return obsbackend.Wrong("maintenance window %s has ended, so its title, times and components no longer change; --body alone drafts an update about it", id).Cause(err)
+		return maintenanceCompletedRefusal(id).Cause(err)
 	case obsbackend.IsStatusRefusal(err, obsbackend.ReasonMaintenanceCancelled):
 		return obsbackend.Wrong("maintenance window %s is cancelled: it takes no change and no new update", id).Cause(err)
 	}
 	return err
 }
 
+// statusMaintenanceReport is what schedule, update and a draft's cancel
+// wrote.
+type statusMaintenanceReport struct {
+	action string
+	res    obsbackend.StatusMaintenanceResult
+	// changed names the fields update changed; change describes it, for a
+	// published window.
+	changed []string
+	change  *obsStatusPageChangeDoc
+}
+
 // emitStatusMaintenance renders the window a write left, and where to
 // publish it.
-func emitStatusMaintenance(d obsDeps, cb obsbackend.Cloud, env, action string, res obsbackend.StatusMaintenanceResult, changed []string, out obsout.Flags, fields []string) error {
+func emitStatusMaintenance(d obsDeps, cb obsbackend.Cloud, env string, r statusMaintenanceReport, out obsout.Flags, fields []string) error {
+	action, res, changed := r.action, r.res, r.changed
 	m := statusMaintenanceDoc(res.Maintenance)
 	publish := obsStatusPublishDoc{Where: statusPublishWhere, URL: obsConsole().Home(env)}
 	doc := obsStatusMaintenanceWriteDoc{
 		Scope: statusScope(d, cb), QueryMode: QueryModeStructured, Action: action, Maintenance: m,
-		Changed: changed, UpdateID: res.UpdateID, Publish: publish,
+		Changed: changed, UpdateID: res.UpdateID, Publish: publish, Change: r.change,
 		Suggested: obsout.Suggest(
 			obsout.Command("forge", "obs", "statuspage", "maintenance", "update", env, m.ID, "--body", "<text>", "--status", "<step>"),
 			obsout.Command("forge", "obs", "statuspage", "maintenance", "list", env),
 		),
+	}
+	if r.change != nil {
+		doc.State = statusStateUpdated
 	}
 	if action == statusVerbCancel {
 		doc.State = statusStateCancelled
@@ -863,9 +837,9 @@ func emitStatusMaintenance(d obsDeps, cb obsbackend.Cloud, env, action string, r
 		fmt.Fprintf(w, "The window is a DRAFT: nothing is public until its first update is published (forge obs statuspage maintenance publish %s %s), or in %s.\n",
 			env, m.ID, statusPublishWhere)
 	}
-	// A change to a published window is public already; alert silencing is
-	// nothing the page shows.
-	if !m.PublishedAt.IsZero() && slices.ContainsFunc(changed, func(c string) bool { return c != "silence_alerts" }) {
+	// A change to a window that is showing is public already; alert
+	// silencing is nothing the page shows.
+	if m.Public && slices.ContainsFunc(changed, func(c string) bool { return c != statusSilenceField }) {
 		fmt.Fprintln(w, "The window is published: its status page shows this change to it now.")
 	}
 	if publish.URL != "" && (res.UpdateID != "" || m.PublishedAt.IsZero()) {

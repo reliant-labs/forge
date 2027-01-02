@@ -72,10 +72,10 @@ func (p *partialNotifier) Notify(ctx context.Context, a []Alert) error {
 	return &PartialDeliveryError{Accepted: 1, Replicas: 2, Err: errors.New("down")}
 }
 
-// A replica that missed an end keeps the alert until the hold is over, so the
-// end is posted until then. Without a hold it has lapsed there by itself.
-func TestAnEndOneReplicaMissedIsSentUntilTheHoldIsOver(t *testing.T) {
-	for _, hold := range []time.Duration{0, time.Hour} {
+// A replica that missed an end can keep the last firing post for its full
+// validity, even without a hold, so the end is posted until then.
+func TestAnEndOneReplicaMissedIsSentUntilFiringValidityIsOver(t *testing.T) {
+	for _, hold := range []time.Duration{0, time.Minute, time.Hour} {
 		h := holdHarness(t, hold)
 		n := &partialNotifier{}
 		h.ev.notifier = n
@@ -88,19 +88,64 @@ func TestAnEndOneReplicaMissedIsSentUntilTheHoldIsOver(t *testing.T) {
 		if st, err = h.ev.Retire(context.Background(), r.RuleKey, st, time.Minute); err != nil {
 			t.Fatal(err)
 		}
-		if got := st[0].ResolveSent; got != (hold == 0) {
-			t.Fatalf("hold %s: end recorded as delivered = %v", hold, got)
+		if st[0].ResolveSent {
+			t.Fatalf("hold %s: partially delivered end recorded as delivered", hold)
 		}
-		if hold == 0 {
-			continue
+		deadline := h.now.Add(FiringValidFor(time.Minute, hold))
+		h.now = deadline.Add(-time.Nanosecond)
+		if st, err = h.ev.Retire(context.Background(), r.RuleKey, st, time.Minute); err != nil || st[0].ResolveSent {
+			t.Fatalf("end no longer owed before firing validity expires: %+v, %v", st, err)
 		}
-		h.now = h.now.Add(hold)
+		h.now = deadline
 		if st, err = h.ev.Retire(context.Background(), r.RuleKey, st, time.Minute); err != nil || !st[0].ResolveSent {
-			t.Fatalf("still owed after the hold: %+v, %v", st, err)
+			t.Fatalf("still owed after firing validity expires: %+v, %v", st, err)
 		}
-		if got := len(n.all()); got != 3 {
-			t.Fatalf("posted %d times, want the alert and its end twice", got)
+		if got := len(n.all()); got != 4 {
+			t.Fatalf("posted %d times, want the alert and its end three times", got)
 		}
+	}
+}
+
+func TestPartialResolutionRetriesWithHoldShorterThanThreeIntervals(t *testing.T) {
+	h := holdHarness(t, time.Minute)
+	r := evalRule()
+	r.Interval = 30 * time.Minute
+	ctx := context.Background()
+	st, err := h.ev.EvaluateRule(ctx, r, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.q.rows["org-a"] = nil
+	h.now = t0.Add(r.Interval)
+	st, err = h.ev.EvaluateRule(ctx, r, st)
+	if err != nil || len(st) != 1 || st[0].State != StateFiring {
+		t.Fatalf("first empty evaluation: %+v, %v", st, err)
+	}
+	firingDeadline := h.n.all()[1].EndsAt
+	n := &partialNotifier{}
+	h.ev.notifier = n
+	for _, elapsed := range []time.Duration{2 * r.Interval, 3 * r.Interval} {
+		h.now = t0.Add(elapsed)
+		st, err = h.ev.EvaluateRule(ctx, r, st)
+		if err != nil || len(st) != 1 || st[0].State != StateResolved || st[0].ResolveSent {
+			t.Fatalf("at +%s: end must remain owed: %+v, %v", elapsed, st, err)
+		}
+	}
+	if got := len(n.all()); got != 2 {
+		t.Fatalf("posted %d resolutions, want 2", got)
+	}
+	// The missed replica recovers while its last firing post is still valid.
+	h.now = t0.Add(3*r.Interval + time.Minute)
+	if !h.now.Before(firingDeadline) {
+		t.Fatal("setup: missed firing post already expired")
+	}
+	h.ev.notifier = h.n
+	st, err = h.ev.EvaluateRule(ctx, r, st)
+	if err != nil || len(st) != 1 || !st[0].ResolveSent {
+		t.Fatalf("recovered replica must receive the end: %+v, %v", st, err)
+	}
+	if got := h.n.all(); len(got) != 3 || !got[2].EndsAt.Before(h.now) {
+		t.Fatalf("want firing posts and the retried end, got %+v", got)
 	}
 }
 

@@ -262,10 +262,13 @@ func (e *Evaluator) post(ctx context.Context, rule Rule, after []Instance, inter
 	var partial *PartialDeliveryError
 	switch {
 	case errors.As(err, &partial):
-		// A replica that missed an end holds the alert until the hold is over,
-		// so the end is owed until then. Firing alerts are re-sent anyway.
+		// A replica that missed an end may still have the last firing post.
+		// Conservatively owe the end for its full validity after resolution.
+		// Firing alerts are re-sent anyway.
 		ends := len(delivered)
-		delivered = slices.DeleteFunc(delivered, func(in Instance) bool { return now.Sub(in.ResolvedAt) < e.hold })
+		delivered = slices.DeleteFunc(delivered, func(in Instance) bool {
+			return now.Sub(in.ResolvedAt) < FiringValidFor(interval, e.hold)
+		})
 		if len(delivered) < ends {
 			e.logger.WarnContext(ctx, "not every alertmanager replica took a resolution; retrying next evaluation", "rule", rule.String(), "error", err)
 		}

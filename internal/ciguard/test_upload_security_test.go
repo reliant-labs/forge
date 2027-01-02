@@ -151,6 +151,8 @@ func TestTestUploadTrustBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	setupGo := "      - uses: " + usedAction(t, raw, "actions/setup-go")
+
 	// Negative fixtures prove each denial/isolation control is independently
 	// enforced by the guard, including attempts to retain a matching substring
 	// while bypassing it. All fixtures start from the actual workflow on disk;
@@ -179,7 +181,7 @@ func TestTestUploadTrustBoundary(t *testing.T) {
 		{"wrong environment", "environment: tests-upload", "environment: other", 1},
 		{"merge queue reaches the environment", "    continue-on-error: true\n    permissions:", "    continue-on-error: true\n    environment: tests-upload\n    permissions:", 1},
 		{"job secret exposure", "    environment: tests-upload", "    environment: tests-upload\n    env:\n      TOKEN: ${{ secrets.FORGE_CONTROL_PLANE_TOKEN }}", 1},
-		{"setup secret exposure", "      - uses: actions/setup-go@v7", "      - uses: actions/setup-go@v7\n        env:\n          TOKEN: ${{ secrets.FORGE_CONTROL_PLANE_TOKEN }}", 1},
+		{"setup secret exposure", setupGo, setupGo + "\n        env:\n          TOKEN: ${{ secrets.FORGE_CONTROL_PLANE_TOKEN }}", 1},
 		{"merge queue secret exposure", "          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}", "          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}\n          FORGE_CONTROL_PLANE_TOKEN: ${{ secrets.FORGE_CONTROL_PLANE_TOKEN }}", 2},
 		{"upload secret exposure", "          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}", "          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}\n          FORGE_CONTROL_PLANE_TOKEN: ${{ secrets.FORGE_CONTROL_PLANE_TOKEN }}", 1},
 		{"upload env credential", "          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}", "          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}\n          FORGE_CONTROL_PLANE_TOKEN: ${{ vars.TOKEN }}", 1},

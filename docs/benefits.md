@@ -2836,7 +2836,7 @@ _Enforced · Forge, on any infrastructure_
 
 ### Dependabot and CODEOWNERS shipped
 
-New projects get Dependabot updates and a CODEOWNERS file out of the box.
+New projects get Dependabot updates out of the box, and a CODEOWNERS starter to name a team in.
 
 _Enforced · Forge, on any infrastructure_
 

@@ -461,7 +461,7 @@ type CIWorkflowData struct {
 	Module       string
 	FrontendName string // first frontend name for dependabot
 
-	// GitHubOwner is the inferred GitHub owner for default CODEOWNERS entries.
+	// GitHubOwner is the inferred GitHub owner the CODEOWNERS example names.
 	// Empty when we couldn't confidently infer one (e.g. non-github module
 	// path), in which case the CODEOWNERS template emits no file contents and
 	// the generator drops the file. Populated by the generator from the

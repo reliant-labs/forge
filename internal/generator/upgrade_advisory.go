@@ -257,9 +257,8 @@ func githubStarterAdvisoryFiles(projectDir string, cfg *config.ProjectConfig) []
 		},
 		Template: templates.CITemplates(provider).SourcePath("pull_request_template.md"),
 	}}
-	// CODEOWNERS is emitted only when a GitHub owner can be inferred;
-	// forge ships no review-free stub, so there is nothing to report when
-	// inference fails.
+	// CODEOWNERS is emitted only when a GitHub owner can be inferred, so
+	// there is nothing to report when inference fails.
 	if owner := githubOwnerFromModulePath(cfg.ModulePath); owner != "" {
 		rows = append(rows, AdvisoryFile{
 			Path: filepath.Join(".github", "CODEOWNERS"),
